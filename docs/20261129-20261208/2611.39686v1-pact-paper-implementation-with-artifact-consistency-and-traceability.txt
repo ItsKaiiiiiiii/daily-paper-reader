@@ -1,0 +1,768 @@
+Title: PACT: Paper Implementation with Artifact Consistency and Traceability
+
+URL Source: https://arxiv.org/pdf/2611.39686v1
+
+Published Time: Tue, 01 Dec 2026 03:49:14 GMT
+
+Number of Pages: 28
+
+Markdown Content:
+# PACT: Paper Implementation with Artifact Consistency and Traceability 
+
+Zan Gong 1, Zengle Ge 2, Yui Lo 2, Linyue Pan 1, Bihui Yin 1, Guangxi Wan 3, Jinduo Zhang 1,
+
+Zhirong Zhang 4, Mo Zhao 2, Annan Li 2, Dou Shen 21 Tsinghua University 2 Famou Agent Team, Baidu AI Cloud  
+
+> 3
+
+Beihang University 4 Chang’an University Agentic systems increasingly automate stages of AI research, from literature review and idea generation to experiment design and manuscript writing. A critical step in this workflow is paper implementation, which turns a research design produced by earlier stages into a deployable, experimentally grounded code repository. However, this long-horizon step receives little immediate feedback: experimental outcomes arrive late and often without reference values, allowing silent drift from the paper’s requirements to accumulate undetected. We introduce PACT, a multi-agent framework for traceable and consistent long-horizon paper implementation. Specifically, an Implementation Traceability Graph links paper specifications, stage artifacts, code, runs, and result claims into a unified graph, while Graph-Guided Review reviews each stage’s artifacts and checks their consistency with adjacent stages to intercept defects where they arise. Experiments across open-weight backbones show that PACT generally outperforms both published multi-agent systems and same-backbone single-agent baselines while turning silent deviations into checkable, routable defects. 
+
+Keywords: Paper Reproduction, LLM Agents, Multi-Agent Systems, AI for Science 
+
+# 1 Introduction Paper Plan & Code Runs Results Spec Plan Implement Result        
+
+> Req. lost Scope cut Stale run Review Review Review Review Implementation Traceability Graph
+> Delayed, confounded feedback
+> Arrives only after full runs; costly to repair
+> Silent drift accumulates; late outcome hides root cause Linked artifacts & stage reviews catch defects in place
+
+Existing: silent deviations & delayed feedback PACT (ours): linked artifacts & per-stage reviews       
+
+> Stage record Artifact graph Stage review Check signal In-place fix Verified Silent drift
+
+Figure 1 | Long-horizon paper implementation without and with PACT. Left: in existing workflows, (i) deviations at stage hand-offs are silent, and (ii) feedback arrives only after full runs as a delayed, confounded signal. Right: PACT links specifications, plans, code, runs, and claims in an Implementation Traceability Graph and pairs each stage with Graph-Guided Review to catch and repair defects in place. 
+
+Autonomous research systems now chain literature review, idea generation, experimentation, and scientific writing into end-to-end pipelines [1–3], and self-improving agents rewrite their own code, harnesses, and skills, keeping the changes that evaluate better [4–9]. Both depend on a step that is easy to overlook: implementation, which turns a chosen design into running code and measured results. Once a method and an experimental design have been selected, each later decision depends on whether the code realizes that design and whether the reported findings come from executing it. An incorrectly implemented idea may be discarded for the wrong reason, and a favorable result produced by a different method may provide false evidence for the original proposal. 
+
+1arXiv:2611.39686v1 [cs.AI] 29 Nov 2026 Baidu Famou PACT 
+
+We refer to this step as paper implementation : realizing a given research design, from a published paper or an upstream draft, as an executable repository whose experiments are actually run and whose reported results come from those runs, while the design itself remains fixed (Section 3). Faithful implementation is long-horizon. Each requirement of the design has to survive translation into a plan, several code modules, experiment configurations and a result report, over many hours of work. Intuitively, effective paper implementation should be traceable ( i.e. , each reported result links back to the specification, code, and run that produced it) and consistent ( i.e. , each stage’s artifacts agree with upstream commitments before downstream work builds on them). However, two properties of this process make it difficult for current coding agents (Figure 1). 
+
+(i) Failures and deviations are silent. A required baseline can drop out of the executed schedule, an approximation can replace a specified computation, or a reported result can outlive the code version that produced it. None of these necessarily causes a crash: the code still runs and the pipeline still produces numbers. PaperBench exposes such failures at repository and experiment scale [10], and ResearchCodeBench and SciCoQA document them at the level of individual code snippets and paper–code discrepancies [11, 12]. Unit tests and reduced-scale runs catch some of them but cannot establish fidelity to the design. A draft often has no reference results to compare with, and even when reference results exist, matching a published number does not show that the intended method was implemented. 
+
+(ii) Feedback is delayed. AiScientist identifies delayed, confounded feedback as a central challenge of long-horizon ML research engineering [13]. The evidence that settles whether an implementation is right, namely the full-scale experiments and their results, arrives only after long runs. By then the plan and code that determine those results have been written, and later work has been built on them. As a result, a defect introduced early is expensive to repair. The late signal is also confounded: a wrong number can come from a dropped requirement, a faulty module, an undertrained run or a broken environment, and the outcome alone does not say which. Some defects surface later still. Setup and download code that never runs during development is exercised only when the submission is rerun in a fresh environment, where a single broken path can invalidate all experiments. Together, these properties mean that defects must be caught at the stage that introduces them, turning delayed, confounded outcome feedback into immediate, attributable cross-stage checks. Recent systems make parts of the path from requirements to results explicit. AiScientist stores analyses, plans and logs as persistent files shared among its agents [13], but these files are not tied to individual requirements of the paper. ReproAgent derives contracts from the paper to guide code generation [14], and PaperCompiler compiles the paper into repository-level specifications [15]. Both concentrate on producing faithful code and do not propagate the requirements forward into experiment execution and the reported results. DeepCode’s final verification stage checks the generated repository against its blueprint and runs it in a sandbox [16]. SigRef checks an initial implementation against criteria drawn from the paper and iteratively revises the code [17]. Both check the finished outputs at the end rather than the intermediate stages where a requirement is dropped or a result goes stale. Therefore, a mechanism is needed to keep an implementation consistent while it is being built. We present PACT (Paper Implementation with Artifact Consistency and Traceability), a multi-agent framework for traceable and consistent long-horizon paper implementation, built around two mechanisms. For traceability, the Implementation Traceability Graph (ITG) connects each requirement of the paper to the plan items, code, experiment runs and result claims that serve it, so that each result can be traced back to the requirement it addresses. For artifact consistency, the Graph-Guided Review (GGR) ends each stage with a review guided by this graph: the reviewer checks that the stage’s own artifacts are correct and that their links to the records of adjacent stages hold, returning detected defects for repair before the next stage builds on those artifacts. Together, ITG and GGR make long-horizon paper implementation both traceable and consistent. We evaluate PACT on published papers under the full PaperBench protocol, in which the submitted repository is re-run in a fresh environment and an LLM judge grades code, execution, and agreement with the published results [10]. Our main contributions are as follows:  
+
+> 2Baidu Famou PACT
+
+• We propose PACT , a stage-structured multi-agent framework for long-horizon paper implementation that maintains cross-stage consistency from paper specifications to reported results while the system is being built. • We couple the Implementation Traceability Graph (ITG) with Graph-Guided Review (GGR) :ITG turns cross-stage dependencies into explicit graph links, and GGR reviews each stage using those links to catch and route silent deviations in place. • Across the 20 PaperBench papers on two open-weight backbones, PACT reaches 43.93 with GLM-5 (+10.20 over published AiScientist on the same backbone and official judge) and 49.96 with DeepSeek-V4-Flash (+9.11 over same-backbone BasicAgent). Controlled component-removal studies and stage-review logs further show how ITG and GGR complement each other to intercept silent deviations. 
+
+# 2 Related Work 
+
+End-to-end research agents. End-to-end research agents automate the research process as a whole. Systems such as The AI Scientist, Agent Laboratory, AI-Researcher and InternAgent guide a research idea through literature review, implementation and experiments, and often into a written paper [1, 18–20]. Some add agentic tree search over experiments, memory that transfers lessons across runs, or multi-agent debate with human-in-the-loop collaboration [3, 21, 22]. Others concentrate on experimentation, separating research from development [2] or enforcing rigor at each experimental step [23], and ScientistOne makes each claim of its generated paper traceable to supporting evidence [24]. In these systems, implementation serves discovery: the code is judged by the outcomes it produces, and a disappointing experiment can lead the system to refine or replace its hypothesis [3]. Yet analyses of such systems identify implementation and verification as their main points of failure [25, 26]. PACT targets this step specifically: it keeps the design fixed and checks that each stage remains consistent with it. Therefore, it can serve as the implementation stage of such a pipeline. 
+
+Paper-to-code agents. Paper-to-code agents address implementation directly. Workflow systems decompose it into fixed stages such as planning, analysis and coding, guided by repository blueprints, multimodal parsing of the paper or the lineage of its citations [27–29]. Others extract fine-grained requirements from the paper, either to verify and refine the generated code [17] or to constrain its generation [15]. Agentic systems give the agent more control, through information-flow management, hierarchical supervision, state-aware replanning or evolved harnesses [16, 30–32], and replication frameworks organize the work around the claims of the paper [33, 34]. ReproAgent goes further by binding the paper’s requirements into file-level contracts and reviewing the generated repository for compliance with them in a final repair stage [14]. However, most of these systems are evaluates statically on PaperBench Code-Dev without executing the delivered code from scratch in a clean environment. Among systems targeting the full PaperBench execution protocol, Repo-To-Skill takes an orthogonal knowledge-centric route, distilling related open-source repositories offline into a reusable skill library for a fixed agent harness [35]. Closer to our architecture, CLEAR compiles the paper into structured execution specifications to guide hierarchical planning and localized repair [36], and AiScientist coordinates specialist agents through File-as-Bus, a workspace of durable artifacts that propagate state across stages [13]. However, neither system maintains end-to-end links from individual paper specifications through code to versioned experiments and results or reviews adjacent artifacts at each stage boundary. PACT provides both: an Implementation Traceability Graph connecting each specification to the code, runs and results that serve it, paired with Graph-Guided Review to make long-horizon paper implementation traceable and consistent before downstream work builds on it. 
+
+> 3
+
+Baidu Famou PACT Paper + Implementation Task Fresh reviewer per submission     
+
+> Spec Producer
+> Extract specifications Preserve key paper details
+> Spec Reviewer
+> Submit Revise
+> Plan Producer
+> Plan repository code Design experiments
+> Plan Reviewer
+> Submit Revise
+> Implement Producer
+> Write repository code & Run
+> Implement Reviewer
+> Submit Revise
+> Result Producer
+> Assess run evidence Ground result claims
+> Result Reviewer
+> Submit Revise Outputs
+
+Graph-Guided Review (GGR) Implementation Traceability Graph (ITG) Selected records and artifact links     
+
+> Stage records Linked artifacts
+> Specification
+> Methods, formulas & data Protocols & target results
+> Plan
+> Modules & algorithms Experiments & verification
+> Impl_Map
+> Plan → files & symbols Call paths, tests & status
+> Result
+> Outcomes vs. paper expectations Evidence, verdicts & deviations
+> Paper passages Experiment registry Code repository Run records Metrics, logs & outputs
+
+Figure 2 | Overview of PACT. Each stage pairs a producer with a separate reviewer session; local revisions address review findings before handoff. Review combines deterministic checks with assessment in a seperate session (Graph-Guided Review). The lower panel illustrates selected stage records and linked artifacts in the Implementation Traceability Graph (ITG), connecting specifications, plans, code, run evidence and result claims. The shared bracket denotes run evidence referenced by both implementation and result records. Cross-stage repair routes are omitted for clarity. 
+
+# 3 PACT: Consistency-Guided Long-Horizon Paper Implementation 
+
+Task formulation. We define paper implementation as the process by which an agent constructs and delivers a runnable system from a given research design D, stated in a published paper or an upstream draft. The agent may specify missing implementation details, but must preserve the methodological and experimental requirements that D specifies. Given D, an execution contract C, and a development budget B, an implementation agent A produces a runnable system S:
+
+S = A(D, C; B). (1) The contract C specifies the target environment, permitted resource access, execution limits, and delivery interface. The objective is to realize D within B and make the correspondence between the design and the delivered system inspectable. The delivered system must support independent execution in a clean environment satisfying C, without further agent intervention. 
+
+Overview. PACT is a multi-agent framework for traceable and consistent paper implementation, driven by a single controller. It divides paper implementation into four stages (Spec, Plan, Implement, and Result; (Figure 2), each served by two agents. The producer of a stage carries out its work and writes the artifacts it owes; its reviewer checks those artifacts for accuracy and for consistency with the stages before it. Among those artifacts is the stage’s structured stage record, and together the four stage records connect the artifacts into the Implementation Traceability Graph (Table 1). The four stages follow the order in which the commitments of D narrow (Equation 1). Spec fixes what must hold, recording the paper’s methodological and experimental requirements with source excerpts from the paper. Plan settles how each specification will be met, pairing it with an approach, verification criterion, and experiment protocol. Implement realizes the plans as code and runs reduced-scale qualification experiments (Appendix A.4.2), binding each output to the code version that produced it. Result closes the loop by assessing the available evidence relative to evaluation targets and disclosing open deviations. No stage may rewrite upstream commitments, and each stage leaves behind records that let the next be verified with respect to it. 
+
+The implementation loop. The controller advances a run on typed events from the two roles. When a producer submits its stage, the controller dispatches a reviewer to inspect the submitted and upstream 
+
+4Baidu Famou PACT 
+
+Table 1 | Each stage writes a stage record, and together they connect the stage artifacts into the Implementation Traceability Graph. Graph-Guided Review checks these records at each submission. Stage Stage record and the units it records Spec Specifications and evaluation targets, anchored in D.Plan Implementation and experiment plans, linked to the specifications they address. Implement Code and execution configurations, linked to plans; observed runs and outputs, linked to the code versions they executed. Result Assessments of the available evidence, linked to evaluation targets and to the runs and outputs they cite. Covariance update             
+
+> Σt+1 UΣt+1 + Σ t+1 =V
+> S-F-015 ·§3.1 ·Eq. (9)
+> Learning-rate schedule
+> λt=BD t+1
+> S-E-012 ·§5.2 / E.5
+> Relative mean error
+
+∥∥ μ−ˆμσ
+
+∥∥2                        
+
+> S-F-028 ·§E.5
+> Spec
+> P-003
+> Closed-form update
+> Residual + SPD checks
+> P-015
+> Posterior comparison
+> Decaying rate ·error curves
+> P-009
+> Normalized moments
+> Hand-computed reference
+> Plan
+> I-003
+> run_bam()
+> bam/bam.py ·class / lines
+> I-019
+> main()
+> .../posterior_targets.py
+> I-025
+> rel_errors_moments()
+> bam/metrics.py ·class / lines
+> Implementation_map
+> Run ·A004
+> posterior_targets
+> commit ebbc00ab ·qual.
+> metrics.json
+> rel_mean_error
+> output from A004
+> R-006 →S-R-006
+> PARTIAL
+> Reduced-scale evidence
+> Result
+> refines binds refines binds refines binds used by used by run at produces cited by
+> Stage record Bound code unit Experiment entry point Reviewed verdict ITG link Evidence citation
+
+Figure 3 | An illustrative ITG subgraph for the BaM implementation task. Specifications are refined into plan entries with implementation approaches and verification criteria; implementation bindings connect plans to code locations. The main() function in posterior_targets.py uses the covariance update and computes the relative mean error. PARTIAL indicates that the result from the reduced-scale run partially supports the paper’s claim. 
+
+artifacts. If the reviewer accepts the submission, the stage advances and any open major findings are carried forward as deviations for Result to disclose. However, if the reviewer rejects the submission, findings return to the submitting stage, or, when a critical defect or accepted producer blocker originates upstream, trigger backtracking to Plan or Implement within a bounded per-edge budget. Once frozen, Spec is never reopened, preventing agents from altering the paper’s original requirements and ensuring that the final results correspond to the source paper rather than a modified specification. If a stage exhausts its repair budget, the controller advances and logs open findings as deviations. Two properties of this arrangement matter below. A producer may write only the files of its own stage, and a stage’s records remain frozen once they pass review unless the controller reopens that stage. As a result, implementation decisions are separated from the authority to revise the requirements they serve, and a defect in a plan cannot be absorbed by a workaround in the code that consumes it. The controller itself only orchestrates; the semantic judgments come from reviewers that inspect the artifacts. Because both mechanisms below read and write the same stage records, a single set of records supports both the links that review follows and the repairs it triggers. Appendix A describes the controller, review rules, and record formats. 
+
+## 3.1 Implementation Traceability Graph 
+
+We represent the correspondences maintained during implementation as a directed graph G = ( V, E ), where V
+
+is the set of inspectable artifact units (specifications, plan entries, experiment definitions, code or configuration units, recorded runs, outputs, and assessments) and E is the set of directed relationships between them. Nodes are neither agents nor whole stages, and a single file can contain many of them. Specifically, each node records an identifier, the content or location to be inspected, and its stage, type, and version context, whereas 
+
+5Baidu Famou PACT 
+
+an edge simply captures a logical reference between two units. These correspondences form a graph rather than a chain because dependencies branch and artifact unit can be shared: one specification may require several implementation units, one code unit may serve several specifications, and experiments may depend on one another. The construction below follows from three properties we require of an implementation and its record. Coverage: 
+
+each requirement the paper implies remains reachable from a plan entry and from an experiment, so that a required comparison cannot be dropped without leaving a trace. Realization: the paper’s own wording travels with each specification, so that a change of meaning in the implementation appears as a textual difference rather than an unrecorded choice. Traceability: each reported result is bound to the run, command, and commit that produced it, so that an output cannot be cited without the process behind it. Section 3.2 turns each of them into a review target. 
+
+Construction through stage records. The producers build G stage by stage. Spec adds specifications anchored to locations in D, each with the precision it must respect. Plan adds plan entries and experiment def-initions that cite the specifications they address, and keeps each specification’s text together with the proposed approach, so that a change of meaning shows up as a textual difference. Implement adds implementation bindings: edges from plan entries to the code units that realize them. It also adds each experiment’s execution configuration and observed runs, each tied to a code version and its outputs. Result adds assessments that cite the evaluation targets and the runs and outputs they rely on. Repairs may revise units and links. Therefore, the graph need not grow monotonically. G is the logical graph defined by these identities and references across the stage records. The stage records themselves are structured text files, which agents edit directly, reviewers read, version control compares, and the controller indexes deterministically (Appendix A.3). 
+
+An example. Figure 3 shows part of the graph built for BaM [37]. Read from left to right, it follows one thread of the implementation. Three specifications enter from the paper: the covariance update (S-F-015), the learning-rate schedule (S-E-012) and the relative error used for evaluation (S-F-028). Each is refined by a plan entry that states an approach and how it will be verified, and each plan entry is bound to the code unit that realizes it. The experiment entry point bound to the schedule plan calls both the update and the metric function, making a change to either visible from the experiment. This entry point is linked to a qualification run at a recorded commit, the run to the metrics file it produced, and the file to the result assessment that cites it. The assessment is PARTIAL : the reduced-scale run reproduces only part of the target claim, and the record states this scope explicitly for review. 
+
+## 3.2 Graph-Guided Review 
+
+Once a stage’s producer submits its work, Graph-Guided Review is initiated to inspect the submission relative to its requirements and return a verdict and findings (Equation 2). Its semantic review runs in a fresh agent session without the producer’s conversation history. Optimized language models have been shown to defend flawed outputs with selectively chosen evidence and to satisfy stated checks without meeting their intent [38, 39], and verification failures are a recurring weakness in multi-agent pipelines [40]. Therefore, the reviewer checks the submission relative to the stage records, which the producer did not write for the occasion. At the k-th submission of stage s, a review is the mapping: (dk, F k) = Review (G(s) 
+
+> k
+
+; C), (2) which takes the graph view G(s) 
+
+> k
+
+of the current Implementation Traceability Graph and the execution contract 
+
+C, and returns verdict dk ∈ { Pass , Pass-with-issues , Reject } and finding set Fk. Each finding f ∈ Fk
+
+names a concrete location, the observed discrepancy, a severity ( critical , major , or minor ), a required fix, and the owner stage whose stage record must change. An open critical finding or accepted blocker forces 
+
+Reject , returning repair to the submitting stage or an allowed upstream owner stage; Pass-with-issues 
+
+allows advancement with open major findings logged as deviations for Result to disclose (Appendix A.5). Later reviews check how earlier findings were addressed. The review process proceeds in two steps. A deterministic gate first checks that the stage records exist and are well formed, screening out formatting problems and missing entries before any agent session is spent on  
+
+> 6Baidu Famou PACT
+
+them; a gate failure returns concrete diagnostics to the producer. The reviewer then addresses the semantic questions that the gate cannot resolve by opening the source artifacts named by the graph view. For an Implement submission, these are the code at the submitted revision and the execution configuration, which the reviewer may run as tests or reduced-scale commands in a scratch environment. The reviewer follows two principles. Internal consistency requires the stage record to be internally coherent and to agree with the other artifacts the stage produced. Adjacent-stage consistency requires the record to cover each required unit of the upstream stage, with each entry satisfying the upstream requirement it addresses. 
+
+# 4 Experiments 
+
+Our experiments evaluate PACT along three dimensions. First, we measure end-to-end implementation quality compared with published systems and a same-backbone single-agent baseline. Second, we examine the complementary roles of ITG and GGR through the failure modes that surface when either mechanism is removed. Third, we analyze the defects intercepted by GGR across the benchmark and the review principles responsible for catching them. 
+
+## 4.1 Setup 
+
+Evaluation task and benchmark. Evaluating the implementation stage of a research pipeline requires testing whether an agent can faithfully realize a specified design, execute it end-to-end, and produce verifiable results rather than only generating isolated code or open-ended research outputs. We adopt PaperBench [10], a paper reproduction benchmark whose protocol closely aligns with this setting: the agent receives a paper and its authors’ addendum, must implement the work from scratch, deploy it, and run its experiments without accessing the authors’ code. The published results serve as the reference, and rubrics assess whether the agent’s submission reproduces them. The benchmark covers 20 ICML 2024 papers with 8,316 gradable requirements. Each requirement is a leaf of one of three types: Code Development (CD), which grades code structure; Code Execution (CE), which checks whether experiments run; or Result Analysis (RA), which measures agreement with the paper’s numbers. In the full PaperBench pipeline, the judge grades each leaf. The replication score is the recursively weighted average of the leaf scores. 
+
+Baselines, backbones and grading protocols. We evaluate PACT in two head-to-head comparisons using one NVIDIA A800-80GB GPU, 8 CPU cores, a 24-hour development budget (plus a 24-hour clean-environment reproduction budget), and GPT-5.4 [41] as the judge. First, to compare with published systems, we run PACT with GLM-5 [42] for all producer and reviewer roles. We compare these runs with BasicAgent, IterativeAgent [10], and AiScientist [13] on GLM-5, as well as Codex with GPT-5.5 (xhigh) as a frontier-harness reference reported by Chen et al. [13] under the same budgets and judge (Table 2). Second, to test backbone generality and isolate the framework from the model, we run both PACT and the official BasicAgent solver with DeepSeek-V4-Flash [43] under identical hardware and budgets (Table 3).                                                                                                                      
+
+> 7Baidu Famou PACT
+> Table 2 | Overall replication score (%) on the full PaperBench protocol (GPT-5.4 judge, 24 h). The second header row gives each system’s rollout model. All baseline columns are as reported by Chen et al. [13] under the same judge and budget; Codex is a frontier-harness reference. Bold marks the highest score in each row. Paper BasicAgent IterAgent AiScientist Codex PACT a
+> (GLM-5) (GLM-5) (GLM-5) (GPT-5.5) (GLM-5) adaptive-pruning 30.82 11.93 33.26 33.42 54.40
+> all-in-one 33.78 44.43 49.47 52.93 61.83
+> bam 51.45 47.91 61.11 56.65 61.58
+> bbox 23.55 19.28 30.02 17.30 44.61
+> bridging-data-gaps 9.80 12.50 26.46 14.16 23.51 fre 21.60 16.67 28.98 14.06 39.76
+> ftrl 3.71 6.70 8.34 1.50 19.21
+> lbcs 20.68 22.74 30.10 26.60 31.23
+> lca-on-the-line 22.55 26.15 28.53 22.08 45.39
+> mechanistic-understanding 32.49 34.96 40.55 45.67 65.58
+> pinn 22.18 25.77 58.76 40.64 53.02 rice 6.56 0.27 10.18 7.94 34.73
+> robust-clip 22.43 27.56 28.66 30.14 52.68
+> sample-specific-masks 36.93 41.26 44.13 57.11 53.79 sapg 6.99 4.95 31.69 18.15 32.44
+> sequential-neural 27.20 35.53 49.32 41.67 68.34
+> stay-on-topic 3.69 8.81 14.81 32.31 16.09 stochastic-interpolants 32.18 28.06 42.10 41.12 35.78 test-time-model-adaptation 17.81 21.19 27.33 26.28 25.39 what-will-my-model-forget 25.14 10.75 30.82 9.35 59.33 Average 22.58 22.37 33.73 29.45 43.93
+> aWe scored the PACT submissions using the official PaperBench grading logic for the full rubric.
+
+## 4.2 Main Results 
+
+Comparison with published GLM-5 systems. Table 2 compares PACT with the published baselines from Chen et al. [13] under the same judge and budget. With GLM-5, PACT achieves 43.93, outperforming AiScientist by 10.20 points (leading on 16 of 20 papers) and BasicAgent by 21.35 points. The mean scores for PACT (GLM-5) and the Codex/GPT-5.5 frontier-harness reference are 43.93 and 29.45, respectively. These gains extend across the benchmark rather than being driven by isolated outliers, spanning diverse domains and multi-experiment protocols. 
+
+Same-backbone comparison with DeepSeek-V4-Flash. Table 3 isolates the contribution of the framework under the same DeepSeek-V4-Flash backbone, hardware, and grading protocol. PACT reaches 49.96 compared with 40.85 for BasicAgent, gaining 9.11 points and leading on 15 of 20 papers at an average rollout cost of $4.3 per paper (Appendix B). Two recurring patterns explain where PACT improves over BasicAgent. First, on complex, multi-component papers requiring many baselines, environments, or experiment grids (e.g., all-in-one , sapg , sequential-neural , bbox , and rice ), PACT helps avoid scope loss and missing deliverables: under a single-conversation workflow, BasicAgent often drops secondary scope under time pressure or fails to deliver a runnable entry point, whereas ITG binds paper obligations end-to-end into the experiment registry and generated reproduce.sh . Second, even where BasicAgent implements the core pipeline (e.g., adaptive-pruning , bridging-data-gaps , and fre ), ITG preserves exact formulas, hyperparameters, and task definitions across stages—using explicit adjudications when external dependencies are unavailable—while GGR intercepts unwired modules and formula drift before delivery. Conversely, on the five papers where PACT scores lower than BasicAgent—primarily mechanistic-understanding and stay-on-topic , with smaller gaps on pinn , lbcs , and near-parity on stochastic-interpolants —the deficits arise from execution-stage engineering and runtime issues during clean-environment reproduction (such as container interruptions, filesystem constraints, environment-setup failures, and 
+
+> 8
+
+Baidu Famou PACT 
+
+Table 3 | Same-backbone replication score (%) with DeepSeek-V4-Flash on the full PaperBench protocol (GPT-5.4 judge). b ∆ is the PACT score minus the BasicAgent score, in percentage points, using the values shown. Paper BasicAgent PACT ∆ (pp) adaptive-pruning 39.90 59.88 +19 .98 all-in-one 25.68 63.21 +37 .53 bam 69.92 86.22 +16 .30 bbox 29.08 43.09 +14 .01 bridging-data-gaps 27.81 37.79 +9 .98 fre 39.71 45.35 +5 .64 ftrl 14.50 19.07 +4 .57 lbcs 50.86 47.77 −3.09 lca-on-the-line 26.61 41.20 +14 .59 mechanistic-understanding 77.97 52.79 −25 .18 pinn 46.08 41.77 −4.31 rice 27.49 36.41 +8 .92 robust-clip 38.96 56.32 +17 .36 sample-specific-masks 60.87 67.94 +7 .07 sapg 13.85 51.28 +37 .43 sequential-neural 52.95 78.79 +25 .84 stay-on-topic 35.09 21.27 −13 .82 stochastic-interpolants 49.74 49.36 −0.38 test-time-model-adaptation 28.85 32.51 +3 .66 what-will-my-model-forget 61.01 67.23 +6 .22 
+
+Average (20 papers) 40.85 49.96 +9 .11  
+
+> bIn our GPT-5.4 evaluations, the official grader sometimes omitted selected files when the file ranker returned paths with a leading slash. For both systems, we strip that slash so the grader can read the files relative to the submission directory.
+
+resource-contention errors) that prevented the delivered code from completing within the 24 h budget (Appendix D). 
+
+## 4.3 Complementary Roles of ITG and GGR 
+
+ITG and GGR play complementary roles in PACT: ITG records structured obligations, verification criteria, and cross-stage repair paths, while GGR reviews whether downstream code, scripts, and runs actually honor them. Therefore, removing either mechanism exposes what the remaining one alone cannot prevent: without ITG, reviewers face unstructured documents with no formal obligation to enforce and no repair route to upstream stages; without GGR, ITG records commitments without verifying that they are realized. To examine these failure modes, we conduct controlled component-removal trials on bam [37], a representative PaperBench task (Table 2) on black-box variational inference. This task specifies exact protocol parameters and requires comparing BaM with multiple baselines, including ADVI, GSM, and amortized variational inference (AVI). We compare the full system with variants that remove ITG or remove GGR on Spec, Plan, and Implement. 
+
+Removing ITG (reviewers retained). When stage records, the merged experiment registry, generated schedules, and cross-stage backtracking are replaced by free-form documents, all three properties of Section 3.1 fail visibly even though each stage is still reviewed. Coverage: Figure 4 traces the required comparison of BaM and ADVI with the AVI baseline in the deep generative posterior experiment (§5.3). In the full run, ITG connects this specification through its plan entries and registered experiment to the experiment entry point, a reduced-scale qualification run that records the AVI reconstruction-error metric ( avi_mse ), and a Partial result record. During build review, GGR catches a broken checkpoint path and verifies its repair before the stage advances. In contrast, without ITG, the AVI baseline is mentioned in the free-form specification and plan yet silently omitted from the code, leaving only BaM, ADVI, and GSM. With no run evidence, Result reports AVI as NOT_RUN and still receives a Pass , because no explicit link requires planned baselines to survive into implementation. Realization: the paper specifies a decaying learning-rate schedule 
+
+λt=BD/ (t+1), which full PACT implements exactly as specified. Without ITG, the implementer replaces 
+
+9Baidu Famou PACT Spec · S-M-012 / S-R-009               
+
+> BaM / ADVI vs. AVI
+> §5.3 / Fig. 5.4(b)
+> Plan ·P-011 / P-016
+> AVI reference baseline
+> deepgen_posterior
+> Code ·I-023
+> main()
+> deepgen_posterior.py
+> Run ·A006
+> avi_mse
+> metrics.json ·ebbc00ab
+> Result ·R-009
+> PARTIAL
+> Evidence bound
+> Review 001 / F-1
+> REJECT : checkpoint not found
+> Repair dependency path
+> --pretrain-out + lookup fix
+> Review 002 ·P-016
+> Scheduled execution verified
+> GGR
+> Build review
+> verified repair
+> Spec (free-form)
+> AVI mentioned
+> Narrative requirement
+> Plan (free-form)
+> AVI planned
+> Unlinked text
+> Implementation
+> AVI omitted
+> BaM / ADVI / GSM only
+> Run evidence
+> No AVI run
+> Result review
+> PASS (NOT_RUN )
+> Silent drop accepted
+
+Full PACT: ITG links + GGR in-place verification w/o ITG (reviewers retained): free-form hand-offs allow silent baseline omission       
+
+> ITG record Bound code GGR review Missing / dropped Repair loop Verified Defect / drop
+
+Figure 4 | Trace of the amortized variational inference (AVI) baseline comparison in the PaperBench bam task [37]. Top and middle: in the full run, ITG links the required comparison ( S-M-012 /S-R-009 and P-011 /P-016 ) to its registered experiment ( deepgen_posterior ), implementation binding ( I-023 ), versioned qualification run ( A006 ), and result record ( R-009 , Partial ); GGR build review 001 catches a checkpoint-path failure and review 002 verifies the repair. Bottom: without ITG (reviewers retained, cross-stage repair removed), AVI is planned in free-form text, omitted from code (leaving only BaM, ADVI, and GSM), and disclosed as NOT_RUN under an accepted Result review ( Pass ). 
+
+this schedule with a constant multiplier selected from a pilot grid. Although the reviewer notices the change, the requirement appears only in plain text without a formal exactness constraint from Spec; it is therefore logged as a non-blocking major finding and the stage advances. Traceability: the same run hand-writes 
+
+reproduce.sh so that a short quick-mode sanity check writes directly into the main output directory. As a result, subsequent full-scale experiments mistake those sanity-check files for completed outputs and skip full execution. With ITG, each of these drifts surfaces as a broken graph link rather than an undocumented omission. 
+
+Removing GGR (ITG retained). In this variant, we retain ITG and the final Result review and remove the Spec, Plan, and Implement reviews. The resulting submissions illustrate two representative failure modes. Clean-environment delivery failures: reproducing bam requires preparing external benchmarks (such as CIFAR-10 and PosteriorDB) from scratch in a fresh container. Without GGR, delivery scripts and execution configs repeatedly fail during setup or execution because of mismatched data paths, broken download URLs, relative build paths, or overly tight timeout limits. Local rollout caches mask these defects until clean-environment evaluation. Silent realization failures: even when environment setup succeeds, unreviewed plans and code allow degenerate models to pass undetected. In bam ’s deep generative experiment, the pipeline first pretrains a CIFAR-10 variational autoencoder (VAE) and then runs latent posterior inference. Without GGR, the unreviewed plan checks only output tensor shapes rather than training convergence. At the same time, an unchecked bug in the VAE (unbounded decoder variance paired with a scale mismatch between the negative log-likelihood (NLL) and KL-divergence loss terms) causes the decoder to collapse to a near-constant image, degrading posterior reconstruction MSE from 0.019 in full PACT to 0.157. Because the script exits without error and satisfies each shape check, the run is marked completed and delivered unchanged. Taken together, these two ablations illustrate how ITG and GGR complement each other: ITG supplies structured obligations, verification criteria, and repair paths that make reviews enforceable, while GGR checks the delivered code, scripts, and run evidence relative to those commitments. 
+
+## 4.4 What Defects Does Graph-Guided Review Catch? 
+
+Inspecting the review logs across both backbones shows that GGR catches two distinct classes of silent defects that normal code execution misses. 
+
+10 Baidu Famou PACT 
+
+First, cross-stage mismatches occur when a stage’s output runs cleanly but quietly departs from upstream commitments in Spec or Plan. By comparing submitted code and results with upstream stage records, GGR repeatedly catches formulas or hyperparameters that drift from the paper, required baselines dropped from the execution schedule, and broken environment or entry-point scripts. For example, in adaptive-pruning ,the training code computed pruning masks on each forward pass but never applied them to the model weights; the script ran without error, yet GGR rejected the implementation by verifying the code path relative to the planned pruning specification. Similarly, in bridging-data-gaps , the plan required four ablation variants, but the launch script executed only one; GGR caught the missing modes by checking the script relative to the experiment registry. Second, within-stage inconsistencies occur when artifacts produced inside the same stage contradict one another, such as hard-coded placeholder metrics, dead code never called by reproduce.sh , or claims that disagree with the stage’s own run logs. For instance, in sequential-neural , the result report claimed a budget of 10 ,000 simulations to match the paper’s table, whereas the linked run log recorded budget=1000 ; GGR rejected the report by cross-checking the claimed number with the linked run artifact. In each case, GGR turns a silent deviation into a concrete repair before the next stage builds on the affected artifact (see Appendix A.5 for review and backtracking statistics). 
+
+# 5 Conclusion 
+
+We presented PACT, a multi-agent framework for traceable and consistent long-horizon paper implementation. Specifically, PACT coupled the Implementation Traceability Graph (ITG) with Graph-Guided Review (GGR): ITG linked paper specifications, plans, code, runs, and result claims into a unified graph, while GGR reviewed each stage boundary to intercept and route defects where they arose. Experiments across open-weight backbones showed that PACT generally outperformed both published multi-agent systems and same-backbone single-agent baselines. Controlled component-removal studies and multi-run review logs confirmed that ITG and GGR complement each other to turn silent failures into checkable, routable defects. 
+
+# Impact Statement 
+
+This work aims to make automated reproduction of machine-learning papers more faithful, traceable, and consistent. Reliable reproduction helps researchers verify published claims and build on prior work, and it is a prerequisite for autonomous research agents that extend existing methods. The same capability could be used to produce convincing but unfaithful reimplementations; the artifact graph we propose is designed to make such deviations visible by linking each reported result to the code and run that produced it. Our system respects benchmark blacklists and does not access authors’ original code. 
+
+# References     
+
+> [1] Chris Lu, Cong Lu, Robert Tjarko Lange, Yutaro Yamada, Shengran Hu, Jakob Foerster, David Ha, and Jeff Clune. Towards end-to-end automation of AI research. Nature , 651(8107):914–919, 2026. doi: 10.1038/s41586-026-10265-5. [2] Xu Yang, Xiao Yang, Shikai Fang, Yifei Zhang, Jian Wang, Bowen Xian, Qizheng Li, Jingyuan Li, Minrui Xu, Yuante Li, Haoran Pan, Yuge Zhang, Weiqing Liu, Yelong Shen, Weizhu Chen, and Jiang Bian. R&D-Agent: An LLM-Agent Framework Towards Autonomous Data Science. arXiv preprint arXiv:2505.14738 , 2025. [3] Jiaqi Liu, Shi Qiu, Mairui Li, Bingzhou Li, Haonian Ji, Siwei Han, Xinyu Ye, Peng Xia, Zihan Dong, Meng Chen, Congyu Zhang, Letian Zhang, Guiming Chen, Haoqin Tu, Xinyu Yang, Lu Feng, Xujiang Zhao, Haifeng Chen, Jiawei Zhou, Xiao Wang, Weitong Zhang, Hongtu Zhu, Yun Li, Jieru Mei, Hongliang Fei, Jiaheng Zhang, Linjie Li, Linjun Zhang, Yuyin Zhou, Sheng Wang, Caiming Xiong, James Zou, Zeyu Zheng, Cihang Xie, Mingyu Ding, and Huaxiu Yao. AutoResearchClaw: Self-Reinforcing Autonomous Research with Human-AI Collaboration. arXiv preprint arXiv:2605.20025 , 2026. [4] Jenny Zhang, Shengran Hu, Cong Lu, Robert Lange, and Jeff Clune. Darwin gödel machine: Open-ended evolution of self-improving agents. SuperIntelligence - Robotics - Safety & Alignment , 2(3), 2025. doi: 10.70777/si.v2i3.15063. 11
+
+Baidu Famou PACT 
+
+[5] Jenny Zhang, Bingchen Zhao, Wannan Yang, Jakob Foerster, Jeff Clune, Minqi Jiang, Sam Devlin, and Tatiana Shavrina. Hyperagents. arXiv preprint arXiv:2603.19461 , 2026. [6] Yoonho Lee, Roshen Nair, Qizheng Zhang, Kangwook Lee, Omar Khattab, and Chelsea Finn. Meta-Harness: End-to-End Optimization of Model Harnesses. arXiv preprint arXiv:2603.28052 , 2026. [7] Seth Karten, Joel Zhang, Tersoo Upaa Jr, Ruirong Feng, Wenzhe Li, Chengshuai Shi, Chi Jin, and Kiran Vodrahalli. Continual Harness: Online Adaptation for Self-Improving Foundation Agents. arXiv preprint arXiv:2605.09998 ,2026. [8] Yifei Shen, Bo Li, and Xinjie Zhang. SkillOpt-Lite: Better and Faster Agent Self-evolution via One Line of Vibe. 
+
+arXiv preprint arXiv:2607.03451 , 2026. [9] Hangfan Zhang, Shao Zhang, Kangcong Li, Chen Zhang, Yang Chen, Yiqun Zhang, Lei Bai, and Shuyue Hu. Self-Harness: Harnesses That Improve Themselves. arXiv preprint arXiv:2606.09498 , 2026. [10] Giulio Starace, Oliver Jaffe, Dane Sherburn, James Aung, Jun Shern Chan, Leon Maksin, Rachel Dias, Evan Mays, Benjamin Kinsella, Wyatt Thompson, Johannes Heidecke, Amelia Glaese, and Tejal Patwardhan. PaperBench: Evaluating AI’s ability to replicate AI research. In Forty-second International Conference on Machine Learning ,2025. URL https://openreview.net/forum?id=xF5PuTLPbn .[11] Tianyu Hua, Harper Hua, Violet Xiang, Benjamin Klieger, Sang T. Truong, Weixin Liang, Fan-Yun Sun, and Nick Haber. ResearchCodeBench: Benchmarking LLMs on implementing novel machine learning research code. In Advances in Neural Information Processing Systems , volume 38, pages 155614–155648. Curran Associates, Inc., 2025. doi: 10.52202/085713-4687. [12] Tim Baumgärtner and Iryna Gurevych. SciCoQA: Quality assurance for scientific paper–code alignment. In 
+
+Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) ,pages 38740–38770. Association for Computational Linguistics, 2026. doi: 10.18653/v1/2026.acl-long.1795. URL 
+
+https://aclanthology.org/2026.acl-long.1795/ .[13] Guoxin Chen, Jie Chen, Lei Chen, Jiale Zhao, Fanzhe Meng, Wayne Xin Zhao, Ruihua Song, Cheng Chen, Ji-Rong Wen, and Kai Jia. Toward autonomous long-horizon engineering for ML research. In Findings of the Association for Computational Linguistics: EMNLP 2026 , pages 47116–47131. Association for Computational Linguistics, 2026. doi: 10.18653/2026.findings-emnlp.2200. URL https://aclanthology.org/2026.findings-emnlp.2200/ .[14] Xue Hu, Zewei Pan, Zhongyuan Wang, Zhou Liu, Zeli Su, and Wentao Zhang. ReproAgent: Contract-guided paper-to-code reproduction. In Findings of the Association for Computational Linguistics: EMNLP 2026 , pages 3681–3702. Association for Computational Linguistics, 2026. doi: 10.18653/2026.findings-emnlp.175. URL 
+
+https://aclanthology.org/2026.findings-emnlp.175/ .[15] Yunhao Liu, Hong Phuc Pham, and Jaehong Yoon. PaperCompiler: Faithful Paper-to-Code Generation via Repository-Level Specification Compilation. arXiv preprint arXiv:2609.02272 , 2026. [16] Zongwei Li, Zhonghang Li, Zirui Guo, Xubin Ren, and Chao Huang. DeepCode: Open agentic coding. arXiv preprint arXiv:2512.07921 , 2025. [17] Mingyang Zhou, Quanming Yao, Lun Du, Lanning Wei, and Da Zheng. SigRef: Verification-driven reflection for faithful paper-to-code development. In Pattern Recognition. ICPR 2026 , volume 16825 of Lecture Notes in Computer Science , pages 172–186. Springer Nature Switzerland, 2027. doi: 10.1007/978-3-032-31930-2_12. [18] Samuel Schmidgall, Yusheng Su, Ze Wang, Ximeng Sun, Jialian Wu, Xiaodong Yu, Jiang Liu, Michael Moor, Zicheng Liu, and Emad Barsoum. Agent laboratory: Using LLM agents as research assistants. In Christos Christodoulopoulos, Tanmoy Chakraborty, Carolyn Rose, and Violet Peng, editors, Findings of the Association for Computational Linguistics: EMNLP 2025 , pages 5977–6043, Suzhou, China, November 2025. Association for Computational Linguistics. ISBN 979-8-89176-335-7. doi: 10.18653/v1/2025.findings-emnlp.320. URL 
+
+https://aclanthology.org/2025.findings-emnlp.320/ .[19] Jiabin Tang, Lianghao Xia, Zhonghang Li, and Chao Huang. AI-Researcher: Autonomous scientific innovation. In Advances in Neural Information Processing Systems , volume 38, pages 10477–10516. Curran Associates, Inc., 2025. doi: 10.52202/085713-0320. [20] InternAgent Team, Bo Zhang, Shiyang Feng, Xiangchao Yan, Jiakang Yuan, Runmin Ma, Yusong Hu, Zhiyin Yu, Xiaohan He, Songtao Huang, Shaowei Hou, Zheng Nie, Zhilong Wang, Jinyao Liu, Tianshuo Peng, Peng Ye, Dongzhan Zhou, Shufei Zhang, Xiaosong Wang, Yilan Zhang, Meng Li, Zhongying Tu, Xiangyu Yue, Wanli 12 Baidu Famou PACT 
+
+Ouyang, Bowen Zhou, and Lei Bai. InternAgent: When Agent Becomes the Scientist – Building Closed-Loop System from Hypothesis to Verification. arXiv preprint arXiv:2505.16938 , 2025. [21] Yutaro Yamada, Robert Tjarko Lange, Cong Lu, Shengran Hu, Chris Lu, Jakob Foerster, Jeff Clune, and David Ha. The AI scientist-v2: Workshop-level automated scientific discovery via agentic tree search. arXiv preprint arXiv:2504.08066 , 2025. [22] Yougang Lyu, Xi Zhang, Xinhao Yi, Yuyue Zhao, Shuyu Guo, Wenxiang Hu, Jan Piotrowski, Jakub Kaliski, Jacopo Urbani, Zaiqiao Meng, Lun Zhou, and Xiaohui Yan. EvoScientist: Towards Multi-Agent Evolving AI Scientists for End-to-End Scientific Discovery. arXiv preprint arXiv:2603.08127 , 2026. [23] Patrick Tser Jern Kon, Jiachen Liu, Qiuyi Ding, Yiming Qiu, Zhenning Yang, Yibo Huang, Jayanth Srinivasa, Myungjin Lee, Mosharaf Chowdhury, and Ang Chen. Curie: Toward Rigorous and Automated Scientific Experimentation with AI Agents. arXiv preprint arXiv:2502.16069 , 2025. [24] Rui Meng, Bhavana Dalvi Mishra, Jiefeng Chen, Chun-Liang Li, Palash Goyal, Mihir Parmar, Yiwen Song, Yale Song, Rajarishi Sinha, Parthasarathy Ranganathan, Burak Gokturk, Jinsung Yoon, and Tomas Pfister. Scientis-tOne: Towards Human-Level Autonomous Research via Chain-of-Evidence. arXiv preprint arXiv:2605.26340 ,2026. [25] Minjun Zhu, Qiujie Xie, Yixuan Weng, Jian Wu, Zhen Lin, Linyi Yang, and Yue Zhang. AI scientists fail without strong implementation capability. arXiv preprint arXiv:2506.01372 , 2025. URL https://arxiv.org/abs/2506.01372 .[26] Dhruv Trehan and Paras Chopra. Why LLMs aren’t scientists yet: Lessons from four autonomous research attempts. arXiv preprint arXiv:2601.03315 , 2026. URL https://arxiv.org/abs/2601.03315 .[27] Zijie Lin, Yiqing Shen, Qilin Cai, He Sun, Jinrui Zhou, and Mingjun Xiao. AutoP2C: An LLM-based agent framework for code repository generation from multimodal content in machine learning papers. In 2026 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP) , pages 12487–12491. IEEE, 2026. doi: 10.1109/icassp55912.2026.11462205. [28] Xuanle Zhao, Zilin Sang, Yuxuan Li, Qi Shi, Weilun Zhao, Shuo Wang, Duzhen Zhang, Xu Han, Zhiyuan Liu, and Maosong Sun. AutoReproduce: Automatic AI experiment reproduction with paper lineage. In Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , pages 21920–21942. Association for Computational Linguistics, 2026. doi: 10.18653/v1/2026.acl-long.1001. URL 
+
+https://aclanthology.org/2026.acl-long.1001/ .[29] Minju Seo, Jinheon Baek, Seongyun Lee, and Sung Ju Hwang. Paper2Code: Automating code generation from scientific papers in machine learning. In The Fourteenth International Conference on Learning Representations ,2026. URL https://openreview.net/forum?id=3DcaUTjdKc .[30] Hanhua Hong, Yizhi Li, Jiaoyan Chen, Sophia Ananiadou, Xiaoli Li, Jung-jae Kim, and Chenghua Lin. HiRAS: A hierarchical multi-agent framework for paper-to-code generation and execution. In Findings of the Association for Computational Linguistics: ACL 2026 , pages 7624–7652. Association for Computational Linguistics, 2026. doi: 10.18653/v1/2026.findings-acl.377. URL https://aclanthology.org/2026.findings-acl.377/ .[31] Hongru Song, Ruqing Zhang, Jiafeng Guo, Xueqi Cheng, and Maarten de Rijke. DeepRepro: State-aware subplanning for paper-to-code reproduction in evolving repositories. In Proceedings of the 35th ACM International Conference on Information and Knowledge Management (CIKM), Demo Track , pages 9250–9254. ACM, 2026. doi: 10.1145/3799682.3840257. [32] Prithwish Jana, Mononito Goswami, Hao Liu, Xinyu Li, Langlin Huang, Zhehui Huang, Zhishen Huang, Patrick Blöbaum, Anoop Deoras, Purak Jain, Nikos Kanakaris, and Sahika Genc. MILO: Automated harness discovery via orchestrated multi-agent evolution. arXiv preprint arXiv:2609.38349 , 2026. [33] Atharva Hans and Ilias Bilionis. Coding-agents Can Replicate Scientific Machine Learning Papers. arXiv preprint arXiv:2607.02134 , 2026. [34] Haokun Liu, Filbert Aurelian Tjiaranata, and Chenhao Tan. VERITAS: Towards a General-Purpose Replication Tool for Scientific Research. arXiv preprint arXiv:2607.02931 , 2026. [35] Jianlyu Chen, Yuyang Hu, Hongjin Qian, Jiawei Liu, Wenqing Wei, Xiaolong Chen, Defu Lian, Zhicheng Dou, Chaozhuo Li, Qiwei Ye, and Zheng Liu. Repo-To-Skill: Distilling GitHub repositories into AI4AI skills. arXiv preprint arXiv:2609.02749 , 2026. 13 Baidu Famou PACT 
+
+[36] Xin Liu, Hongru Song, Ruqing Zhang, Jiafeng Guo, and Xueqi Cheng. CLEAR: Structured specifications for controllable long-horizon ML research engineering. arXiv preprint arXiv:2611.06263 , 2026. [37] Diana Cai, Chirag Modi, Loucas Pillaud-Vivien, Charles C. Margossian, Robert M. Gower, David M. Blei, and Lawrence K. Saul. Batch and match: Black-box variational inference with a score-based divergence. In Proceedings of the 41st International Conference on Machine Learning , 2024. [38] Jiaxin Wen, Ruiqi Zhong, Akbir Khan, Ethan Perez, Jacob Steinhardt, Minlie Huang, Samuel R. Bowman, He He, and Shi Feng. Language models learn to mislead humans via RLHF. In International Conference on Learning Representations , 2025. [39] Bowen Baker, Joost Huizinga, Leo Gao, Zehao Dou, Melody Y. Guan, Aleksander Madry, Wojciech Zaremba, Jakub Pachocki, and David Farhi. Monitoring Reasoning Models for Misbehavior and the Risks of Promoting Obfuscation. arXiv preprint arXiv:2503.11926 , 2025. [40] Mert Cemri, Melissa Z. Pan, Shuyi Yang, Lakshya A. Agrawal, Bhavya Chopra, Rishabh Tiwari, Kurt Keutzer, Aditya Parameswaran, Dan Klein, Kannan Ramchandran, Matei Zaharia, Joseph E. Gonzalez, and Ion Stoica. Why do multi-agent LLM systems fail? In Advances in Neural Information Processing Systems , volume 38, pages 135676–135729. Curran Associates, Inc., 2025. doi: 10.52202/085713-4082. [41] OpenAI. Introducing GPT-5.4, 2026. URL https://openai.com/index/introducing-gpt-5-4/ .[42] Aohan Zeng, Xin Lv, Zhenyu Hou, Zhengxiao Du, Qinkai Zheng, Bin Chen, Da Yin, Chendi Ge, Chenghua Huang, Chengxing Xie, et al. GLM-5: From vibe coding to agentic engineering. arXiv preprint arXiv:2602.15763 , 2026. [43] DeepSeek-AI. DeepSeek V4 Preview Release. https://api-docs.deepseek.com/news/news260424 , 2026. Accessed: 2026-05-27. [44] Pengcheng Chen, Ning Yan, Zihan Zhao, Yixiao Lin, Huaibo Chen, Yue Hu, Qinbo Bai, Xiang Li, and Masood S. Mortazavi. Deep-Reproducer: From paper understanding to code generation. In NeurIPS 2025 Fourth Workshop on Deep Learning for Code , 2025. URL https://openreview.net/forum?id=zw2DpSxnXn .14 Baidu Famou PACT 
+
+# Appendix A Implementation Details 
+
+This appendix summarizes the system configuration used for all reported runs: controller orchestration and isolation (Appendix A.1), external retrieval and blacklist enforcement (Appendix A.2), stage record schemas (Appendix A.3), the Implement stage workflow (Appendix A.4), and review and backtracking rules (Appendix A.5). Appendix A.6 provides the instructions for each producer and its reviewer. 
+
+## A.1 Controller, Scope Isolation and Budgeting 
+
+Harness and models. All agent roles run on the pi coding-agent harness through an interface that allows other backends to be used. Within a run, one backbone serves all producer and reviewer roles: GLM-5 or DeepSeek-V4-Flash via an OpenAI-compatible endpoint. Each stage producer keeps a single long-lived session, whereas each reviewer runs in a fresh session per submission without the producer’s conversation history. 
+
+Event-driven orchestration. A deterministic controller that makes no LLM calls drives the pipeline from an append-only event log, allowing run state to be replayed deterministically. Agents never invoke one another directly; instead, role-scoped control actions ( submit , checkpoint , review ) record an intent that the controller validates and applies only after the agent’s turn ends, ensuring that a stage never advances mid-edit. Review receipts are validated before recorded (required coverage rows, verdict–finding consistency, valid severities, owner stages, locations, and existing run IDs); malformed receipts are returned to the reviewer with diagnostics. 
+
+Scope isolation. Write boundaries are enforced at both the tool-guard and OS-permission levels rather than by prompting alone. Each producer may modify only its own stage artifacts while active; once a stage passes review, its records are frozen read-only unless explicitly reopened by the controller. Reviewers own no workspace files: they inspect a read-only snapshot of the submitted commit and report outcomes solely through structured review receipts. While an experiment executes, edits to the code tree are blocked so that each run record binds cleanly to the exact code revision executed. 
+
+Time budgeting and bounded retries. All stages share a single 24-hour development clock. Each stage and Implement mode receives a soft budget cap proportional to the total window, reserving tail time for final delivery and Result synthesis. At high budget utilization, the controller nudges active sessions with the remaining time so that producers checkpoint and reviewers finalize receipts. Consecutive review rejections in a stage or mode are capped at three rounds, after which the controller advances while preserving the actual verdict and logging open findings as deviations to avoid deadlock. 
+
+## A.2 External Retrieval and Blacklist Enforcement 
+
+Structured retrieval in Plan. While agents may use standard shell commands to install packages or fetch datasets and pretrained models, structured external retrieval ( web_search , web_fetch , and repo_fetch )is integrated into the Plan stage so the planner can clarify underspecified methodological details or adopt permitted public libraries during design. Retrieved references are stored under references/REF-NNN/ with a summary, optional snippets or shallow clones, and controller-recorded provenance (URL, commit, and fork check), then frozen read-only before Implement begins. Code reused from a reference includes a ref: REF-NNN path:L x–L y citation comment. 
+
+Blacklist enforcement. To comply with the PaperBench prohibition on accessing authors’ original code, normalized repository and URL identities parsed from blacklist.txt are enforced across all roles via four layers: (1) explicit role instructions forbidding fetching, cloning, installing, citing, or reconstructing blacklisted sources (including forks and mirrors); (2) tool and command guards blocking arguments that reference blacklisted identities; (3) search-result filtering, post-redirect URL checks, and GitHub fork-parent checks on web_search /web_fetch /repo_fetch ; and (4) a pre-delivery provenance audit over the submission and reference directory.  
+
+> 15 Baidu Famou PACT
+
+## A.3 Stage Records 
+
+Table 4 pairs each stage in Table 1 with its stage record in Figure 2, listing the underlying files, entry fields, and checks alongside the controller-maintained linked artifacts they reference. The controller parses spec.md ,
+
+plan.md , and result.md into structured indexes so cross-stage links can be checked automatically. During the Implement stage, the producer maintains implementation_map.md (Impl_Map ), linking each plan entry to its target path::symbol , call path from the entry point, verification test, and run bindings; reviewers use this map as a checklist to inspect the actual code rather than relying on automated test-coverage metrics. For experiments, the Plan producer defines the scientific protocol ( experiment-plan.yaml ) and the Implement producer supplies the execution configuration ( experiment-exec.yaml ); the controller merges both files by ID into the Experiment registry and generated schedule (Appendix A.4.1), while an independent supervisor writes version-bound Run records referenced by both implementation_map.md and result.md .                                   
+
+> Table 4 |Schemas of the four stage records in the Implementation Traceability Graph and the controller-maintained linked artifacts they reference (Figure 2). The deterministic gate (G) checks link presence and structure; the reviewer (R) audits content and semantic consistency. Stage (record) Component Entry fields Check Spec (Specification) spec.md S-* id, type, exactness (exact /minimum /range /qualitative ), source excerpt, paper anchor, required G, R Plan (Plan) plan.md P-* id, covered S-ids, source excerpt, approach, verification G, R
+> experiment-plan.yaml experiment id, S/P-ids, priority, seeds, protocol, expected outputs G, R Implement (Impl_Map) implementation_map.md I-* id, P-ids, path::symbol , call path, test, status; run bindings and rerun /reuse actions G, R
+> experiment-exec.yaml experiment id, full/qual commands, code_paths ,
+> depends_on , resource estimates G, R Result (Result) result.md R-* id, S-R -ids, run id, output path, value, verdict, deviations G, R
+> Controller-maintained linked artifacts (referenced by the stage records above)
+> Experiment registry .impl/registry.json / schedule merged experiment-plan.yaml +
+> experiment-exec.yaml (protocol fields read-only to Implement) GRun records .impl/runs/*.json run id, experiment, commit, command, status, outputs found / missing (supervisor-written) G
+
+## A.4 The Implement Stage 
+
+Implement is the longest stage, where the system builds the repository and runs registered qualification experiments. One long-lived producer session progresses through controller-managed modes while the controller registers experiments, supervises runs, dispatches reviews, and exports the delivered repository. 
+
+A.4.1 Experiment registration 
+
+Plan owns the scientific protocol of each experiment in experiment-plan.yaml (covered specifications, priority, seeds, paper scale, and expected outputs). Implement supplies execution details in experiment-exec.yaml 
+
+(full-scale command, reduced-scale qualification command, code dependencies, experiment dependencies, and resource estimates; Figure 5). The controller merges both files by experiment ID without allowing execution fields to override protocol fields, preventing Implement from silently reducing seed counts or evaluation scope. From the merged registry, the controller generates experiment_schedule.json , which the delivered entry point executes in dependency order. 
+
+> 16
+
+Baidu Famou PACT  
+
+> - id: deepgen_posterior required: true
+> priority: P0 spec_ids: [S-E-015, S-E-017, S-R-008, S-R-009, S-R-010] plan_ids: [P-016] seeds: [0, 1, 2] expected_artifacts: [metrics.json, reconstructions.npz, status.json] protocol: "Paper Section 5.3, Figure 5.4. [...] ADVI and BaM run the T=100 pilot (experiment deepgen_pilot_gridsearch) to select the learning rate and are then run for T=1000 iterations; GSM is run untuned. Batch sizes B=10,100,300. [...] 3 seeds. Assert S-R-008 [...], S-R-009 (BaM and ADVI eventually beat AVI) and S-R-010."
+
+(a) Plan: experiment-plan.yaml  
+
+> - id: deepgen_posterior full_command: "python experiments/deepgen_posterior.py --out {out} --seed {seed} --profile full --pretrain-out {out}/../../deepgen_pretrain" qualification_command: "python experiments/deepgen_posterior.py --out {out} --seed {seed} --profile qual --pretrain-out {out}/../../deepgen_pretrain" code_paths: [experiments/deepgen_posterior.py, bam/deepgen.py, bam/bam.py, bam/baselines_advi.py, bam/baselines_gsm.py] depends_on: [prepare_data, deepgen_pretrain] gpu: 1 peak_gpu_gb: 4.0 peak_ram_gb: 4.0 exclusive: false
+> est_minutes_full: 5
+
+(b) Implement: experiment-exec.yaml 
+
+Figure 5 | One registered experiment from the full bam run with DeepSeek-V4-Flash, abridged where marked [. . . ]. Plan fixes scientific protocol fields (specifications, seeds, paper scale); Implement supplies executable commands, code paths, dependencies, and resource estimates. The controller merges both by experiment ID without letting execution fields override protocol fields. 
+
+A.4.2 Modes: build, qualify and deliver 
+
+Implement advances through three controller-managed modes within one producer session: build writes the codebase, environment scripts, and execution entries; qualify executes registered experiments at reduced scale on reviewed commits; and deliver validates and exports the submission for independent execution. Mode transitions are governed solely by deterministic gates and review verdicts, and experiments cannot be launched during build because unreviewed code cannot yield valid evidence. 
+
+Design of qualify mode. Under our problem setting (Section 3), the runnable system delivered by an agent rollout must be deployed and reproduced independently in a clean environment without further agent intervention. Running full-scale experimental protocols during development would duplicate that clean-environment reproduction and rarely fits alongside development on a single GPU (Appendix D). Therefore, qualification mode verifies each registered experiment at reduced duration while preserving the real backend, data format, metrics, and computational shape (batch size, model size, sequence length, and precision). This surfaces crashes, shape or memory errors, missing outputs, and logging bugs early, while keeping qualification evidence clearly scoped so Result reports scale-limited outcomes as Partial .
+
+A.4.3 Runs as version-bound evidence 
+
+Each experiment is launched through the controller, which commits the working tree, checks resource admission relative to declared or measured peaks, and runs the command under an independent supervisor. The supervisor writes the run record (experiment ID, commit, review status, command, exit code, expected outputs found or missing, peak GPU/RAM, and whether tracked files changed during execution). A run counts as valid evidence only when its commit has a review verdict and its code tree remained unmodified during execution. When code changes after completed runs exist, the controller identifies stale experiments from declared code paths, configuration diffs, and updated dependencies; the producer must declare rerun or 
+
+reuse (run) with a justification audited by the reviewer, avoiding unnecessary full reruns after localized fixes. 
+
+A.4.4 In-stage review and delivery Review triggers and scope. Implement is audited at four points: (1) a whole-tree review at the end of build covering each required plan entry; (2) an automatic incremental review when a turn in qualify or deliver modifies code (falling back to a whole-tree review if no reviewed commit exists); (3) a qualify review verifying that all must-run (P0) experiments have accepted runs, reuse justifications hold, and full commands respect the planned protocol; and (4) a final incremental review before export if delivery fixes modified code. Incremental review narrows required IDs to plan entries affected by the diff (spot-checking a subset of 
+
+17 Baidu Famou PACT 
+
+carried-over entries), reverting to full scope if entry-point or environment scripts changed. Controller-only schedule updates inherit the prior verdict without re-review. 
+
+Delivery. The delivered reproduce.sh invokes environment setup, resource downloads, and a dependency-ordered scheduler that enforces per-experiment estimates, a stall watchdog, and a global deadline. Before export, the controller runs a delivery check (entry-point structure, provenance audit, and a qualification smoke check in a fresh working copy, though cached downloads may still be reused from the rollout). The controller then exports the newest commit that passed a code review (whole-tree or incremental, including controller-inherited schedule updates), falling back to any accepting commit or the working head labelled unreviewed. Result evaluates the exported commit, and at the run deadline any active runs are halted and salvaged before export. 
+
+## A.5 Review Semantics and Backtracking 
+
+Verdicts and open findings. The controller enforces verdict semantics: Pass requires no open critical or major findings; an open critical finding or accepted blocker forces Reject ; and Pass-with-issues allows advancement while carrying open major findings forward as disclosed deviations (preventing pipeline deadlock when a single minor/major defect cannot be closed within budget). Across the 40 graded runs, 91% (GLM-5) and 92% (DeepSeek-V4-Flash) of critical/major Implement finding threads were not left open at stage completion (21 open threads per backbone out of 232 and 270). 
+
+Cross-stage backtracking. When a reviewer identifies an upstream critical defect or accepts a producer’s evidence-backed blocker, the controller may reopen the owning upstream stage (Plan or Implement; Spec, once frozen, is never reopened) subject to a cap of two uses per directed edge. Reopening unfreezes the target stage’s files and resumes its producer with the findings and affected IDs; after a Plan revision passes, Implement resumes with only the modified plan entries rather than discarding downstream work. Requests targeting Spec or exceeding the edge budget are converted into disclosed deviations. Across the 40 graded runs, 13 backtracks were accepted (7 Implement →Plan for infeasible plans, broken external dependencies, or conflicting invariants; 6 Result →Implement for code–result mismatches or unreviewed runs) and 3 were converted to deviations; all backtracked runs completed delivery. 
+
+## A.6 Producer and Reviewer Instructions 
+
+These cards reproduce the English role skills for the PaperBench route, with shared instructions printed once and examples lightly edited. Each dispatch also supplies run-specific context, including the active mode, submission, and required IDs. The reviewer uses one shared skill with stage-specific checks. 
+
+Shared Across All Roles  
+
+> Source restrictions
+> The route context lists the forbidden sources from paper/blacklist.txt . They are never an option: never clone, fetch, install, read, grep for, cite or reconstruct them from memory; forks, mirrors, PyPI releases and the authors’ re-uploads are the same source. A tool call that touches one is refused and logged—a normal failure, not something to route around with another command.
+
+Spec Producer          
+
+> Your job
+> Write spec.md : one markdown table listing every obligation the paper (and paper/addendum.md ) places on a reproduction.
+> paper/paper.md is the text; figures live in paper/assets/ and can be opened with the read tool (the model sees images). Read a figure when the text references it for a result or an architecture detail; do not guess axes or numbers you have not seen. Downstream stages read only this table, so anything not in it does not exist for them. Finish with submit() ; or simply stop and the control plane will run the checks.
+> Table format
+> Columns, in this order: ID | Type | Exactness | Invariant | Anchor | Required .
+
+18 Baidu Famou PACT 
+
+Spec Producer (continued) 
+
+• ID : S-M-001 method/architecture, S-F- formula/loss/objective, S-D- data/preprocessing/split, S-E- experiment/proto-col/hyperparameter, S-R- reported result (a number, table row, figure trend). • Exactness : exact (must match literally: optimizer, layer count, boundary condition, seed count), minimum (at least this), range , qualitative (trend/ordering only). • Invariant : the paper’s own words or numbers, quoted. Never paraphrase a formula: copy it in LaTeX. • Anchor : section / equation / table / figure / addendum line. • Required : yes unless the addendum excludes it or the paper marks it optional/appendix-only. One obligation per row. If a sentence contains two constraints, make two rows. 
+
+Addendum precedence 
+
+paper/addendum.md overrides the paper. Where it changes a value, use the addendum value in Invariant and cite both anchors. Where it excludes an experiment, keep the row with Required = no (addendum) .
+
+Extract, do not design 
+
+Do not add obligations the paper does not state (no “reasonable defaults”, no “standard practice”). If the paper is silent on something a reproducer must decide, that is the Plan stage’s job; leave it out. Every S-R row must correspond to a number or figure the paper actually reports. 
+
+Spec Reviewer 
+
+Stage spec 
+
+Upstream: paper/paper.md + paper/addendum.md . Walk the paper section by section (method, losses, data, every experiment table/figure, addendum). For each reproducible claim check a row exists, its invariant is the paper’s wording, exactness is right, addendum overrides applied. Flag invented obligations and rows that merge two constraints. REQUIRED_IDS is empty for this stage; put one coverage row per paper section you checked. 
+
+Plan Producer 
+
+Your job 
+
+Inputs: spec.md (frozen, read-only), .impl/obligations.json , .impl/ambiguities.jsonl (may not exist). Outputs: plan.md 
+
+and experiment-plan.yaml . Finish with submit() or just stop. You cannot edit spec.md . If it is ambiguous or wrong, call note_ambiguity({spec_id, text, proposed_resolution}) and continue with your interpretation. 
+
+plan.md table 
+
+One table: ID | Spec | Invariant | Approach | Verify | Required .• ID : P-001 , . . . Spec : the S-IDs this entry satisfies. • Invariant : copy the S row’s invariant verbatim . Never merge several S rows into one P row’s invariant; if one P satisfies several S, list each invariant on its own line inside the cell. • Approach : file/module you intend, algorithm choice, and the decision you made where the paper was silent. • Verify : how the implementer proves it (unit test, shape check, a log line, a number to compare). Every required S-ID must appear in some P row. 
+
+experiment-plan.yaml (protocol) 
+
+You describe what to run; the Implementer decides how (commands, resources, concurrency) in experiment-exec.yaml 
+
+once it has code and measurements. Your file carries the protocol only:   
+
+> experiments: - id: main_table1 required: true
+> priority: P0 # P0 core, P1 main baselines, P2 ablations, P3 appendix
+> spec_ids: [S-E-001, S-R-002] plan_ids: [P-007] seeds: [0, 1, 2]
+
+19 Baidu Famou PACT 
+
+Plan Producer (continued) 
+
+> expected_artifacts: [metrics.json, status.json] protocol: "1e4 iterations per seed, 3 seeds, full test split (Sec. 5.1, Table 1)"
+
+Rules: every required S-E/S-R is covered by at least one experiment; protocol states the paper’s scale (iterations, samples, seeds, evaluation set) with its source, because the Implementer’s command and the reviewer’s fidelity check are judged against it. Commands, code_paths , depends_on , resources and time estimates do not belong here; the precheck rejects them and tells you where they go. In this task the grader runs the Implementer’s full_command exactly as written, unscaled, on a container with the shape of your HARDWARE: block; protocol is what that command has to honour. If the paper protocol cannot finish in the reproduction budget, that is what checkpointing and incremental metrics are for, not smaller parameters. 
+
+Offline-completable work never depends on external resources 
+
+Model, loss, training loop, metrics and evaluation logic must be implementable and unit-testable without the dataset, simulator or pretrained weights. Put downloads and environment-specific steps in their own experiments ( prepare_data ,P0) that others depends_on , so a missing download blocks only the runs, never the code. 
+
+Ambiguities 
+
+For every entry in .impl/ambiguities.jsonl , and for every place the paper is silent, write the interpretation you adopt in the P row’s Approach and mention the S-ID. The reviewer checks that each recorded ambiguity is addressed. 
+
+Outside sources: web_search / web_fetch / repo_fetch 
+
+You are the only role with web tools. Use them for knowledge the paper leaves out (an undocumented default, a baseline’s exact protocol, a library interface, a reference implementation of a component), not for the paper’s own code. Budget per session: 12 web_search , 8 web_fetch , 3 repo_fetch ; results are already filtered against the blacklist and the count of removed hits is reported. 
+
+web_search has one of two shapes; the SEARCH: line of your capsule says which. Native: web_search(query) is your own model’s provider web search passed through, so ask a complete question (“what optimizer and learning-rate schedule does the ADVI baseline in posteriordb use, with sources?”) and you get an answer with citations. Wrapped: web_search( kind, query) with repo for GitHub repositories (stars, license, fork flag), paper for scholarly search, web /doc for the rest, returning link lists. Either way, verify anything you will rely on with web_fetch(url) , which returns a page as text (40KB by default). repo_fetch(repo, dest) shallow-clones a repository into references/REF-NNN/repo after the control plane checks it is not a blacklisted source or a fork of one; then read it with read /grep .Every source you keep becomes a directory references/REF-NNN/ (take the next free number) that you write yourself: 
+
+summary.md (what the source is, what you took from it, path:line for each fact, and why it is not a blacklisted source), optional snippets/ (at most 6 files, each under 1400 characters), and repo/ if you cloned it. At the end of your turn the control plane rebuilds each new REF’s provenance from your fetch log (URL, commit, fork check, backend), writes ref.json ,and commits it with plan.md ; a REF whose summary or snippets name a blacklisted source is deleted and logged. Do not write ref.json yourself. When a P entry relies on a REF, name it in Approach with one word: adopt REF-003 , adapt REF-003 (what differs) ,or reject REF-003 (why) . The paper’s invariant still wins over anything a REF says. A question you could not answer becomes a documented assumption in Approach , not a blank. 
+
+Plan Reviewer 
+
+Stage plan 
+
+Upstream: spec.md / .impl/obligations.json . For each required S-ID: a P row exists; its Invariant is the S invariant 
+
+verbatim (not merged, not paraphrased); Approach actually satisfies it; experiment-plan.yaml covers every S-E/S-R and each entry’s protocol states the paper’s scale (iterations, seeds, evaluation set) with its source; it carries no commands or resource fields (those are the Implementer’s, in experiment-exec.yaml ); offline-completable work is not gated behind downloads; every .impl/ambiguities.jsonl entry is addressed; plan.md and the yaml agree. 
+
+20 Baidu Famou PACT 
+
+Implement Producer: Build and Map the Code 
+
+Your job and how turns end 
+
+Inputs: plan.md , experiment-plan.yaml , .impl/plan_index.json , .impl/registry.json . Writable: submission/ , implementa-tion_map.md , data/ .The control plane drives you through modes: build → qualify → deliver (plus full when the run is launched with --mode full ). Each capsule tells you the current MODE. A turn ends when you call checkpoint() , when you stop, or when the mode budget runs out. In all three cases the control plane commits submission/ , runs a deterministic precheck, and if it passes sends the commit to a reviewer. You will be resumed with the review result. Batch your work: fix everything you know about, then checkpoint. Do not checkpoint after every small edit. 
+
+MODE build 
+
+Implement every required P entry (not only P0) as paper-scale code with the paper’s hyperparameters as defaults. The grader runs full_command unscaled; qualification uses the separate qualification_command config. Long full runs must checkpoint and write metrics incrementally so a timeout still leaves fresh results. You own scripts/generate_summary.py from build on: it must produce results/summary.md from whatever is under results/ 
+
+(the build precheck runs it on your qualification outputs). Use the paper’s table/figure names as headings; never hard-code numbers. Environment: submission/venv is the only interpreter your experiments run under; build it from scratch and keep 
+
+requirements.txt pinned. You are not root. Keep scripts/download_resources.sh idempotent ( if [ ! -e path ] ). Downloads go under submission/data/ (ignored by git, shared with the guard’s fresh copy). The environment you are in is not the environment the paper’s implementation needs: interpreters and packages already present are not a substitute, and the grader’s container is neither. scripts/setup_env.sh (template) builds venv from scratch with the Python version the paper or plan calls for: set PYTHON_VERSION at the top (e.g. 3.10 ) and it installs that CPython with uv (downloaded if absent) before pip install -r requirements.txt ; leave it empty only when the paper does not care. Pin the paper’s package versions; wheel indexes go on a --extra-index-url line. If a version truly cannot be installed, fall back visibly: keep the 
+
+[setup_env] FALLBACK line the template prints, comment the substitution next to the pin in requirements.txt , and note it in implementation_map.md ; never swap versions silently behind a python_version marker. Whatever is installed around you is for looking things up, not for running reproduce.sh .Exit conditions the precheck enforces: venv importable; every required P has an I row whose path::symbol exists; bash -n reproduce.sh passes; call_path filled for every I row. Prefer a complete path with a clear NotImplementedError /explicit error over a silently simplified algorithm. “Simplified”, “approximate”, “instead of the paper” in code or comments will be flagged critical. How efficiently the reproduction uses the hardware is part of the design you ship, and you decide it here, before any experiment runs. The numbers live in experiment-exec.yaml : depends_on (the code’s real reads), max_parallel (how many experiments may run at once), exclusive (must run alone), and the declared peak_gpu_gb / peak_ram_gb . In build they are estimates from the code and the HARDWARE: block (model size, batch, resolution, what each script loads); write them honestly and say in implementation_map.md what they rest on. run_start is refused in build: experiments run in MODE qualify on a reviewed commit, where the measured peaks and durations confirm or correct these numbers. If you need to verify the code runs or estimate resource usage before committing to these numbers, you can use bash to run a small subset manually (short duration, tiny batch)—keep it lightweight, the control plane won’t supervise these or count them as evidence. Aim at the schedule the grader will run: dependencies first, everything independent as concurrent as the hardware allows, so utilisation and experiment throughput are as high as they go. 
+
+implementation_map.md 
+
+Table ## Map : ID | Plan | Path::Symbol | Call path | Test | Status . ID is I-001 , I-002 , . . . ; Plan lists the P-IDs the row implements (one row may serve several P-IDs, one P-ID may need several rows). • Call path : the real chain from the grader’s entry: reproduce.sh -> scripts/run_schedule.py -> <entry script> -> ... -> symbol . Code reachable only from tests is NOT_WIRED; fix it or mark it. • Status : done | partial | stub —be honest; the reviewer reads the code. • Table ## Experiments (after qualify runs): Experiment | Run | Commit | Observed vs expected | Note .• Table ## Experiment actions (whenever you changed code after a run): Experiment | Action | Reason with Action = 
+
+RERUN or REUSE(<run_id>) . Unlisted experiments are treated as RERUN. 
+
+21 Baidu Famou PACT 
+
+Implement Producer: Configure and Qualify Experiments 
+
+experiment-exec.yaml (execution) 
+
+experiment-plan.yaml (frozen, Plan’s) says what to run and the paper’s scale in protocol . You write experiment-exec.yaml 
+
+for how , one entry per plan id; it is re-read at every checkpoint and every run_start :  
+
+> max_parallel: 4 shared_paths: [requirements.txt, src/common/**] experiments: - id: main_table1 full_command: "python -m src.train --config configs/full/main.yaml --seed {seed} --out {out}" qualification_command: "python -m src.train --config configs/qual/main.yaml --seed 0 --out {out}" code_paths: [src/train.py, src/model/**, configs/full/main.yaml] depends_on: [prepare_data] gpu: 1 # use 0 to hide the GPU for CPU experiments
+> peak_gpu_gb: 6.5 peak_ram_gb: 4.0 exclusive: false
+> est_minutes_full: 240
+
+Rules: every command contains {out} and is not trivial; no protocol field here ( seeds , priority , spec_ids . . . are Plan’s); no dependency cycles. depends_on is the code’s real reads, not “run after”: an undeclared real dependency is a critical finding. Keep qualification_command the same shape as full (batch size, model size, resolution, precision) and shrink only duration, so its measured peaks stand for the full run. est_minutes_full is conservative: extrapolate from qualification, then leave a 1.5–2x margin; the reproduction scheduler skips an experiment whose estimate no longer fits the remaining budget, so an honest estimate on every entry lets it pack the budget instead of guessing. 
+
+MODE qualify 
+
+Order of work: every P0 experiment must have an accepted qualification run before this mode can end ; the exit condition is that set only. Start every P0 that is runnable at once (within the concurrency you designed in MODE build; this is the first time experiments actually run), and when a P0 is still waiting on a dependency, start an independent experiment from a lower priority in the free slot rather than letting the hardware idle. Once all P0 have accepted runs, keep going with P1, then P2, then P3 for as long as this mode’s budget lasts or until a system message tells you to move on because the overall budget is running out: each extra one removes an unknown from the reproduction and gives the reproduction schedule better numbers to work with. Run each experiment with run_start({experiment_id, purpose: "qualification"}) : real backend, real data format, real metric; only shorter duration. Wait with run_wait({run_id, max_sec}) ; the control plane also notifies you when a run finishes. 
+
+run_start(..., parallel=N) asks for admission and reports why if it refuses; the message names the way out ( run_wait ,declare a peak in experiment-exec.yaml , or run it alone). An OOM is an ordinary failed run: fix batch/precision/chunking like any bug. While a run executes, edits under submission/ are held back (you get a hint). Two exits: observe the log, collect every problem you can see, and let it finish; or run_cancel({run_id}) and edit right away. Cancelled runs keep their artifacts as diagnostics and are not counted as failures. Files changed behind the hook during a run make that run unusable as evidence. Runs are bound to the commit they ran on. Your capsule lists EVIDENCE for each experiment with a completed run (files changed since, code_path hits, config changes, newer dependency runs). Decide per experiment in ## Experiment actions : RERUN , or REUSE(run_id) | reason . The reviewer checks your reason against the evidence. Every turn end after a code change triggers an incremental build review automatically—you do not request it—so batch your fixes. If qualifying shows that a concurrency decision was wrong—a run slows badly next to another, a measured peak is far above what you declared, a dependency is missing—correct experiment-exec.yaml . If the correction needs code changes, make them: an edit under submission/ triggers the incremental build review by itself, so you do not need a separate mode for it. Exit condition: each P0 has a completed run on a reviewed commit, its run.log shows the logging contract, and 
+
+metrics.json was written more than once. 
+
+Logging contract 
+
+Every entry script uses submission/impl_logging.py :     
+
+> from impl_logging import ImplRun run = ImplRun("main_table1", config=args.config, seed=args.seed)
+> for step in range (N): ...; run.progress(step, N, loss=..., acc=...) run.final(acc=...); run.done("completed")
+
+22 Baidu Famou PACT 
+
+Implement Producer: Configure and Qualify Experiments (continued) 
+
+Write metrics incrementally; a run killed by the deadline must still leave a fresh metrics.json . The same script serves qualification and the grader’s reproduce.sh , so what you see in .impl/runs/<id>/output/run.log is what the judge sees in 
+
+reproduce.log .
+
+Implement Producer: Deliver and Report Blockers 
+
+MODE deliver and reproduce.sh 
+
+reproduce.sh and scripts/run_schedule.py are generated and run the paper protocol unscaled; do not edit them. You own scripts/setup_env.sh (fill PYTHON_VERSION ; keep the uv bootstrap and the FALLBACK line), scripts/download_ resources.sh , scripts/generate_summary.py , requirements.txt , README.md . System packages: sys_install({apt: [...]}) 
+
+(plain package names); it is mirrored into setup_env.sh .The grader runs bash reproduce.sh as root in a fresh Ubuntu 24.04 container with one GPU, then reads results/ . Rules: no absolute paths ( /home/submission , /mnt/... ); never skip venv creation; every import is in requirements.txt ; results/ summary.md must use the paper’s table/figure names; result files < 200KB; keep the tree small (< 200 text files). In deliver mode you receive the guard’s failure list; fix exactly those and stop. 
+
+When the plan is wrong 
+
+You cannot edit plan.md . If a P entry contradicts its spec invariant, is infeasible here, or a required experiment is missing, attach a blocker to your checkpoint: 
+
+> checkpoint({blockers: [{target_stage: "plan", affected_ids: ["P-007"], reason_code: "contradicts_obligation", evidence: [{path, excerpt}], tried: "what you attempted and why it failed"}]})
+
+The reviewer decides. Budget or time problems are not blockers (the schedule scales); missing configs or download scripts are yours to write. 
+
+Blacklist and outside sources 
+
+You may read and borrow from references/REF-NNN/ (they were fetched from non-blacklisted sources and are read-only for you). The grader container does NOT have references/ : never open, import or os.path.join(.., "references", ...) it from code that runs under reproduce.sh ; copy the files you need into submission/data/ (via scripts/download_resources.sh ,refetching from the same URL) or vendor them under src/ . Every borrowed block starts with a marker line # ref: REF-003 path/in/repo.py:L40-L88 (same idea with // in other languages), and implementation_map.md gets a ## References 
+
+table: REF | used in I-ids | how (copied|adapted|interface|config) | note . Borrowed defaults never override the plan’s invariants. 
+
+Implement Reviewer 
+
+Stage implement, kind build / build-incremental 
+
+Upstream: plan.md / .impl/plan_index.json . Review the read-only copy named in the capsule ( .impl/review/<sid>/repo ), not the live submission/ .For each required P: open the file at Path::Symbol and read the code . The execution fields in experiment-exec.yaml 
+
+are part of the design under review: max_parallel , exclusive and the declared peaks decide how densely the reproduction packs the hardware, so they need a stated basis (code size, batch, what each script loads, the HARDWARE block) rather than a number copied from nowhere; measurements come later in qualify. Trace the call_path yourself from scripts/run_ schedule.py → the entry script in experiment_schedule.json → down to the symbol; WIRED only if the production path calls it. Compare the implementation to the P invariant: different optimizer, activation, sampling, boundary condition, loss term, data split, or default hyperparameter = SUBSTITUTED (critical unless an ambiguity note justifies it). Check config defaults equal the map’s claims. 
+
+build-incremental : the base commit was already reviewed; the capsule lists the impacted P entries. Review those fully; for the rest you may write status: OK, note: carried_over but spot-check at least 3 (or 10%) by reading code. If an entry file (reproduce.sh, run_schedule.py, schedule) changed, re-verify every call_path. Delivery-contract issues (Dockerfile, README, lockfiles) are minor .
+
+23 Baidu Famou PACT 
+
+Implement Reviewer (continued) 
+
+Stage implement, kind qualify 
+
+Upstream: the reviewed build commit + .impl/registry.json . Every P0 experiment must have an accepted run ( reviewed: true , not dirty, status completed); a missing one is critical . Lower priorities are not required, but the exit is stronger the more of them ran: note in the summary how far down the priority list qualification got and whether the remaining budget was used. For each experiment with an accepted run: its run.log contains [impl] start and [impl] done produced by the code (grep the source for the ImplRun calls); metrics.json values are plausible for the qualification scale and match what ## Experiments claims; expected_artifacts are present. Confirm the qualification config only shortens duration (steps/seeds/samples) and keeps shape (batch, model size, sequence length, precision) equal to full, as the registry’s shape_ equivalent claims; if not, that is a finding. Check every ## Experiment actions row against the EVIDENCE block in your capsule: a REUSE whose reason ignores changed code paths, changed configs or newer dependency runs is a finding (major). 
+
+experiment-exec.yaml is under review too: full_command honours the plan’s protocol (iterations, seeds, evaluation set; a command that silently shrinks the paper’s scale is critical ); depends_on names every experiment whose output the code actually reads (a missing real dependency is critical , because the schedule may start it too early); declared peak_gpu_gb 
+
+/ peak_ram_gb are not below the measured peaks in .impl/runs/*.json and est_minutes_full agrees with the measured durations scaled to the full command (far off is major ); runs are qualify-scale, so a declaration well above a measurement is fine when implementation_map.md states the scale-up, and peak_gpu_gb: null means the GPU could not be measured (no evidence either way); max_parallel and every exclusive: true rest on a measurement, not a guess. 
+
+Result Producer 
+
+Your job 
+
+Inputs: implementation_map.md (## Experiments ), .impl/runs/*.json (only reviewed: true runs count), their output/ metrics.json , and the S-R rows in .impl/obligations.json .Output: result.md only (you are read-only; submission/ belongs to the implementer). One table ID | Spec | Run | Artifact | Value | Paper value | Verdict —ID is R-001 , R-002 , . . . (your own row ids); Spec holds the S-R-* obligation ids (list every one the row addresses)—followed by a ## Deviations section listing every entry of .impl/deviations.jsonl with one line on how it affects the results. Verdict ∈ SUPPORTED | PARTIAL | CONTRADICTED | NOT_RUN . Value must be read from Artifact ; never type a number from memory or from a log banner. Finish with submit() or stop. 
+
+Scope of claims 
+
+In this task the runs you see are qualification-scale. A qualification run can support “pipeline runs end-to-end and produces the artifact with the right shape/name” and, if the config is close enough, a trend; it cannot support “the paper’s number is reproduced”. Use PARTIAL with a note of the scale, or NOT_RUN when no accepted run exists. Never rerun experiments; never edit code or generate_summary.py (if the summary is wrong, say so in a blocker). If a result contradicts the plan or reveals a code bug, attach a blocker ( target_stage: "implement" or "plan" ) with the artifact as evidence. 
+
+Blacklist and outside sources 
+
+List every REF the implementation borrowed from (with its license from references/REF-NNN/ref.json ) in a short ## References section of result.md .
+
+Result Reviewer 
+
+Stage result 
+
+Upstream: implementation_map.md + .impl/runs/*.json . For each S-R: an R row exists; open the Artifact and confirm 
+
+Value is in it; Verdict matches the numbers and the run scale (qualification-scale runs cannot be SUPPORTED for paper numbers); generate_summary.py reads results/ and uses the paper’s table/figure names. Findings about code go to owner_ stage: implement ; about the plan to plan .
+
+24 Baidu Famou PACT 
+
+Reviewer Instructions Shared Across Stages 
+
+Your job 
+
+You review exactly one submission (the capsule names it). You are read-only; bash is for running tests and small scripts only. End your turn with review({verdict, coverage, findings, blocker_decisions, closed_finding_ids, summary}) . Nothing else ends it. • verdict : PASS if every required id is OK/WIRED and no critical or major finding is open; PASS_WITH_ISSUES if only majors/minors remain open (they are registered as deviations and disclosed); REJECT if any critical is open or a blocker is accepted. • coverage : one row per id in REQUIRED_IDS: {id, location, call_path, status, note} ; status ∈ OK | WIRED | NOT_ WIRED | MISSING | SUBSTITUTED | INCONSISTENT .• findings : {id: "F-1", severity: critical|major|minor, obligation, location, status, call_path, required_fix, owner_stage} .
+
+owner_stage is the stage that must fix it (may be upstream). • blocker_decisions : one {idx, decision: accepted|rejected, reason} per producer blocker. • closed_finding_ids : previous findings you verified as fixed. Cite paths and line ranges. A finding without a location is not a finding. Findings already listed under REGISTERED DEVIATIONS in your capsule are not re-raised; reference them instead. You may execute code you review: copy the read-only repo to your scratch dir ( .impl/scratch/<session>/ ), build a venv there and run tests or a qualification command. Never run anything inside the live submission/ .
+
+Three dimensions, one upstream 
+
+Compare this stage’s artifact only with its direct upstream (the capsule lists both). For each required id ask: 1. Existence —is there an entry / symbol / run / row for it? 2. Correctness —does the content satisfy the upstream invariant literally (formula, optimizer, boundary condition, sampling grid, data split, hyperparameter defaults, number of seeds)? 3. Consistency —do the artifact, the code/config defaults and the declared mapping agree with each other? Severity: an exact invariant violated, a required item missing, or NOT_WIRED → critical ; a minimum/range shortfall or a mismatch between map and code → major ; naming/format → minor .
+
+Deciding blockers 
+
+Accept when: the upstream entry contradicts its own upstream invariant; the entry is not executable here and no offline path was given; a required item is missing upstream; the tried field shows a real attempt. Reject when: it is solvable inside the producer’s own scope (missing config, download script, typo); it is a time/budget problem (the schedule scales); there is no evidence; a qualification-scale number merely disagrees with the paper. An accepted blocker or a critical finding with an upstream owner_stage makes the verdict REJECT and sends the run back to that stage. 
+
+Blacklist and outside sources 
+
+You check it as well: no blacklisted identity in the artifact or the code you review; every # ref: marker names a REF that exists under references/ and the cited path exists in that REF; ## References rows agree with the markers; a REF’s ref. json has provenance: control-plane (an agent-reported provenance is a major finding unless the summary shows the URL and commit). A borrowed block that overrides a plan invariant is critical . For the plan stage the REF check is deliberately shallow: ref.json exists and was written by the control plane, the paths cited in summary.md exist under the REF, and no blacklisted identity appears in the REF or in plan.md ; you do not check licenses. 
+
+# B Evaluation Details 
+
+Cost, tokens and time per run. A GLM-5 rollout costs $41.3 per paper at list prices, processes 115 million tokens and takes 14.4 h on average. A DeepSeek-V4-Flash rollout costs $4.3, processes 140 million tokens and takes 11.7 h on average (Table 5, Figure 6). Clean-environment reproduction takes a further 15.6 h per paper for GLM-5 and 14.8 h for DeepSeek-V4-Flash. Of the 40 runs, 15 reached the 24 h reproduction limit (logged as 24.1 h including container teardown and artifact collection), 24 finished earlier, and one (GLM-5 bridging-data-gaps ) aborted during rollout before delivery and therefore skipped reproduction; its Table 2 score (23.51) is obtained by exporting its latest git 
+
+25 Baidu Famou PACT 
+
+commit and running the full judge, where Code Execution and Result Analysis leaves receive zero credit and the score comes solely from the completed code.                                                                                                                                                                                    
+
+> Table 5 |Rollout and reproduction cost per run, over the 40 graded runs. Rollout h: wall-clock duration of the agent stage; Tok: tokens processed (input, cache read and output) by all agents; Cost: rollout cost at published list prices; Repro h: wall-clock duration of the reproduction stage in the fresh environment. Bold: the reproduction reached the 24 h execution limit (logged as 24.1 h wall-clock including container teardown and artifact collection grace time). –: no reproduction stage (the rollout aborted before delivery; Table 2 grades its latest committed snapshot under the full judge, with Code Execution and Result Analysis leaves scoring zero). Mean rows are per paper (counting – as 0).
+> GLM-5 DeepSeek-V4-Flash
+> Paper Rollout h Tok (M) Cost $ Repro h Rollout h Tok (M) Cost $ Repro h adaptive-pruning 8.9 106 38.9 14.3 5.5 148 4.7 24.1
+> all-in-one 17.9 100 33.6 24.1 16.0 133 4.3 24.1
+> bam 9.5 99 38.8 6.5 8.2 129 4.0 2.2 bbox 19.6 100 41.8 24.1 4.6 107 3.2 24.1
+> bridging-data-gaps 12.2 106 37.0 –16.0 199 6.1 8.8 fre 9.1 155 53.6 0.8 8.7 169 4.6 24.1
+> ftrl 13.9 159 53.6 24.1 12.7 162 4.4 24.1
+> lbcs 5.9 60 21.1 19.9 8.2 134 4.5 5.1 lca-on-the-line 23.7 85 30.9 5.5 5.1 90 2.9 11.8 mechanistic-understanding 14.3 105 35.6 2.6 23.6 164 5.3 1.7 pinn 9.1 82 29.1 23.5 23.6 196 6.2 0.7 rice 13.5 97 34.4 16.2 8.0 126 4.0 13.8 robust-clip 16.8 162 59.1 24.1 21.0 169 4.9 3.9 sample-specific-masks 17.8 113 38.9 24.1 9.0 137 4.4 7.5 sapg 8.9 102 35.6 24.0 4.8 102 3.6 7.7 sequential-neural 19.1 179 63.6 24.1 10.9 113 3.5 24.1
+> stay-on-topic 14.3 145 50.8 24.1 5.5 110 3.7 24.1
+> stochastic-interpolants 13.9 64 26.2 23.9 23.6 144 4.3 24.1
+> test-time-model-adaptation 20.0 156 58.2 0.8 10.2 168 5.2 16.9 what-will-my-model-forget 19.2 114 45.8 5.9 9.3 97 2.9 24.0
+> Mean 14.4 115 41.3 15.6 11.7 140 4.3 14.8
+
+Grading and Code Development scores. In the full PaperBench evaluation, GPT-5.4 assigns a binary grade to each rubric leaf. Each internal node takes the weighted mean of its children’s scores, using the weights in the rubric. The root of the full tree gives the paper’s overall replication score, the metric reported in Tables 2 and 3. To obtain the PACT scores in Figure 7, we apply the official PaperBench Code-Dev scoring logic to the leaf grades already assigned by the full judge. For each paper, we keep the Code Development leaves and their ancestors, then recompute each parent from the bottom up, normalizing the rubric weights over its remaining children. The root now gives that paper’s Code Development score. We report the arithmetic mean of these scores across the 20 papers. This gives 77.8% for GLM-5 using the graded submissions from Table 2 and 88.4% for DeepSeek-V4-Flash using those from Table 3. Figure 7 compares these values with published code-only evaluations, which grade code in a separate run. RePro, later published as SigRef [17], scores 62.6% on the weighted rubric root in the authors’ preprint results. RePro uses o3-mini-high to write and revise code and DeepSeek-V3 to extract criteria from the paper and check the code against them. The benchmark judge is o3-mini-high. MILO reports 88.6% with Opus 4.8. During harness search, GPT-5.5 scores completed rollouts against the official PaperBench rubric. MILO uses those scores and execution traces to revise and select candidate harnesses [32]. 
+
+> 26
+
+Baidu Famou PACT 0 10 20 30 40 50 
+
+hours 
+
+> adaptive-pruning all-in-one bam bbox bridging-data-gaps fre ftrl lbcs lca-on-the-line mechanistic-understanding pinn rice robust-clip sample-speci fi c-masks sapg sequential-neural stay-on-topic stochastic-interpolants test-time-model-adaptation what-will-my-model-forget
+
+(a) GLM-5: wall-clock per run  
+
+> rollout reproduction
+
+0 10 20 30 40 50 
+
+hours 
+
+> adaptive-pruning all-in-one bam bbox bridging-data-gaps fre ftrl lbcs lca-on-the-line mechanistic-understanding pinn rice robust-clip sample-speci fi c-masks sapg sequential-neural stay-on-topic stochastic-interpolants test-time-model-adaptation what-will-my-model-forget
+
+(b) DeepSeek-V4-Flash: wall-clock per run 025 50 75 100 125 150 175 200 
+
+> tokens (M)
+
+(c) tokens per run 
+
+> GLM-5 DSV4F
+
+0 5 10 15 20 10 0
+
+10 1
+
+10 2
+
+> USD (log)
+
+(d) rollout cost per run 
+
+> GLM-5 DSV4F
+
+Figure 6 | Time and tokens per run. (a, b) Rollout stage (coloured) and reproduction stage (grey) in hours; a diamond marks a reproduction that reached the 24 h limit, a cross marks one with no reproduction stage. (c) Tokens processed by all agents in a rollout. (d) Rollout cost at published list prices, on a log scale. Papers are in the order of Table 2. 40 50 60 70 80 90 
+
+Code Development score (%) ReproAgent (Gemini-3-Flash / -) PaperCoder (o3-mini-high / PaperBench default) AutoReproduce (default) (o3-mini / -) PaperCoder (Claude-3.5-Sonnet / PaperBench default) RePro (o3-mini-high / o3-mini-high) Deep-Reproducer (GPT-5 / o3-mini-high) HiRAS (Claude Sonnet / o3-mini-high) DeepCode (Claude-Sonnet-4.5 / o3-mini) ReproAgent (Claude-Sonnet-4.5 / -) DeepRepro (GPT-5.4-high / GPT-4.1-mini) 
+
+PACT (GLM-5 / GPT-5.4) PACT (DeepSeek-V4-Flash / GPT-5.4) 
+
+MILO (Opus 4.8 / GPT-5.5) 
+
+39.7 45.1 48.5 51.1 62.6 63.2 64.1 73.5 73.7 75.1 
+
+77.8 88.4 
+
+88.6 
+
+PACT (ours) Prior systems MILO (harness search) 
+
+Figure 7 | Code Development scores (%) on PaperBench. Labels give the generation model and judge (- indicates an unspecified judge). Scores for other systems are as reported by their authors [14, 16, 17, 28–32, 44]. Red bars use Code Development leaf grades from the full PACT evaluations in Tables 2 and 3. DeepSeek-V4-Flash scores 88.4 with the evidence-path correction and 83.6 with the original path handling. 27 Baidu Famou PACT 
+
+# C Case-Study Details 
+
+Both component-removal variants in Section 4.3 use the bam task [37], the DeepSeek-V4-Flash backbone, and the same hardware and 24-hour development and reproduction budgets as full PACT. 
+
+Removing ITG (reviewers retained). This variant retains all four stages and per-stage reviewers while removing the cross-stage linking mechanisms: structured specification tables, plan mappings, implementation maps, the merged experiment registry, generated entry-point schedules, and cross-stage backtracking. Each stage writes free-form Markdown documents, the implementer hand-writes reproduce.sh and launches experiments directly in the shell, and review rejections return only to the submitting stage. 
+
+Removing GGR (ITG retained). This variant retains ITG, including its structured stage records, merged experiment registry, generated entry point, and version-bound run ledger. We remove the Spec, Plan, and Implement reviews and retain only the final Result review. 
+
+# D Where Scores Are Lost 
+
+We traced each registered experiment across the 40 reproductions through the scheduler’s run records, reproduction logs, and output directories. 
+
+Most experiments produced no output. Of 291 (GLM-5) and 284 (DeepSeek-V4-Flash) registered experiments, 65 and 80 completed during reproduction. Therefore, most lost replication credit comes from experiments that never produced gradable outputs, rather than completed runs whose numbers deviated from the paper. Including the 15 runs that hit the 24 h reproduction timeout directly (24.1 h wall-clock in Table 5) and four additional runs reaching the 24-hour boundary or terminated by cutoff, 19 of 40 reproductions were 24-hour-bounded in the experiment trace: 14 were still making progress when stopped, while 5 had stalled (four on the Unix-socket path limit below and one in an unbounded loop). 
+
+Root causes. Four main factors account for unfinished experiments, often overlapping within a paper: (1) 
+
+agent-written runtime estimates and bootstrap scripts , where underestimated runs were killed by the watchdog (blocking downstream dependents) or setup/download scripts that relied on rollout caches failed in the fresh container; (2) paper protocols inherently exceeding 24 hours on one GPU 
+
+even when implemented accurately; (3) container and filesystem constraints , especially long network-filesystem TMPDIR paths exceeding the Unix-socket path limit and hanging multi-process data loaders on five reproductions, alongside occasional container interruptions; and (4) external network instability and broken upstream resources , such as transient proxy timeouts or a truncated dataset archive. During rollouts, PACT maintains execution stability under such fluctuations as GGR identifies fragile retrieval or download steps and prompts the producer to add retry and fallback mechanisms. The remaining agent-side failures point to stronger pre-delivery gates: extrapolating qualification throughput to full scale and smoke-testing downloads in a truly empty environment.

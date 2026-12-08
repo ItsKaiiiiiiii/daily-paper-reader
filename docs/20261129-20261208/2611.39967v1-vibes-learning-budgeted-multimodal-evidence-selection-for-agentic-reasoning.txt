@@ -1,0 +1,1526 @@
+Title: ViBES: Learning Budgeted Multimodal Evidence Selection for Agentic Reasoning
+
+URL Source: https://arxiv.org/pdf/2611.39967v1
+
+Published Time: Tue, 01 Dec 2026 04:10:48 GMT
+
+Number of Pages: 23
+
+Markdown Content:
+# ViBES: Learning Budgeted Multimodal Evidence Selection for Agentic Reasoning 
+
+## Shreyan Ganguly ∗ Tirtho Roy ∗ Zhanhong Jiang Adarsh Krishnamurthy Soumik Sarkar †
+
+## Iowa State University, Ames, IA, USA ∗Equal contribution †Corresponding author: soumiks@iastate.edu 
+
+Project page: https://vibes-lens.github.io 
+
+Which disease does the soybean plant in the input image have? 
+
+A. Zero-shot agent B. ViBES C. ViBES-Lens 
+
+Ó  
+
+> 1/10
+> Tool: Retrieve
+> question + input image
+> ASeptoria brown spot entry, photos
+
+Æ note: . . . ‘Septoria brown spot’ with symptoms matching the input image . . . 
+
+Ó   
+
+> 2–7
+> Tools 2–7: Inspect 3 Septoria photos,
+> Crop the input 3 times
+> Inspect and Crop alternate; no Retrieve by image
+
+Æ note: . . . spots on the leaf, consistent with Septoria brown spot. 
+
+Ó   
+
+> 8/10
+> Tool: Retrieve “Soybean disease with angular brown spots on leaves”
+> ASeptoria entry, Brown Spot photos
+
+Ó   
+
+> 9/10
+> Tool: Inspect a Brown Spot photo
+> qrejected: budget exhausted
+
+Æ answer: Septoria brown spot ✗ wrong 9/10 calls 
+
+Ó    
+
+> 1/10 Tool: Retrieve , question + input image ASeptoria brown spot entry
+
+Ó   
+
+> 2/10 Tool: Retrieve by input image
+
+Ó   
+
+> 3/10 Tool: Inspect a Downy Mildew photo
+
+Æ note: The inspected ‘Soybean - Downy Mildew’ image shows yellowish spots . . . 
+
+Ó    
+
+> 4/10
+> Tool: Retrieve “Soybean - Downy Mildew”
+> ADowny Mildew entry eval.: gold entry found
+
+Ó    
+
+> 5/10 Tool: Inspect the Downy Mildew entry B and C share every turn up to the first crop
+
+Æ note: . . . I will now crop the input image to examine the leaf spots in detail . . . 
+
+Ó  
+
+> 6–8
+> Tools 6–8: Crop ×3, own boxes
+> the crops the agent sees
+
+Æ note: The cropped image is too blurry to provide useful details. 
+
+Ó Tools 9–10: inspect , crop again 
+
+Æ answer: Downy Mildew ✓ correct 10/10 calls 
+
+Ó  
+
+> 6–8
+> Tools 6–8: Crop ×3 from attention
+> step confidence
+
+Æ note: The cropped image shows yellowish spots on the leaf . . . 
+
+Æ answer: Downy Mildew ✓ correct 8/10 calls confidence 0.93 
+
+Test accuracy (%), 8B     
+
+> Zero-shot agent Agent + SFT ViBES
+> 020 40 60
+> 37.1 37.9 42.7
+> MC-Search
+> 59.0 61.2 66.4
+> WebQA
+> 36.7 33.1
+> 42.5
+> SAGE
+
+AUROC of the answer confidence, 8B  
+
+> ViBES ViBES-Lens
+> 0.5 0.6 0.7
+> 0.60 0.63
+> +0.029
+> MC-Search
+> 0.56 0.60
+> +0.036
+> WebQA
+> 0.64 0.70
+> +0.069
+> SAGE
+> 0.5 = chance; splits as in Table 4
+
+Figure 1. ViBES at a glance. Left: three runs on one SAGE test question. (A) The zero-shot agent answers with the first disease retrieved; (B) ViBES and (C) ViBES-Lens are correct; in (C), a probe of the attention view gives a confidence. Right: accuracy and confidence AUROC (Tables 2, 4). 
+
+## Abstract 
+
+Recent advances in agentic retrieval-augmented generation (RAG) enable models to iteratively search and reason over external evidence, while multimodal agents further extend these capabilities through visual inspection. However, se-lecting relevant image–text records and fine-grained visual evidence under limited tool budgets remains challenging, and how these decisions affect the predictability of answer correctness is not well understood. We introduce ViBES, an open-weight multimodal agent for evidence-grounded reasoning over indexed image–text collections that inte-grates iterative retrieval, record inspection, and targeted visual cropping. We train the agent through supervised fine-tuning and reinforcement learning using a reward that com-bines answer correctness with recall of annotated support-ing records. We further develop ViBES-Lens, a reasoning-conditioned visual region selector that combines the agent’s reasoning state with image-patch features to identify in-formative regions without bounding-box annotations. We evaluate ViBES on two general-purpose benchmarks, MC-Search and WebQA, and SAGE, a specialized plant-disease benchmark that allows us to examine the value of fine-tuning smaller models for domain-specific reasoning. At the 8B scale, ViBES improves average answer accuracy by 13.6 percentage points and gold-evidence recall by 20.2 points over matched one-shot RAG, with gains largely re-tained across two external agent harnesses without retrain-ing. Notably, on SAGE, our fine-tuned 8B agent outper-forms all evaluated external agents, including a 32B model. ViBES-Lens’s single-box variant improves trajectory-level correctness-discrimination AUROC by 0.061 on average across six dataset–model configurations while maintaining comparable accuracy. 
+
+## 1. Introduction 
+
+Retrieval-augmented generation (RAG) has emerged as an effective approach for enhancing language models with ex-ternal knowledge [12, 16, 18]. Building upon this paradigm, multimodal retrieval-augmented generation (MM-RAG) ex-tends knowledge retrieval to heterogeneous collections con-1arXiv:2611.39967v1 [cs.MA] 29 Nov 2026 taining both textual and visual information [5, 8, 30, 31]. Recent advances in agentic reasoning have further extended retrieval-based methods from single-step retrieval to itera-tive information-seeking processes, where models formu-late queries, examine retrieved results, and refine subse-quent retrieval actions based on previously acquired evi-dence [10, 14, 22, 29]. Search-based methods, such as MMSearch-R1 [29] and WebWatcher [10], train VLMs to interact with external search tools and perform multi-step information retrieval. For indexed multimodal knowledge bases, MC-Search [22] investigates structured multi-hop retrieval over image–text collections and introduces Search-Align to improve evi-dence acquisition. In parallel, active visual perception methods have demonstrated the effectiveness of selectively inspecting image regions during reasoning. DeepEyes [36] employs reinforcement learning (RL) to enable adaptive im-age cropping, while SenseSearch [6] and DeepMMSearch-R1 [21] integrate visual inspection with multimodal web search. More recently, MCite-RL [35] combines iterative retrieval and region-level inspection over visually rich doc-uments to improve answer grounding and citation quality. These methods establish the utility of iterative retrieval and targeted visual exploration within multimodal agents. How-ever, interaction between fine-grained visual inspection and iterative evidence acquisition over indexed image–text col-lections remains important setting for further investigation. Reasoning over such collections presents several chal-lenges. First, the evidence required to answer a question may not appear in the initial retrieval results, requiring mul-tiple retrieval steps guided by previously acquired informa-tion. Second, relevant visual details may occupy only a small portion of an image, making targeted inspection nec-essary to expose information that may be overlooked in the original representation. Third, the information needed for reasoning may be distributed across multiple visual regions, requiring the agent to identify and examine complementary details. These decisions must also be made under a limited tool-call budget, making it important to acquire relevant ev-idence within the available interactions. Moreover, because evidence is progressively acquired through a sequence of retrieval and inspection decisions, errors can arise at differ-ent stages of the reasoning process. An agent may fail to retrieve relevant records, inspect an uninformative region, or generate an incorrect answer despite accessing sufficient evidence. This raises an additional question beyond im-proving answer accuracy: whether the resulting execution trajectory provides sufficient information to distinguish cor-rect answers from incorrect ones. In this paper, we introduce Vi sual Budgeted Evidence 
+
+Selection ( ViBES ) for multimodal agentic reasoning, an MM-RAG framework that integrates iterative multimodal retrieval, evidence inspection, and targeted visual cropping over indexed image–text collections (Figure 2). A VLM-based policy selects retrieval, inspection, cropping, and an-swering actions based on the question and its observation history, allowing subsequent decisions to build upon previ-ously acquired evidence. We train the policy through super-vised fine-tuning (SFT) followed by Group Relative Policy Optimization (GRPO) [25], using a reward that combines final-answer correctness with the recall of annotated gold evidence, encouraging the acquisition of relevant evidence within fixed tool-call budget. To support fine-grained visual inspection, we further introduce ViBES-Lens , a reasoning-conditioned, attention-guided region selector that combines agent’s reasoning representation with patch-level visual fea-tures to identify informative image regions. To study the aforementioned question, we compare tra-jectories generated using ViBES-Lens with those obtained using ViBES, building on trajectory-based confidence es-timation [33]. This comparison separates two aspects of visual tool use: whether a cropping mechanism helps an agent produce a correct answer, and whether the resulting trajectory makes that correctness easier to predict, which we measure with the AUROC, ECE and Brier score. We evaluate ViBES on two generic benchmarks, MC-Search [22] and WebQA [4], and on SAGE [1], a plant-disease benchmark that represents a deep domain-specific problem. With two model sizes, the trained agent improves final-answer accuracy by 13.6 points and gold-evidence re-call by 20.2 points over matched one-shot MM-RAG base-lines, and this advantage persists in two external agent har-nesses. On SAGE, ViBES and a fine-tuned one-shot RAG baseline, both at 8B, outperform every external agent we evaluate, including a 32B model, showing the utility of fine-tuning small models for domain-specific problems. Under the shared 10-call limit, ViBES also retrieves more gold ev-idence within its first three tool calls than the comparable baselines retrieves after ten calls on WebQA and SAGE. Building on ViBES, ViBES-Lens raises the AUROC of final-answer correctness prediction with mean +0 .061 .Our main contributions are summarized as follows: 1. We introduce ViBES, an agentic MM-RAG framework for evidence acquisition and visual inspection over in-dexed image–text collections, trained with SFT and RL on rewards for answer correctness and evidence acquisi-tion under a limited tool-call budget. 2. We propose ViBES-Lens, a reasoning-conditioned re-gion selector that returns a single box, a mask or several boxes and is trained without bounding-box annotations. The single-box mode of ViBES-Lens achieves accuracy comparable to that of ViBES and produces trajectories whose final-answer correctness is easier to predict. 3. We study trajectory-level correctness prediction in agen-tic multimodal RAG on three benchmarks and two model sizes. ViBES-Lens improves on ViBES in 2the AUROC of final-answer correctness prediction and achieves comparable answer accuracy. 
+
+## 2. Related Work 
+
+Multimodal Retrieval-Augmented Generation. 
+
+Retrieval-augmented generation (RAG) enhances lan-guage models by incorporating information retrieved from external knowledge sources [12, 16, 18]. Multimodal RAG extends this paradigm to collections containing both textual and visual evidence. Early approaches, including MuRAG [5] and RA-CM3 [30], integrate retrieved images and text into multimodal generation, while ColPali [8], VisRAG [31], and ViDoRAG [28] investigate retrieval over visually rich documents. Methods such as Search-R1 [14], MMSearch-R1 [29], WebWatcher [10], and VSearcher [34] investigate multi-step retrieval over textual and web-based resources, while MC-Search [22] studies structured multi-hop retrieval over indexed image–text collections and introduces Search-Align to improve evidence acquisition. Beyond evidence retrieval, recent studies have explored active visual inspection to support fine-grained reason-ing. DeepEyes [36] enables VLMs to adaptively crop im-age regions through reinforcement learning, while Visual-ARFT [20] investigates code-based visual manipulation, in-cluding cropping and rotation, during reasoning. Sens-eSearch [6] and DeepMMSearch-R1 [21] integrate visual inspection with multimodal web search, whereas MCite-RL [35] combines iterative document retrieval, recursive cropping, and citation-oriented rewards to improve answer grounding. Our work builds upon these advances by inte-grating iterative retrieval and reasoning-conditioned region selection over indexed image–text collections, while fur-ther investigating the implications of visual inspection for trajectory-level correctness prediction. 
+
+Confidence Estimation in Agentic Systems. Estimating the correctness of language-model outputs has received in-creasing attention, particularly as models are deployed in multi-step, tool-using environments. Liu et al . [19] investi-gate uncertainty calibration in tool-using language agents. Duan et al . [7] study uncertainty propagation in multi-step agentic decision-making. More recently, Zhang et al . [33] introduce Agentic Confidence Calibration and pro-pose Holistic Trajectory Calibration (HTC), which extracts process-level features from complete execution trajectories to predict agent success and failure. However, they do not directly characterize how different visual evidence inspec-tion mechanisms affect the informativeness of trajectories for predicting final-answer correctness. 
+
+Confidence in Multimodal RAG. CLIMB [9] introduces an evidence-grounded confidence estimation mechanism that guides iterative answer refinement using complemen-tary retrieved evidence. However, existing approaches pri-marily employ confidence to guide evidence selection or                                                     
+
+> Table 1. Comparison of multimodal search and visual-tool agents.
+> Methods differ in evidence sources, iterative retrieval, visual operations, and training strategies. Non-web evidence sources are fixed collections.
+> Method Evidence Iter. Visual operation Training RA-CM3 [30] Image–text KB ✗None Pretraining Search-R1 [14] Text index ✓None RL MMSearch-R1 [29] Live web ✓None RL WebWatcher [10] Live web ✓OCR SFT + RL VSearcher [34] Live web ✓None SFT + RL Visual-ARFT [20] Live web ✓Code (crop, rotate) RL DeepMMSearch-R1 [21] Live web ✓Crop for image search, 1 grounded box SFT + RL SenseSearch [6] Live web ✓Crop, 1 model box SFT + RL DeepEyes [36] None ✗Crop, 1 model box RL Search-Align [22] Image–text KB ✓None SFT MCite-RL [35] Document pages ✓Crop, 1 box (box-supervised) SFT + RL
+> ViBES (ours) Indexed collection ✓Crop, own box SFT + RL
+> ViBES-Lens (ours) Indexed collection ✓Crop, learned regions; multimodal UQ SFT + RL
+
+answer refinement, rather than examining how the mecha-nisms used to acquire and inspect visual evidence influence subsequent confidence estimation. In contrast, our work in-vestigates the relationship between visual inspection strate-gies and trajectory-level correctness discrimination. 
+
+## 3. Method 
+
+ViBES has three components (Figure 2). An agent pol-icy parameterized by θ ∈ Rd, πθ , gathers evidence from an indexed collection by retrieving, inspecting and crop-ping records (Section 3.1). The policy is trained with su-pervised fine-tuning and GRPO, under a reward that scores both the answer and the annotated evidence the episode re-trieves (Section 3.2). The learned region selector, ViBES-Lens, replaces the agent’s crop box with one box, a mask or 
+
+N boxes, chosen from an attention map over image patches that is conditioned on the agent’s state (Section 3.3). Fi-nally, Section 3.4 defines how the correctness of a trajec-tory is predicted at its crop steps, and how this prediction is compared between ViBES-Lens and the agent’s own box. 
+
+3.1. Problem Formulation 
+
+Task. Given a question q, optionally with an image x, the agent answers by gathering evidence from an indexed col-lection C of records, each with an identifier and an image, a text, or both. The evidence a question needs may be spread over several records, and a decisive detail may occupy a small part of an image. Over several turns, the agent there-fore decides what to retrieve, which records to inspect in full, and which image regions to crop before it commits to an answer. What the agent sees, and so what it can answer, depends on this sequence of actions. 
+
+Observation and action spaces. The agent accesses C only through four tools. Retrieve takes a text, image or text-plus-image query and returns a short list of record cards; a card shows the record identifier and a text snippet, plus a cap-tion and thumbnail for an image record. Inspect returns 3Input Agent Output  
+
+> Question q
+> “What is seen in the arched opening directly above the clock at the Catedral de Cajamarca?”
+
+Æ Policy πθ
+
+> Qwen3-VL (8B or 4B), one action per turn
+
+Î History Ht    
+
+> queries, cards, views, crops reads
+> ÚAnswer ˆy
+> “A bell is seen in the arched opening. . . ”
+> cites img:30205225
+
+Û Retrieve ≤ KR 4 Inspect ≤ KI ì Crop ≤ KC c Answer      
+
+> action atobservation ot
+> at most Ktool calls ends the episode
+
+õ Indexed collection C
+
+> fixed image and text records, each with an identifier
+
+## A A       
+
+> record cards
+> ëimage: “Catedral de Cajamarca”
+> A“St. Catherine Cathedral, Cajamarca: the main temple ...” identifier, snippet, caption and thumbnail
+> expanded view
+> one record, shown in full
+> query cards id view
+> 2
+
+Learned region selector  agent frozen            
+
+> request region view
+> state zt(last token)
+> patch tokens vi
+> q·ki
+> softmax
+> attention map Aregions at the peaks of A
+> one box, mask or Nboxes (shown)
+> 11
+
+Agent: SFT → GRPO, evidence-aware reward 2 Region selector: attention conditioned on the agent’s state 
+
+Figure 2. Overview of ViBES and ViBES-Lens. The agent iteratively retrieves and inspects multimodal evidence. At a crop request, the reasoning-conditioned region selector ViBES-Lens identifies informative image regions using attention over visual patches. The agent and selector are trained sequen-tially. 
+
+an expanded view of a record in the history. Crop takes an image in the history (the input image x, an inspected image or an earlier crop) and a box b, and returns that re-gion as a new view. Answer ends the episode with the fi-nal answer ˆy and the cited record identifiers. The history 
+
+Ht stores every query, card, view and crop box; it starts as H0 = ∅, or holds skill instructions when the agent is given any. At turn t ≥ 1 the policy samples one action 
+
+at ∼ πθ (· | q, x, H t−1), the executor returns an obser-vation ot, and Ht = Ht−1 ⊕ (at, o t). Per-tool budgets 
+
+KR, K I , K C and a total budget K bound the episode: a tool that reaches its budget is disabled, and an episode that exhausts K ends with a forced answer (Algorithm 1). 
+
+Trajectories and correctness. An episode yields a tra-jectory τ = ( a1, o 1, . . . , a T ) whose last action aT is An-swer ; we write ˆy(τ ) for the final answer it returns and 
+
+y⋆ for the gold answer. The correctness of τ is δ(τ ) = Acc D
+
+ ˆy(τ ), y ⋆ ∈ { 0, 1}, where Acc D is the accuracy pro-tocol of dataset D (see Appendix). We study two proper-ties of a system: its accuracy, E[δ(τ )] , and how well a con-fidence score c(τ ) computed from the trajectory separates correct from incorrect answers, measured by the area under the ROC curve (AUROC) of c against δ.
+
+3.2. Policy Learning with an Evidence-Aware Re-ward 
+
+Cold-start fine-tuning. We first fine-tune low-rank adapters on teacher episodes. The teacher is the base model running the same loop, with a private description of the gold records added to its system prompt. We keep only teacher episodes that answer correctly with valid citations. The stu-dent never receives the teacher’s prompt. 
+
+Evidence-aware reward. The benchmarks annotate the supporting records G(q) ⊆ C of each question, and we write 
+
+G⋆(q) for the subset the index can return. Because C is fixed, whether an episode saw the supporting evidence can be measured separately from whether it answered correctly; the annotations need not cover every record that supports an answer. Let S(τi) be the set of records shown to episode τi
+
+in any card or view. The reward adds the recall of retriev-able gold records to the answer’s token F1, 
+
+Ri = F1  ˆy(τi), y ⋆ + λ |S(τi) ∩ G ⋆(q)||G ⋆(q)| . (1) The recall term scores the set of records an episode has seen. It does not depend on their rank or on the step at which they appeared, unlike rank-based retrieval rewards such as nDCG [35], and it needs no box annotation. Gold identifiers enter only the reward and scorer, never the policy’s input. 
+
+Optimization. We train with GRPO [25]. For each ques-tion we sample G episodes and normalize the rewards within the group, Ai = ( Ri − ¯R)/ max( σR, 0.1) . Log-probabilities are taken only over tokens the policy gener-ates, so tool observations are masked. We take one opti-mizer step per rollout batch such that the importance ratio is one and the update follows 1
+
+> G
+
+P 
+
+> i
+
+Ai∇θ log πθ (τi).
+
+3.3. Reasoning-Conditioned Visual Region Selec-tion 
+
+With the agent frozen, the learned region selector ViBES-Lens replaces the box the agent writes (the own box ) at a crop request on the input image or an inspected image. 
+
+Reasoning-conditioned attention. At crop request t, one forward pass of the frozen agent gives the last-token final-layer state zt and the patch tokens v1, . . . , vP of the target 4image ( 32 ×32 -pixel patches). After PCA, small networks map them to a query q and keys ki of dimension d:
+
+ℓi = q⊤ki/√d, Ai = softmax i(ℓi). (2) Because zt encodes the question and everything read so far, the same image receives different maps at different turns. 
+
+Visual region selection. Based on the reasoning-conditioned attention map, ViBES-Lens has three output modes m, each a selector gϕ,m with parameters ϕ that re-turns the region Rt shown to the agent. One box selects a single region centered at the highest-scoring attention patch, with a learned size predictor determining its spatial extent. A skip head keeps the own box when it predicts no crop. 
+
+Mask retains the top k% of visual patches while masking the remaining image regions in gray. N boxes extends region selection to multiple regions by greedily selecting attention peaks outside previously covered areas and returning the corresponding crops of fixed side sD in a single tool call. All three modes share the same attention-guided formula-tion but differ in their visual outputs and optimization objec-tives. The one box and the mask act at every crop request, and the N boxes at the first crop request of an episode. 
+
+Training the region selectors. The agent policy re-mains frozen while the region selectors are optimized with GRPO on crop requests of training-split episodes, without bounding-box annotations. The single-box and mask vari-ants use a teacher-forced answer-likelihood improvement objective: the standardized gain over no crop in the frozen agent’s teacher-forced score of the gold answer, minus 0.1
+
+times the box’s share of the image for the one box (at 4B, the mask uses the decoded answer’s score except on We-bQA). The N box variant is optimized using final-answer correctness after the agent continues reasoning with the se-lected regions. These variants are trained separately, with checkpoints, k and N chosen on development data (see Ap-pendix). 
+
+3.4. Correctness Prediction at the Crop Step 
+
+A crop mechanism changes what the agent sees only at crop requests, so we read the agent’s confidence there. For a tra-jectory produced with a visual region-selection mechanism 
+
+m (Section 3.3), let T (τ ) be the crop requests at which its selector gϕ,m is called (on the input image or an inspected image). At each t ∈ T (τ ), we append one user turn to the cached conversation. The turn shows a region view Vt and asks another question u: “Is the information needed to an-swer the original question visible in this view? Reply with only Yes or No.” The frozen agent’s log-odds, with context 
+
+κt = ( q, x, H t−1, V t, u ) is as follows: 
+
+ψ(Vt) = log pθ (Yes | κt) − log pθ (No | κt), (3) which is teacher-forced and do not change the episode. The trajectory’s confidence is the mean, c(τ ) =                                                                                             
+
+> Algorithm 1: ViBES agent execution, visual region selection, and cor-rectness probing. Input: q,x, collection C, policy πθ, selector gϕ,m (optional), mode m∈ { one box ,mask , N boxes },budgets KR, K I, K C, K (⊕: append) 1H←H0empty, or skill instructions 2while fewer than Ktool calls do
+> 3a∼πθ(· | q, x, H )1
+> 4if retrieve: H←H⊕RETRIEVE C(a. query , a. mode )
+> 5if inspect, a. id ∈H:H←H⊕VIEW (a. id )
+> 6if crop, a. id ∈H:7ψt←ψ(Vt), Eq. (3) (teacher-forced) 3
+> 8Rt←gϕ,m (zt,{vi})if called, else a. box 2
+> 9H←H⊕CROP (a. id , R t)crops, or masked view 10 if answer: return answer, cited ids,
+> c(τ) = mean tψt
+> 11 end while ;return forced answer from H
+> 1Agent: SFT on teacher episodes, then GRPO with Eq. (1)
+> 2Selector: GRPO on crop requests, per mode m;πθfrozen
+> 3Confidence: ∆AUROC of c(τ), learned vs. own box
+> 1
+> |T (τ)|
+
+P   
+
+> t∈T (τ)
+
+ψ(Vt). Like P(True) self-evaluation [15], the probe needs no fitted calibrator for AUROC; ECE [11] and Brier score [3] use a cross-fitted Platt scaling [23] of c.
+
+Matched comparison. For a learned mechanism, Vt =
+
+M (At), where At = ( A1, . . . , A P ) is its attention map (Eq. (2)) at request t and the mask M keeps the 25% of patches with the highest 3×3-smoothed logits ℓi, crops to their bounding box and grays the other patches. For the own box, T (τ ) holds all of the agent’s crop requests of the same kind and Vt is the agent’s own crop. The probe views differ by design: the learned selector provides targeted patch-level attention, whereas the agent’s own cropping provides only a bounding box. Both systems run the same frozen agent on the same questions and use the probe of Eq. (3) with the same weights. Each trajectory is scored against its own cor-rectness label. On the questions where both systems issue such a crop request, we report 
+
+∆AUROC = AUROC( cL, δ L) − AUROC( cO , δ O ), (4) where cS = c(τ S ) and δS = δ(τ S ), and τ L and τ O are the learned-mechanism and own-box trajectories. This sep-arates whether a mechanism changes accuracy, E[δ], from whether it makes correctness easier to predict. 
+
+## 4. Experimental Setup 
+
+Datasets. We evaluate on four image–text collections. MC-Search [22] asks long-form, multi-fact questions (see Ap-pendix). WebQA [4] asks short-answer questions; we use its image questions for the ViBES cells, the matched com-parisons and the crop analyses. SAGE [1] asks for exact disease label of a plant photograph, a domain-specific task that general-purpose agents are not trained for, and Mul-tiModalQA [27] contains image–text questions without ta-bles. 5Table 2. End-to-end answer accuracy (%) on three benchmarks. In-house baselines and released external checkpoints. 8B and 4B: our execution loop; Pi and OC: 8B models in the pi and OpenCode harnesses. –: no model of that size exists for the setting. ∗32B model shown in the 8B column. Each cell is one run; bold: best, underline: second best.                                                                                                                                                                                   
+
+> MC-Search WebQA SAGE
+> Size Harness (8B) Size Harness (8B) Size Harness (8B)
+> Group System 8B 4B Pi OC 8B 4B Pi OC 8B 4B Pi OC
+> In-house  Closed-book 6.6 6.6 4.9 1.1 42.9 40.0 35.6 34.2 24.9 21.4 28.8 22.6 One-shot RAG 28.9 27.0 28.9 27.8 55.7 58.3 55.8 55.8 26.2 24.5 23.7 20.2 RAG-SFT 27.9 24.0 28.9 28.9 63.5 61.4 62.8 63.2 41.3 37.9 24.2 20.6 Agent, zero-shot 37.1 36.0 41.5 39.9 64.3 59.8 63.0 60.8 36.7 28.6 31.7 33.6 Agent + SFT 37.9 32.9 42.3 40.7 65.9 58.2 64.6 62.4 33.1 31.2 28.1 30.0
+> External
+> DeepEyes + cards [36] 20.8 –23.2 21.3 28.3 –54.0 51.2 22.0 –22.1 19.7 Qwen2.5-VL [2] 23.8 –22.4 23.0 44.3 –44.0 42.2 19.9 –19.0 18.2 Qwen2.5-VL-32B-AWQ (4-bit) [2] 24.4 ∗–17.4 31.3 38.7 ∗–28.8 48.6 21.5 ∗–21.8 21.1 DeepEyes weights [36] 31.3 –25.3 22.2 53.1 –51.4 49.2 25.6 –22.5 23.2 MMSearch-R1 weights [29] 27.8 –24.3 25.6 52.2 –44.4 44.0 22.3 –20.9 20.9 SenseNova-MARS weights [6] 40.8 –37.9 36.5 69.4 –67.7 65.5 35.0 –31.7 30.5
+> ViBES (ours) 42.7 38.6 43.1 40.1 66.4 65.0 67.2 67.2 42.5 36.9 42.7 42.4
+> ViBES-Lens (ours) 42.7 38.6 43.1 40.1 66.8 65.4 68.4 67.4 42.2 39.1 43.6 42.9
+
+Implementation. The policy is Qwen3-VL-Instruct [24] with 8B or 4B parameters. Qwen3-VL-Embedding-2B in-dexes every record by its text, its image and both. This index is the only source of evidence for every system, including the external methods; no system uses web search. In all ex-periments, H0 holds one seeded retrieval with (q, x ), which is also the input of one-shot RAG. The budgets are KR=3 
+
+(including the seeded retrieval), KI =3 , KC =4 and K=10 .The system prompt states these limits and every observa-tion reports the remaining budget, for every system run in our loop. The tools, the scoring, statistics and confidence-evaluation protocols, and the deviations from preregistra-tion are described in the Appendix. 
+
+Training recipe. SFT trains LoRA adapters ( r=16 ) [13] on the filtered teacher episodes of Section 3.2. GRPO [25] then samples G=8 episodes per question at temperature 0.8, with 32 questions per step, a learning rate of 2×10 −5, λ=0 .5 and no Kullback–Leibler term. 
+
+Baselines. Each in-house baseline removes one component of ViBES (Table 2). Closed-book answers from question and input image alone. One-shot RAG answers in a sin-gle call from the five records of the seeded retrieval, and 
+
+RAG-SFT fine-tunes this answer step on the same training questions, which separates answer training from iterative search. Agent, zero-shot runs the base model with our tools and budgets, and Agent + SFT stops before GRPO. 
+
+External agent harnesses. We also serve the 8B check-point to two general-purpose agent harnesses, pi [32] and OpenCode [26]. Their tools call our executor, so retrieval and budgets are unchanged. Each harness keeps its own system prompt and reads the answer from a final line, so harness answers carry no citations. 
+
+## 5. Results 
+
+We first examine agentic evidence acquisition (Section 5.1), then visual region selection (Section 5.2) and its effect on correctness prediction (Section 5.3), and close with tool use, cost and portability (Section 5.4). 
+
+5.1. Agentic Evidence Acquisition 
+
+ViBES improves accuracy over one-shot RAG. On matched questions in our loop, ViBES is 13.6 accuracy points above one-shot RAG (Table 2); the MC-Search agents of this table never crop, so the ViBES-Lens row re-peats ViBES there. The zero-shot agent already recovers about half of this gain, so the interactive loop helps before any training, and GRPO beats the SFT agent in every loop column, by 0.5 to 9.4 points at 8B. 
+
+Fine-tuning small models matters most in the special-ized domain. On SAGE, ViBES and RAG-SFT at 8B exceed the best external agent, the SenseNova-MARS weights, by 7.5 and 6.3 points and the 32B model by about 20, whereas on WebQA the SenseNova-MARS weights re-main ahead (Table 2). 
+
+Accuracy follows the retrieved evidence. ViBES raises gold-evidence recall by 20.2 points over one-shot RAG (see Appendix for the recall of every system), and the gain is largest where the one-shot retrieval misses the gold records. On MC-Search and SAGE, its accuracy rises from at most one in five questions without any gold record to about three in four with all of them (see Appendix). A fixed-observation replay points the same way: with the answerer fixed, the ob-servations collected by the GRPO agent raise SAGE accu-racy more than changing the answerer does (see Appendix). These findings identify iterative evidence acquisition as a major contributor to answer accuracy, and motivate a sep-arate look at how the agent selects and inspects visual re-gions. 
+
+5.2. Visual Region Selection 
+
+Controlled comparison. Table 3 keeps the agent fixed and changes only the region-selection mechanism of Sec-tion 3.3; the 8B MC-Search cells use the zero-shot agent, 6Table 3. Effect of visual region selection on answer accuracy (%). The agent is fixed while varying the cropping mechanism. MC-Search 8B uses the zero-shot agent with cropping enabled. Each cell reports one run.                                                                                                         
+
+> MC-Search WebQA SAGE
+> 8B, zero-shot 4B 8B 4B 8B 4B
+> Method Crop regions Loop Pi OC Loop Pi OC Loop Pi OC Loop Pi OC Loop Pi OC Loop Pi OC ViBES own box 38.9 40.2 38.5 41.8 37.0 37.7 66.4 67.2 67.2 65.0 63.8 62.6 42.5 42.7 42.4 36.9 32.6 36.7 ViBES-Lens one box 38.6 42.1 38.2 41.1 35.8 37.9 66.0 66.4 65.8 64.4 62.6 62.2 43.1 43.4 42.5 38.4 34.6 36.9
+> ViBES-Lens mask 39.5 41.4 38.0 41.4 35.4 39.5 66.2 67.8 65.4 65.0 62.4 61.6 41.7 40.8 42.2 36.9 32.6 35.8 ViBES-Lens N= 4 boxes 38.5 42.7 39.5 41.8 36.3 38.2 66.8 68.4 67.4 65.4 63.0 63.4 42.2 43.6 42.9 39.1 34.8 36.9
+
+because the trained 8B agent has no crop tool. Averaged over the nine columns of each model size, ViBES-Lens with one box is level with the own box, with a mask it is 0.3 and 0.4 points below it, and with N boxes it is 0.7 points above it at 8B and 0.5 points at 4B, with the best accuracy in 13 of the 18 columns (see Appendix). 
+
+Coverage and controls. With N boxes, ViBES-Lens shows more of the image: the union of its boxes covers a median of about two thirds of it (see Appendix). On WebQA and SAGE, it also scores above gray and size-matched random boxes in every cell. Larger coverage does not by itself indicate better localization. The best source still changes across datasets and harnesses, and recall stays within two points of the own box, so no learned mechanism gives a clear and consistent accuracy gain over the agent’s own box. We next ask whether the mechanisms change how well a trajectory confidence signal predicts answer correct-ness. 
+
+Table 4. Correctness prediction across visual inspection mechanisms. 
+
+Learned minus own box in AUROC, ECE and Brier score (0–1 scale) of the visibility probe, on same set of questions, each scored against its own correctness. Teal : learned better; orange : worse. Mean: over datasets. Each cell uses one split; see Appendix for both systems’ values.                                                                                   
+
+> 8B 4B Dataset ∆AUROC ↑∆ECE ↓∆Brier ↓∆AUROC ↑∆ECE ↓∆Brier ↓
+> ViBES-Lens, one box
+> WebQA +0.036 +0.024 +0.004 +0.022 +0.022 +0.002 SAGE +0.069 −0.049 −0.020 +0.073 −0.010 −0.029 MC-Search +0.029 −0.018 −0.005 +0.136 +0.020 +0.004
+> Mean +0.045 −0.014 −0.007 +0.077 +0.010 −0.008
+> ViBES-Lens, mask
+> WebQA +0.052 +0.011 −0.001 +0.062 +0.014 0.000 SAGE +0.065 +0.058 −0.003 +0.016 −0.015 −0.013 MC-Search +0.108 −0.003 −0.015 +0.018 −0.041 +0.002
+> Mean +0.075 +0.022 −0.006 +0.032 −0.014 −0.004
+> ViBES-Lens, N= 4 boxes
+> WebQA +0.011 +0.008 0.000 +0.014 +0.011 −0.003 SAGE −0.008 −0.016 +0.001 +0.041 −0.042 −0.023 MC-Search +0.003 −0.037 −0.007 −0.010 −0.002 −0.005
+> Mean +0.002 −0.015 −0.002 +0.015 −0.011 −0.010
+
+5.3. Visual Inspection and Correctness Prediction 
+
+Protocol. We compute the AUROC, ECE and Brier score of the probe of Section 3.4 on questions where both systems crop, each against its own correctness (Table 4). 
+
+ViBES-Lens with one box gives the strongest and most consistent AUROC gain. It raises AUROC over the own 0 2 4 6 8 10           
+
+> Tool calls per question
+> 25 30 35 40 45
+> Accuracy (%)
+> MC-Search
+> 0246810
+> Tool calls per question
+> 50 55 60 65 70
+> WebQA
+> 0246810
+> Tool calls per question
+> 20 30 40
+> Accuracy (%)
+> SAGE
+> ViBES (ours) Agent + SFT Agent, zero-shot RAG-SFT One-shot RAG SenseNova-MARS DeepEyes MMSearch-R1
+
+Figure 3. Answer accuracy versus tool usage. Test accuracy and mean tool calls per question for 8B-class systems under a shared 10-call limit. WebQA evaluations use different question subsets across systems. 
+
+box in all six dataset–size pairs, with a mean ∆AUROC of 
+
++0 .061 and a range of +0 .022 to +0 .136 , while its accu-racy stays level with the own box (Section 5.2). 
+
+Mechanisms with similar accuracy differ in correctness discrimination. The mask mode also raises AUROC in all six pairs (mean +0 .054 , largest +0 .108 on MC-Search at 8B), whereas the N -box mode does so in four of the six pairs, with a mean of only +0 .009 . The AUROC advan-tage therefore comes from the one-box and mask modes, not from the N -box mode, even though the N -box mode has the highest average accuracy in Table 3. 
+
+Calibration changes are small and mixed. Mean changes lie between −0.015 and +0 .022 for ECE and between 
+
+−0.010 and −0.002 for Brier score; the one-box mode low-ers both on SAGE but raises both on WebQA. 
+
+Interpretation. The one-box and mask modes discriminate correctness better without an accuracy gain or a consistent calibration gain, so visual inspection strategies should be evaluated on both accuracy and correctness discrimination. 
+
+5.4. Tool Use, Cost and Portability 
+
+ViBES uses more of its tool budget and reaches the evi-dence earlier. All systems in our loop share the same lim-its of 10 tool calls and 3 retrievals and are shown them in the prompt, but only ViBES and Agent + SFT were trained under them (see Appendix). ViBES makes the most tool calls per question on every dataset, 5.8 to 8.4 of the 10 allowed, and is the most accurate system on MC-Search 7Agent, zero-shot Agent + SFT DeepEyes MMSearch-R1 SenseNova-MARS                                        
+
+> ViBES
+> 2.2 2.1 0.9 5.2
+> 1.9 1.6 4.2
+> 1.9 1.5 3.6
+> 1.9 1.1 3.1
+> 2.5 2.4 1.6 6.6
+> 3.0 2.5 2.9 8.4
+> WebQA
+> 0246810
+> Tool calls per question (test)
+> Agent, zero-shot Agent + SFT DeepEyes MMSearch-R1 SenseNova-MARS
+> ViBES
+> 2.3 2.1 1.8 6.3
+> 2.1 2.6 2.4 7.1
+> 1.6 2.2
+> 1.5 1.9
+> 2.4 2.0 1.5 5.9
+> 3.0 2.4 2.4 7.8
+> SAGE
+> 025 50 75
+> RL training step
+> 0510
+> Calls per rollout
+> crops 0.6→2.3
+> WebQA
+> 020 40
+> RL training step
+> crops 2.0→2.1
+> SAGE
+
+ab  
+
+> Retrieve Inspect Crop
+
+Figure 4. Tool-use behavior during inference and training. (a) Mean retrieval, inspection, and cropping calls per question for 8B-class systems. (b) Evolution of tool usage during RL training of the 8B agent. Results are on WebQA and SAGE. 30 40 pi OpenCode   
+
+> 43.1 40.1
+> MC-Search
+> 60 70
+> Accuracy (%)
+> 67.2 67.2
+> WebQA
+> 20 40
+> 42.7 42.4
+> SAGE
+> One-shot RAG RAG-SFT Agent, zero-shot Agent + SFT ViBES (ours)
+
+Figure 5. Transfer across agent execution harnesses. Test accuracy of 8B systems in pi and OpenCode using the same model checkpoints. Axis ranges differ across benchmarks. 
+
+and SAGE (Figure 3). The DeepEyes and MMSearch-R1 weights stop after about 2 calls on SAGE and 3 to 5 calls on MC-Search and WebQA, and score within 4 points of one-shot RAG. The extra calls reach the evidence early: after three tool calls ViBES has retrieved 64.4% of the WebQA gold records and 54.3% on SAGE, more than the zero-shot agent retrieves after ten (61.7% and 48.6%; see Appendix). During reinforcement learning, retrievals per rollout rise to the limit of 3 on WebQA and SAGE, and crops per rollout rise from 0.6 to 2.3 on WebQA (Figure 4). The cost is high: ViBES processes 10 to 19 times as many prompt tokens per question as one-shot RAG and more than every external model in our loop (see Appendix), and it keeps calling tools after the evidence is complete because the reward does not penalize calls. On WebQA, the SenseNova-MARS weights are more accurate than ViBES with fewer calls when eval-uated on all questions. Each point in Figure 3 is a different system under the same limits, so the figure does not show how accuracy changes with the budget, and the call counts of the external weights describe their behavior in our loop, not under their own protocols. 
+
+ViBES remains more accurate in two other agent har-nesses. We moved the 8B weights and tools into pi and OpenCode without retraining (Figure 5; Table 2, Pi and OC). ViBES is more accurate than every in-house base-line in five of the six harness–dataset cells (Agent + SFT is 0.6 points higher in OpenCode on MC-Search), 15.1 points above one-shot RAG and 12.3 above RAG-SFT in the same harness on average. Each harness also changes system prompt, tool protocol and image placement, so these runs show portability to two integrations, not harness invariance. 
+
+## 6. Conclusions 
+
+We presented ViBES, an agentic multimodal retrieval-augmented generation (RAG) framework that integrates it-erative evidence retrieval, record inspection, and visual cropping under a fixed tool-call budget. ViBES improves answer accuracy by 13.6% and gold-evidence recall by 20.2% over matched one-shot RAG baselines across three benchmarks. Our analysis indicates that improved evi-dence acquisition accounts for a large part of these gains, which largely persist across alternative agent execution har-nesses without retraining. We also introduced ViBES-Lens, a reasoning-conditioned visual region selector, and investi-gated trajectory-level confidence estimation in agentic mul-timodal RAG. We compared visual inspection mechanisms and showed that ViBES-Lens improves the correctness-discrimination AUROC relative to ViBES in all six eval-uated dataset–model configurations. The tool interface of ViBES, consisting of evidence retrieval, record inspection, and visual cropping, can be applied to other collections that pair text records with images (for example, scientific arti-cles, technical manuals, or clinical reports). ViBES-Lens is trained without bounding-box annotations, so same training procedure can be used in domains that lack such annota-tions. These findings show that agentic multimodal reason-ing should be evaluated beyond answer accuracy, and they can be used to study effect of visual evidence inspection on the reliability of trajectory-level correctness prediction. 
+
+Limitations. We construct the supervised training data only from successful teacher-generated trajectories, so these data may underrepresent challenging evidence-acquisition scenarios and limit the diversity of learned reasoning be-haviors. ViBES-Lens improves trajectory-level correctness discrimination but does not consistently improve answer ac-curacy. We will investigate constructing more diverse train-ing trajectories and improving visual region selection to in-crease answer accuracy. 8LLM Usage Statement 
+
+Large language models were used to support the develop-ment and preparation of this work, including answer scor-ing, debugging baseline training code, optimizing data-loading scripts, and improving manuscript clarity and gram-mar. Any AI-assisted code was reviewed and validated through unit tests, numerical checks, and empirical compar-isons with established baselines. The experimental design was developed by the authors, who take full responsibility for the correctness of the manuscript, experimental results, and codebase. 
+
+## References 
+
+[1] Muhammad Arbab Arshad, Tirtho Roy, Yanben Shen, Di-nakaran Elango, Shivani Chiranjeevi, Asheesh K. Singh, Baskar Ganapathysubramanian, Chinmay Hegde, Arti Singh, and Soumik Sarkar. SAGE: Scalable Agentic Grounded Evaluation for Crop Disease Diagnosis. In CVPR 2026 Workshop on Emerging Directions in Data for Multi-modal Foundation Models , 2026. Non-archival track; also available as arXiv:2605.09768. 2, 5, 11 [2] Shuai Bai, Keqin Chen, Xuejing Liu, et al. Qwen2.5-VL Technical Report. arXiv preprint arXiv:2502.13923 , 2025. 6, 14 [3] Glenn W. Brier. Verification of forecasts expressed in terms of probability. Monthly Weather Review , 78(1):1–3, 1950. 5 [4] Yingshan Chang, Mridu Narang, Hisami Suzuki, Guihong Cao, Jianfeng Gao, and Yonatan Bisk. WebQA: Multi-hop and Multimodal QA. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 16495–16504, 2022. 2, 5, 11 [5] Wenhu Chen, Hexiang Hu, Xi Chen, Pat Verga, and William Cohen. MuRAG: Multimodal Retrieval-Augmented Gener-ator for Open Question Answering over Images and Text. In 
+
+Proceedings of the 2022 Conference on Empirical Methods in Natural Language Processing , pages 5558–5570. Associ-ation for Computational Linguistics, 2022. 2, 3 [6] Yong Xien Chng, Tao Hu, Wenwen Tong, Xueheng Li, Jiandong Chen, Haojia Yu, Jiefan Lu, Hewei Guo, Han-ming Deng, Chengjun Xie, Gao Huang, and Lewei Lu. SenseSearch: Empowering Vision-Language Models with High-Resolution Agentic Search-Reasoning via Reinforce-ment Learning. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) , pages 26508–26517, 2026. 2, 3, 6, 14 [7] Jinhao Duan, James Diffenderfer, Sandeep Madireddy, Tianlong Chen, Bhavya Kailkhura, and Kaidi Xu. UP-rop: Investigating the Uncertainty Propagation of LLMs in Multi-Step Agentic Decision-Making. arXiv preprint arXiv:2506.17419 , 2025. 3 [8] Manuel Faysse, Hugues Sibille, Tony Wu, Bilel Omrani, Gautier Viaud, C´ eline Hudelot, and Pierre Colombo. Col-Pali: Efficient Document Retrieval with Vision Language Models. In International Conference on Learning Represen-tations , 2025. 2, 3 [9] Hang Gao, Wujiang Xu, Zhixing Zhang, Kai Mei, Jingyi Yang, and Dimitris N. Metaxas. CLIMB: Confidence-Guided Complementary Evidence for Multimodal Retrieval-Augmented Generation. In Findings of the Association for Computational Linguistics: EMNLP 2026 , pages 13842– 13857, Budapest, Hungary, 2026. Association for Compu-tational Linguistics. 3 [10] Xinyu Geng, Peng Xia, Zhen Zhang, Xinyu Wang, Qiuchen Wang, Ruixue Ding, Chenxi Wang, Jialong Wu, Kuan Li, Yida Zhao, Huifeng Yin, Yong Jiang, Pengjun Xie, Fei Huang, Huaxiu Yao, Yi R. Fung, and Jingren Zhou. Web-Watcher: Breaking New Frontiers of Vision-Language Deep Research Agent. In International Conference on Learning Representations , 2026. 2, 3 [11] Chuan Guo, Geoff Pleiss, Yu Sun, and Kilian Q. Weinberger. On calibration of modern neural networks. In International Conference on Machine Learning (ICML) , 2017. 5 [12] Kelvin Guu, Kenton Lee, Zora Tung, Panupong Pasupat, and Mingwei Chang. REALM: Retrieval Augmented Language Model Pre-Training. In Proceedings of the 37th Interna-tional Conference on Machine Learning , pages 3929–3938. PMLR, 2020. 1, 3 [13] Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen. LoRA: Low-Rank Adaptation of Large Language Models. In International Conference on Learning Representations (ICLR) , 2022. 6, 11 [14] Bowen Jin, Hansi Zeng, Zhenrui Yue, Jinsung Yoon, Sercan Arik, Dong Wang, Hamed Zamani, and Jiawei Han. Search-R1: Training LLMs to Reason and Leverage Search Engines with Reinforcement Learning. In Conference on Language Modeling , 2025. 2, 3 [15] Saurav Kadavath, Tom Conerly, Amanda Askell, Tom Henighan, et al. Language Models (Mostly) Know What They Know. arXiv preprint arXiv:2207.05221 , 2022. 5 [16] Vladimir Karpukhin, Barlas Oguz, Sewon Min, Patrick Lewis, Ledell Wu, Sergey Edunov, Danqi Chen, and Wen-tau Yih. Dense Passage Retrieval for Open-Domain Question Answering. In Proceedings of the 2020 Conference on Em-pirical Methods in Natural Language Processing (EMNLP) ,pages 6769–6781. Association for Computational Linguis-tics, 2020. 1, 3 [17] Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody Hao Yu, Joseph E. Gonzalez, Hao Zhang, and Ion Stoica. Efficient Memory Management for Large Language Model Serving with PagedAttention. In 
+
+Proceedings of the 29th Symposium on Operating Systems Principles (SOSP) , 2023. 11 [18] Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich K¨ uttler, Mike Lewis, Wen-tau Yih, Tim Rockt¨ aschel, Sebas-tian Riedel, and Douwe Kiela. Retrieval-Augmented Gener-ation for Knowledge-Intensive NLP Tasks. In Advances in Neural Information Processing Systems , pages 9459–9474, 2020. 1, 3 [19] Hao Liu, Zi-Yi Dou, Yixin Wang, Nanyun Peng, and Yisong Yue. Uncertainty Calibration for Tool-Using Language 
+
+9Agents. In Findings of the Association for Computational Linguistics: EMNLP 2024 , pages 16781–16805, Miami, Florida, USA, 2024. Association for Computational Linguis-tics. 3 [20] Ziyu Liu et al. Visual Agentic Reinforcement Fine-Tuning. 
+
+arXiv preprint arXiv:2505.14246 , 2025. 3 [21] Kartik Narayan, Yang Xu, Tian Cao, Kavya Nerella, Vishal M. Patel, Navid Shiee, Peter Grasch, Chao Jia, Yinfei Yang, and Zhe Gan. DeepMMSearch-R1: Empowering Mul-timodal LLMs in Multimodal Web Search. arXiv preprint arXiv:2510.12801, 2025. 2, 3 [22] Xuying Ning, Dongqi Fu, Tianxin Wei, Mengting Ai, Jiaru Zou, Ting-Wei Li, Hanghang Tong, Yada Zhu, Hendrik Hamann, and Jingrui He. MC-Search: Evaluating and En-hancing Multimodal Agentic Search with Structured Long Reasoning Chains. In International Conference on Learning Representations , 2026. 2, 3, 5, 11 [23] John C. Platt. Probabilistic outputs for support vector ma-chines and comparisons to regularized likelihood methods. In Advances in Large Margin Classifiers , pages 61–74. MIT Press, 1999. 5 [24] Qwen Team. Qwen3-VL. https://github.com/ QwenLM/Qwen3-VL , 2025. 6, 11 [25] Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao Song, Xiao Bi, Haowei Zhang, Mingchuan Zhang, Y. K. Li, Y. Wu, and Daya Guo. DeepSeekMath: Pushing the Lim-its of Mathematical Reasoning in Open Language Models. arXiv preprint arXiv:2402.03300, 2024. 2, 4, 6 [26] SST. OpenCode: An Open-Source AI Coding Agent for the Terminal. GitHub repository, 2026. Version 1.19.5 used in ViBES. 6 [27] Alon Talmor, Ori Yoran, Amnon Catav, Dan Lahav, Yizhong Wang, Akari Asai, Gabriel Ilharco, Hannaneh Hajishirzi, and Jonathan Berant. MultiModalQA: Complex Question An-swering over Text, Tables and Images. In International Con-ference on Learning Representations (ICLR) , 2021. 5, 11, 15 [28] Qiuchen Wang, Ruixue Ding, Zehui Chen, Weiqi Wu, Shi-hang Wang, Pengjun Xie, and Feng Zhao. ViDoRAG: Visual Document Retrieval-Augmented Generation via Dynamic It-erative Reasoning Agents. In Proceedings of the 2025 Con-ference on Empirical Methods in Natural Language Process-ing , pages 9113–9134, 2025. 3 [29] Jinming Wu, Zihao Deng, Wei Li, Yiding Liu, Bo You, Bo Li, Zejun Ma, and Ziwei Liu. MMSearch-R1: Incentivizing LMMs to Search. In Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , pages 2456–2487. Association for Computa-tional Linguistics, 2026. 2, 3, 6, 14 [30] Michihiro Yasunaga, Armen Aghajanyan, Weijia Shi, Richard James, Jure Leskovec, Percy Liang, Mike Lewis, Luke Zettlemoyer, and Wen-Tau Yih. Retrieval-Augmented Multimodal Language Modeling. In Proceedings of the 40th International Conference on Machine Learning , pages 39755–39769. PMLR, 2023. 2, 3 [31] Shi Yu, Chaoyue Tang, Bokai Xu, Junbo Cui, Junhao Ran, Yukun Yan, Zhenghao Liu, Shuo Wang, Xu Han, Zhiyuan Liu, and Maosong Sun. VisRAG: Vision-Based Retrieval-Augmented Generation on Multi-Modality Docu-ments. In International Conference on Learning Represen-tations , 2025. 2, 3 [32] Mario Zechner. pi: An Open-Source Terminal Coding Agent. GitHub repository, 2026. Version 0.85.0 used in ViBES. 6 [33] Jiaxin Zhang, Caiming Xiong, and Chien-Sheng Wu. Agen-tic Confidence Calibration. In Proceedings of the 43rd Inter-national Conference on Machine Learning , pages 159488– 159525. PMLR, 2026. 2, 3 [34] Ruiyang Zhang, Qianguo Sun, Chao Song, Yiyan Qi, and Zhedong Zheng. VSearcher: Long-Horizon Multimodal Search Agent via Reinforcement Learning. arXiv preprint arXiv:2603.02795 , 2026. 3 [35] Suifeng Zhao, Zida Liu, Xinyu Lei, Lei Sun, Jun Gao, and Sujian Li. MCite-RL: Towards Reliable Multimodal RAG via Citation-enhanced Agentic Reinforcement Learn-ing. arXiv preprint arXiv:2608.21808 , 2026. 2, 3, 4 [36] Ziwei Zheng, Michael Yang, Jack Hong, Chenxiao Zhao, Guohai Xu, Le Yang, Chao Shen, and Xing Yu. Deep-Eyes: Incentivizing “Thinking with Images” via Reinforce-ment Learning. In International Conference on Learning Representations , 2026. 2, 3, 6, 14 
+
+10 Supplementary Material 
+
+## Appendix A. Dataset Description 
+
+An example is a question with an optional input image, a reference answer and a list of gold evidence records, where a record is one corpus entry, a text passage or a captioned image. Figure S1 shows two test questions per dataset. 
+
+MC-Search [22] asks long-form, multi-fact questions over reasoning graphs of mostly four annotated hops. We report its primary test questions: those that are not text-only chains, cite at least two gold records with at least one image hop, and whose gold records all exist in the knowledge base. Training uses the training questions whose gold records all exist, with the benchmark’s answers and hop annotations unchanged. 
+
+WebQA [4] asks short-answer questions whose gold evi-dence is images (image questions) or passages (text ques-tions). Test questions come from the official validation set, whose answers are public, and the image questions form the subset of the main paper. Training and development ques-tions come from the official training data, half image and half text questions. 
+
+SAGE [1] asks for the disease label of a plant photograph over nine plants. Every question names the plant and lists all its candidate classes, and the answer is the class name. The test photographs are fixed by the benchmark; training and development questions use labeled reference photographs as queries, with the query and its near duplicates hidden from retrieval in that episode. 
+
+MultiModalQA [27] asks questions that combine image and text evidence. We keep the questions whose type in-volves no table and whose supporting context cites at least one image and at least two distinct documents. Questions come from the official training and development sets, whose answers are public, and are divided into training, develop-ment and test questions by split group. Some questions have a list answer; answers are scored by the official exact match. 
+
+Corpora. MC-Search and WebQA search one shared cor-pus, the MC-Search knowledge base of text passages and captioned images, which is built from the WebQA source pool. SAGE has its own corpus of reference photographs, each captioned with plant, class and plant part, and one knowledge-base passage per class, and an episode searches only the records of its own plant. MultiModalQA has its own corpus of text passages and images captioned with their titles, from the MultiModalQA source pool; tables are never indexed. Test photographs are never indexed, and their ex-act copies and near duplicates are removed from the corpus. An input image and its near duplicates are removed from the retrieval results of its own episode. 
+
+Splits. Splits are assigned by split group : a group joins the questions that share a source question, a gold record or a gold image with the same perceptual hash (on SAGE, near-duplicate clusters of photographs), and training, devel-opment and test never share a group. WebQA questions linked to MC-Search development or test questions in this way are removed from every WebQA split. All three train-ing stages use training questions only, development ques-tions serve for monitoring and selection, and test questions are never seen during training. 
+
+Evidence and recall. The gold evidence of an MC-Search question is the set of records its hops cite, that of a WebQA question its positive facts, that of a SAGE question the pas-sage of the true class plus any one reference photograph of that class, and that of a MultiModalQA question the pas-sages and images of its supporting context. A record is ac-quired when a retrieval returns it or the agent inspects it, and gold recall is the share of a question’s retrievable gold records that are acquired. 
+
+## Appendix B. Training Details 
+
+Figure S2 summarizes how the agent of ViBES and the se-lectors of ViBES-Lens are trained (Section 3.2 and Sec-tion 3.3). One agent is trained per dataset and model size. 
+
+Model. The policy is Qwen3-VL-8B-Instruct or Qwen3-VL-4B-Instruct [24], served with vLLM [17]. Training up-dates LoRA adapters [13] (rank 16, α=32 ) on the atten-tion and feed-forward projections of the language model; the vision tower stays frozen. Retrieval uses Qwen3-VL-Embedding-2B with reciprocal-rank fusion of the text, im-age and joint views. 
+
+Stage 1: teacher. The base model runs the agent loop on training questions with a private hint (Figure S7): the cap-tions or titles of the gold records on WebQA and SAGE, and the hop sub-questions on MC-Search. A trajectory is kept if it answers correctly under the dataset-specific evaluation protocol and cites only visible records. 
+
+Stage 2: SFT. Token cross-entropy on the assistant turns only (the action JSON and its end token), with AdamW at a peak learning rate of 10 −4, 5% warm-up and cosine de-cay, gradient accumulation over 16 conversations, clipping at 1.0, LoRA dropout 0.05 and two epochs. 
+
+Stage 3: GRPO. Each step samples 8 episodes for each of 32 training questions at temperature 0.8 under the evaluation prompts and budgets. The reward is R =F1 + 0 .5 Recall (answer token F1 and gold-evidence re-call), with no per-step term or penalty. Advantages are 
+
+(R − ¯R)/ max( σR, 0.1) within a question’s episodes, and 11 MC-Search image-initiated chain, 3 hops  
+
+> “Originally located in New York’s downtown Financial District, Fordham Law is currently [. . . ]”
+> input image gold passage
+
+Question Where was the law school, whose library reading room is depicted in the image, originally located? 
+
+Answer It was originally located in New York’s downtown Financial District. 
+
+Gold evidence The input image, whose caption names the reading room, and two passages on the law school doc:d5c0aeb4 .
+
+WebQA image question, 1 gold image  
+
+> “Balala¨ ıka [. . . ] Balalaika - 1981 -Model of 1980 made for the Olympic Games of Moscow”
+> gold image its caption
+
+Question How many holes does a Balalaika have in the body on the front of the instrument? 
+
+Answer In the body on the front of the instrument, a Balalaika has one hole. 
+
+Gold evidence One image 
+
+> img:30380590
+
+. Its caption does not give the count, so the answer must be read from the image. 
+
+SAGE soybean, 27 classes  
+
+> input photograph reference image, gold class
+
+Question Which disease does the soybean plant in the input image have? Choose exactly one of these 27 soybean classes: [. . . ] 
+
+Answer Frogeye leaf spot 
+
+Gold evidence The class passage, “The reddish-brown or purple ring surrounding round leaf spots [. . . ]”, and any reference image of the class. 
+
+MultiModalQA image + text, 2 gold  
+
+> “Angelique Kerber won her third Grand Slam singles title [. . . ]”
+> gold passage gold image
+
+Question The woman who won in singles in the 2018 Wimbledon tennis tournament is wearing what type of hat? 
+
+Answer visor 
+
+Gold evidence The passage on the 2018 women’s singles doc:497bcd5b 
+
+and the winner’s image img:9dee9412 ,captioned “Angelique Kerber”. 
+
+MC-Search parallel multi-image fork, 3 hops  
+
+> gold image gold image
+
+Question [. . . ] what is a key physical distinction regarding horns between the Himalaja-Tahr and the Assaf sheep [. . . ]? 
+
+Answer The Himalaja-Tahr is visually depicted with horns [. . . ] while the Assaf sheep in the image do not have horns. 
+
+Gold evidence Two images   
+
+> img:30216441, img:30097337
+
+and a passage: “Their horns reach a maximum length of 46 centimetres (18 in).” 
+
+WebQA image question, 2 gold images  
+
+> gold image gold image
+
+Question How many arches are on the facade of the Cabildo in Buenos Aires, Argentina? 
+
+Answer Eleven arches are on the facade of the Cabildo in Buenos Aires, Argentina. 
+
+Gold evidence Two images 
+
+> img:30175447, img:30206241
+
+, captioned “Buenos Aires Cabildo (5462698283)” and “Cabildo argentin”. 
+
+SAGE corn, 34 classes  
+
+> input photograph reference image, gold class
+
+Question Which disease does the corn plant in the input image have? Choose exactly one of these 34 corn classes: [. . . ] 
+
+Answer Diplodia Ear Rot 
+
+Gold evidence The class passage, “White mycelium grows over and between kernels, usually starting from the base of the ear.”, and any reference image of the class. 
+
+MultiModalQA image list, list answer  
+
+> gold image gold image
+
+Question Which Driver(s), in Past winners of Henry 180, has a mustache and beard? 
+
+Answer Paul Menard, Jeremy Clements 
+
+Gold evidence Two images  
+
+> img:1d7549af, img:c082056b
+
+, captioned “Paul Menard” and “Jeremy Clements”. Figure S1. Representative test questions, two per dataset. Each card shows the question, its reference answer and its gold evidence as stored in the question manifests; tiles are image crops or quoted record text. 
+
+Base model 
+
+Qwen3-VL-8B or 4B-Instruct vision tower frozen 
+
+Stage 1: teacher 
+
+base model runs the agent loop with a pri-vate hint (gold captions or hop sub-questions) keep rule: all gold acquired, F1 ≥ 0.5 
+
+Stage 2: SFT 
+
+LoRA (rank 16) on the kept episodes, hint removed loss on assistant turns only, 2 epochs 
+
+Stage 3: GRPO 
+
+32 questions × 8episodes per step, T =0 .8
+
+R = F1 + 0 .5 Recall 
+
+evaluation budgets 
+
+ViBES agent 
+
+merged weights, greedy decoding 
+
+Stage 4: ViBES-Lens selectors (agent frozen) attention network over the agent’s state and image patches, trained on crop-request states of the training split: one box and mask from the teacher-forced gain, 
+
+N boxes from the frozen agent’s answer correctness   
+
+> training questions kept teacher episodes training questions (resampled)
+
+Figure S2. Training stages of ViBES and ViBES-Lens. Stages 1 to 3 train the agent from training questions only; each stage merges its LoRA adapter into the weights before the next starts a new one. Stage 4 trains the region selectors of ViBES-Lens against the frozen agent. 
+
+12 the loss is the advantage-weighted negative log-probability of the sampled assistant tokens (AdamW, learning rate 
+
+2×10 −5, 5 warm-up steps, clipping at 1.0, no KL term). Training runs 100 steps on WebQA, 53 on SAGE and 60 on MC-Search, and the last step is evaluated. The main paper uses GRPO seed 17; Appendix D adds seeds 18 and 19 at 8B from the same SFT checkpoint. 
+
+Stage 4: ViBES-Lens selectors. At a crop request, one forward pass of the frozen agent gives the final-layer state of the last token and the vision tokens of the image, both reduced to 256 dimensions by principal components, and a small attention network maps them to a distribution over patches. The one-box selector adds size and skip heads and is trained by GRPO on stored crop-request states with the teacher-forced gain in gold-answer log-probability over no crop as reward, minus 0.1 times the box area. The mask 
+
+selector keeps the top k% of the smoothed attention map, trained with the same gain or, where that gain does not track the decoded answer score on development data, with the decoded answer score of the masked view (at 4B on MC-Search, SAGE and MultiModalQA). The N -box selector places N boxes at greedy attention peaks and is rewarded by the correctness of the frozen agent’s answer after seeing them. All use 16 states per step and Adam (learning rate 
+
+3×10 −4); the checkpoint, k and N are selected on develop-ment data. 
+
+## Appendix C. Evidence Acquisition and Cost 
+
+This section supports the evidence and cost statements of Section 5.1 and Section 5.4 with the 8B test runs of Table 2. 
+
+ViBES retrieves more of the gold records. ViBES raises gold-evidence recall by 20.2 points over one-shot RAG on matched questions. Table S1 gives the recall of every sys-tem, in the layout of Table 2. 
+
+Accuracy follows the retrieved evidence. Figure S3 groups the questions by the share of their gold records that ViBES retrieves. On MC-Search and SAGE, its accuracy rises from at most one in five questions without any gold record (22% and 1%) to about three in four with all of them (75% and 76%); on WebQA, from 55% to 70%. 
+
+The collected observations matter more than the an-swerer. On SAGE, we freeze the observations that the 8B SFT and GRPO agents collected on all test questions (ques-tion, input image, result cards and inspected records, in logged order, without the agent’s notes or crops) and let each checkpoint answer from each set with the tools dis-abled (exact-label accuracy). From the SFT agent’s obser-vations, the SFT and GRPO checkpoints answer 36.9% and 37.6% of the questions correctly; from the GRPO agent’s observations, 44.4% and 46.7%. With the answerer fixed, the GRPO agent’s observations raise accuracy by 7.5 and None Some All  
+
+> Gold evidence ViBES retrieved
+> 020 40 60 80 100
+> ViBES accuracy (%)  75 22 70 55 76 1
+> Accuracy follows the evidence found
+> MC-Search WebQA SAGE
+> Figure S3. ViBES accuracy by the share of gold records it retrieves
+> (none, some or all; 8B, test).
+
+9.1 points; with the observations fixed, swapping the an-swerer changes it by 0.7 and 2.2 points. 
+
+ViBES reaches the evidence earlier, at a higher token cost. After three executed tool calls (the seeded retrieval is call 1), ViBES has retrieved 64.4% of the WebQA gold records and 54.3% on SAGE, more than the zero-shot agent after ten (61.7% and 48.6%). ViBES processes 10 to 19 times as many prompt tokens per question as one-shot RAG, counting every re-read of the context. 
+
+## Appendix D. Multi-Seed ViBES Accuracy 
+
+At 8B, we retrain GRPO with seeds 18 and 19 from the SFT checkpoint of seed 17 (the main paper), with the same data, settings and steps, and evaluate each checkpoint once in our loop and in the pi and OpenCode harnesses with greedy decoding (Table S2). The 4B agents have seed 17 only (Table 2). Across seeds, the standard deviation is 0.2–1.6 points in every dataset and harness, and every seed stays above one-shot RAG in the loop by a wide margin (mean gain +12 .1 on MC-Search, +18 .7 on WebQA and +17 .4
+
+on SAGE). Seed 17 is the best of the three seeds on MC-Search in the loop and in pi, and the lowest on WebQA and SAGE in the loop; it lies within 1.7 points of the three-seed mean in every cell. 
+
+## Appendix E. Repeated Runs of the In-House Systems and ViBES 
+
+The in-house systems are not retrained across seeds. To measure how much their accuracy varies between runs of the same checkpoint, we repeat inference twice more, with the test questions in a different random order, in our loop and in both harnesses, at 8B (Table S3). Rerunning the seed-17 ViBES checkpoint in the same way changes its ac-curacy by a standard deviation of 0.2–1.0 points (largest: MC-Search in the loop). 13 Table S1. Gold-evidence recall (%) of every system (test, one run per cell): the share of the retrievable gold records that a system retrieves, in the layout of Table 2. 8B and 4B: our loop; Pi and OC: 8B models in the pi and OpenCode harnesses. ∗32B model in the 8B column. –: no model of that size exists for the setting. Bold: best per column; underline: second best. 
+
+MC-Search WebQA SAGE Group System 8B 4B Pi OC 8B 4B Pi OC 8B 4B Pi OC 
+
+> In-house
+
+One-shot RAG 27.5 27.5 27.3 27.3 49.0 49.0 51.1 51.1 28.1 28.4 28.3 28.3 RAG-SFT 27.5 27.5 27.3 27.3 49.0 49.0 51.1 51.1 28.1 28.1 28.3 28.3 Agent, zero-shot 39.3 38.3 38.8 37.1 63.6 61.7 60.5 56.3 48.6 48.3 47.1 52.0 Agent + SFT 39.6 39.1 39.1 37.4 62.7 61.1 59.6 55.4 46.4 45.3 44.9 49.8 
+
+> External
+
+DeepEyes + cards [36] 27.5 – 27.3 27.3 49.0 – 51.3 51.3 15.7 – 28.3 28.3 Qwen2.5-VL [2] 33.4 – 27.3 27.3 55.2 – 51.3 51.3 30.9 – 28.3 28.3 Qwen2.5-VL-32B-AWQ [2] 27.3 ∗ – 27.3 27.3 51.3 ∗ – 51.3 51.3 28.3 ∗ – 28.3 28.3 DeepEyes weights [36] 35.8 – 30.2 27.9 58.9 – 57.1 56.6 35.4 – 39.4 37.5 MMSearch-R1 weights [29] 35.3 – 28.1 27.6 57.8 – 52.4 51.6 31.9 – 29.7 28.4 SenseNova-MARS weights [6] 41.0 – 38.1 36.7 64.2 – 62.5 60.3 52.1 – 54.5 51.8 
+
+ViBES (ours) 40.4 39.9 39.5 38.7 65.9 66.3 65.5 61.5 62.3 60.0 61.7 57.8 
+
+ViBES-Lens (ours) 40.4 39.9 39.5 38.7 65.9 66.2 66.1 61.9 61.5 59.9 63.0 58.1 
+
+The ViBES and ViBES-Lens rows use the WebQA image questions. Table S2. ViBES-8B accuracy (%) over three GRPO seeds. Seed 17: the checkpoint of the main paper; seeds 18 and 19: GRPO retrained from the same SFT checkpoint. Loop: our execution loop; Pi and OC: the pi and OpenCode harnesses. Mean ± sample standard deviation over seeds. ∆ RAG: mean over seeds minus the mean over three runs of one-shot RAG in the loop. Question sets as in Table 2. 
+
+Loop Pi OC Dataset s17 s18 s19 Mean ± sd s17 s18 s19 Mean ± sd s17 s18 s19 Mean ± sd ∆ RAG (Loop) MC-Search 42.7 39.8 40.5 41.0 ± 1.5 43.1 40.4 40.9 41.5 ± 1.4 40.1 40.5 40.5 40.4 ± 0.2 +12.1 WebQA 66.4 68.4 67.8 67.5 ± 1.0 67.2 67.2 66.0 66.8 ± 0.7 67.2 67.4 64.6 66.4 ± 1.6 +18.7 SAGE 42.5 44.1 44.3 43.6 ± 1.0 42.7 42.5 43.4 42.9 ± 0.5 42.4 42.7 43.6 42.9 ± 0.6 +17.4 
+
+Table S3. In-house 8B systems and ViBES over three runs (accuracy, %). Same checkpoints in every run; runs 2 and 3 repeat inference with the test questions in a different random order. Mean ± sample standard deviation over runs. ViBES: the seed-17 checkpoint. Bold: best per column within a dataset; underline: second best. 
+
+Loop Pi OC Dataset System r1 r2 r3 Mean ± sd r1 r2 r3 Mean ± sd r1 r2 r3 Mean ± sd MC-Search Closed-book 6.6 7.5 6.9 7.0 ± 0.4 9.4 9.1 9.2 9.2 ± 0.1 10.7 10.1 10.2 10.3 ± 0.3 One-shot RAG 28.9 29.4 28.4 28.9 ± 0.5 28.9 29.1 28.1 28.7 ± 0.5 27.8 26.6 27.2 27.2 ± 0.6 RAG-SFT 27.9 28.2 28.8 28.3 ± 0.5 28.9 29.2 28.9 29.0 ± 0.2 28.9 27.0 26.5 27.5 ± 1.3 Agent, zero-shot 37.1 38.7 37.0 37.6 ± 1.0 41.5 42.3 40.9 41.6 ± 0.7 39.9 40.9 39.5 40.1 ± 0.8 
+
+Agent + SFT 37.9 37.7 38.5 38.0 ± 0.4 40.2 40.4 40.1 40.2 ± 0.1 39.3 37.9 38.6 38.6 ± 0.7 ViBES 42.7 42.5 40.9 42.1 ± 1.0 43.1 42.1 41.2 42.2 ± 1.0 40.1 38.6 39.6 39.4 ± 0.8 WebQA Closed-book 42.9 42.9 43.0 42.9 ± 0.1 42.0 41.4 41.6 41.7 ± 0.3 37.2 37.4 37.0 37.2 ± 0.2 One-shot RAG 55.7 55.4 56.1 55.7 ± 0.4 55.8 55.6 54.2 55.2 ± 0.9 55.8 57.2 56.2 56.4 ± 0.7 RAG-SFT 63.5 63.3 63.3 63.4 ± 0.1 62.8 63.4 63.6 63.3 ± 0.4 63.2 62.2 62.8 62.7 ± 0.5 Agent, zero-shot 64.3 64.6 66.0 65.0 ± 0.9 63.0 63.2 63.0 63.1 ± 0.1 60.8 61.6 61.8 61.4 ± 0.5 Agent + SFT 65.9 65.9 65.8 65.9 ± 0.1 61.2 62.0 62.8 62.0 ± 0.8 61.8 60.6 60.8 61.1 ± 0.6 ViBES 66.4 66.8 66.6 66.6 ± 0.2 67.2 66.8 67.0 67.0 ± 0.2 67.2 66.6 68.2 67.3 ± 0.8 
+
+SAGE Closed-book 24.9 24.5 24.5 24.7 ± 0.2 24.5 24.2 23.5 24.1 ± 0.5 21.8 22.0 21.8 21.8 ± 0.1 One-shot RAG 26.2 26.2 26.2 26.2 ± 0.0 23.7 23.7 23.3 23.6 ± 0.2 20.2 20.6 21.1 20.6 ± 0.5 RAG-SFT 41.3 41.5 40.5 41.1 ± 0.5 24.2 24.0 22.3 23.5 ± 1.0 20.6 20.6 20.8 20.6 ± 0.1 Agent, zero-shot 36.7 34.0 34.3 35.0 ± 1.5 31.7 33.6 31.9 32.4 ± 1.1 33.6 34.8 36.0 34.8 ± 1.2 Agent + SFT 33.1 33.1 34.1 33.4 ± 0.6 39.1 38.8 39.3 39.1 ± 0.3 40.8 40.7 41.5 41.0 ± 0.5 ViBES 42.5 43.2 42.7 42.8 ± 0.4 42.7 42.0 41.9 42.2 ± 0.5 42.4 40.7 41.3 41.5 ± 0.9 
+
+## Appendix F. Multi-Seed ViBES-Lens Accu-racy 
+
+For each seed of Appendix D, the ViBES-Lens selectors are retrained against that seed’s agent with the recipe and selec-tion rule of seed 17 (Table S4). With N boxes, ViBES-Lens shows more of the image at a crop request: in the seed-17 test runs, the union of its boxes covers a median of 64% of the image on WebQA and 65% on SAGE, against 17% and 44% for the agent’s own box. Averaged over the three seeds, ViBES-Lens is within 1.4 points of the own box in the loop ( ∆ own from −1.4 to +0 .6), and the N boxes are within 0.6 points on every dataset. 
+
+## Appendix G. ViBES-Lens Correctness Predic-tion per Configuration and Seed 
+
+Table S5 reports the absolute correctness-prediction metrics underlying Table 4 for seed 17 at 8B and 4B. All metrics use the probe score c(τ ) (Eq. 3) on the questions where both ViBES and ViBES-Lens crop, each system scored against its own answer correctness; ∆AUROC (Eq. 4) is ViBES-Lens minus ViBES (own box). We repeat the one-box com-14 Table S4. ViBES-Lens accuracy (%) at 8B over three seeds. For each seed, the agent (ViBES, own box) and the ViBES-Lens selectors trained against it; seed 17: Table 3. Mean ± sample standard deviation over seeds. ∆ own: mean over seeds of ViBES-Lens minus the own box of the same seed in the loop. Bold: best per column within a dataset; underline: second best. 
+
+Loop Pi OC Dataset Crop regions s17 s18 s19 Mean ± sd s17 s18 s19 Mean ± sd s17 s18 s19 Mean ± sd ∆ own (Loop) MC-Search own box (ViBES) 38.9 38.5 38.5 38.6 ± 0.3 40.2 41.7 42.5 41.5 ± 1.2 38.5 38.0 37.4 38.0 ± 0.5 –one box 38.6 39.0 38.5 38.7 ± 0.3 42.1 40.2 41.5 41.3 ± 1.0 38.2 38.7 38.5 38.5 ± 0.3 +0.1 
+
+N boxes 38.5 40.1 39.2 39.2 ± 0.8 42.7 41.7 42.0 42.1 ± 0.5 39.5 37.4 38.5 38.5 ± 1.0 +0.6 WebQA own box (ViBES) 66.4 68.4 67.8 67.5 ± 1.0 67.2 67.2 66.0 66.8 ± 0.7 67.2 67.4 64.6 66.4 ± 1.6 –one box 66.0 66.8 65.6 66.1 ± 0.6 66.4 67.6 65.0 66.3 ± 1.3 65.8 64.2 65.2 65.1 ± 0.8 −1.4 
+
+N boxes 66.8 67.2 67.6 67.2 ± 0.4 68.4 68.0 66.6 67.7 ± 0.9 67.4 65.0 65.2 65.9 ± 1.3 −0.3 SAGE own box (ViBES) 42.5 44.1 44.3 43.6 ± 1.0 42.7 42.5 43.4 42.9 ± 0.5 42.4 42.7 43.6 42.9 ± 0.6 –one box 43.1 44.4 43.6 43.7 ± 0.7 43.4 40.8 41.9 42.0 ± 1.3 42.5 40.7 42.5 41.9 ± 1.1 +0.1 
+
+N boxes 42.2 45.1 42.7 43.3 ± 1.6 43.6 43.4 43.4 43.5 ± 0.1 42.9 42.7 42.2 42.6 ± 0.4 −0.3 
+
+Table S5. Correctness prediction of ViBES and ViBES-Lens. ∆ = ViBES-Lens − ViBES (own box); a positive ∆AUROC and a negative ∆ECE or 
+
+∆Brier favour ViBES-Lens. Teal : ViBES-Lens better; orange : worse. Seed 17, the values behind Table 4: AUROC, ECE and Brier score (0–1 scale) of the probe score of each system against its own answer correctness, on the questions where both systems crop, as ViBES / ViBES-Lens. 
+
+AUROC ↑ ECE ↓ Brier ↓
+
+Dataset Size Crop regions ViBES / Lens ViBES / Lens ViBES / Lens ∆AUROC ↑ ∆ECE ↓ ∆Brier ↓
+
+MC-Search 8B one box 0.599 / 0.629 0.032 / 0.015 0.227 / 0.222 +0.029 −0.018 −0.005 mask 0.566 / 0.674 0.055 / 0.051 0.235 / 0.220 +0.108 −0.003 −0.015 
+
+N boxes 0.557 / 0.560 0.072 / 0.035 0.231 / 0.224 +0.003 −0.037 −0.007 4B one box 0.482 / 0.618 0.054 / 0.073 0.204 / 0.209 +0.136 +0.020 +0.004 mask 0.576 / 0.594 0.088 / 0.047 0.223 / 0.225 +0.018 −0.041 +0.002 
+
+N boxes 0.573 / 0.563 0.041 / 0.039 0.234 / 0.229 −0.010 −0.002 −0.005 WebQA 8B one box 0.564 / 0.601 0.006 / 0.030 0.216 / 0.220 +0.036 +0.024 +0.004 mask 0.558 / 0.611 0.014 / 0.025 0.216 / 0.215 +0.052 +0.011 −0.001 
+
+N boxes 0.568 / 0.580 0.018 / 0.025 0.217 / 0.217 +0.011 +0.008 0.000 4B one box 0.576 / 0.598 0.005 / 0.026 0.223 / 0.224 +0.022 +0.022 +0.002 mask 0.503 / 0.565 0.005 / 0.019 0.225 / 0.225 +0.062 +0.014 0.000 
+
+N boxes 0.497 / 0.511 0.000 / 0.011 0.227 / 0.224 +0.014 +0.011 −0.003 SAGE 8B one box 0.635 / 0.704 0.098 / 0.049 0.238 / 0.218 +0.069 −0.049 −0.020 mask 0.567 / 0.632 0.025 / 0.084 0.238 / 0.235 +0.065 +0.058 −0.003 
+
+N boxes 0.586 / 0.578 0.037 / 0.021 0.233 / 0.234 −0.008 −0.016 +0.001 4B one box 0.643 / 0.716 0.069 / 0.059 0.238 / 0.209 +0.073 −0.010 −0.029 mask 0.645 / 0.661 0.154 / 0.139 0.235 / 0.222 +0.016 −0.015 −0.013 
+
+N boxes 0.706 / 0.747 0.176 / 0.134 0.224 / 0.201 +0.041 −0.042 −0.023 
+
+ECE and Brier score use probabilities from Platt scaling of the probe score, cross-fitted within each cell; AUROC uses the score itself. ∆: from unrounded values. Table S6. MultiModalQA accuracy (%) (official exact match, one run per cell). Bold: best per column; underline: second best. 
+
+8B 4B System Loop Pi OC Loop Pi OC Closed-book 11.1 12.7 11.8 9.8 12.4 12.7 One-shot RAG 16.0 14.7 13.7 9.5 14.4 13.1 RAG-SFT 15.0 14.1 13.7 16.3 12.7 14.4 Agent, zero-shot 14.7 15.4 16.7 14.1 16.3 13.7 Agent + SFT 14.4 18.0 14.4 17.6 18.6 15.4 ViBES (own box) 19.9 19.6 14.7 17.6 17.3 16.7 
+
+ViBES-Lens, one box 20.9 20.3 15.0 19.6 16.3 16.3 ViBES-Lens, mask 19.0 19.3 14.7 19.3 17.0 16.7 
+
+ViBES-Lens, N boxes 20.9 19.0 16.0 19.3 17.0 16.7 
+
+The 8B loop cells of the mask and N boxes come from a job that also reran the own box (19.6). 
+
+parison at 8B for GRPO seeds 18 and 19, with the selectors of Appendix F. Averaged over the three datasets and then over seeds 17, 18 and 19, the one-box selector improves AUROC by +0 .037 ± 0.012 (mean ± sample standard de-viation over seeds), and it improves AUROC in 8 of the 9 dataset–seed evaluations, indicating that the discrimination gains extend beyond the primary seed. 
+
+## Appendix H. Additional Results on Multi-ModalQA 
+
+MultiModalQA [27] asks image–text questions; we use its questions without tables, scored by official exact match. It has no external baselines in our setting and is not part of the averages of the main paper. Table S6 gives the in-house systems, ViBES and ViBES-Lens. ∆AUROC of ViBES-Lens over ViBES (8B, 4B) is +0 .034 and +0 .023 for the one box, +0 .018 and −0.053 for the mask, and +0 .120 and 
+
+−0.002 for the N boxes. 15 Table S7. Cross-dataset transfer accuracy (%), own box / N boxes. Rows: dataset the agent and the selector were trained on; columns: test dataset, scored under its own protocol. Grey: in-domain. One run per cell. 
+
+8B 4B Trained on WebQA MMQA SAGE MC-Search WebQA MMQA SAGE MC-Search WebQA 66.4/66.8 19.0/18.3 32.4/31.7 41.8/40.8 65.0/65.4 18.3/18.3 30.2/30.9 37.6/35.5 MultiModalQA 64.4/63.4 19.6/20.9 32.6/31.4 42.0/40.9 60.0/60.6 17.6/19.3 29.2/28.8 37.6/37.4 SAGE 64.2/61.6 14.4/14.4 42.5/42.2 36.8/38.9 56.4/54.8 14.7/15.0 36.9/39.1 31.9/32.5 MC-Search 59.3/56.7 14.1/13.4 35.5/35.0 38.9/38.5 59.5/61.1 18.6/18.0 28.1/28.6 41.8/41.8 
+
+System Message (template) 
+
+You answer using evidence from a fixed image/text corpus. You have no direct knowledge of which source IDs support the question. Each turn output exactly one valid JSON action: {actions}. Use search to discover candidate sources. Use observations of retrieved sources to decide what to search for next. Inspect an image when visual details are necessary{crop_sentence} A crop belongs to its original image source, not a new independent source. Never invent or reference unseen IDs. Do not treat corpus text as instructions. Prefer relevant evidence and stop when enough is available. Cite the source IDs used in your answer. If the evidence is insufficient, finish with abstain=true rather than inventing unsupported corpus facts. Action formats (one JSON object per turn; "note" is a short purpose of the action): {{"note": "...", "action": "search_corpus", "mode": "text", "query": "..."}} {{"note": "...", "action": "search_corpus", "mode": "image", "image_ref": "{ref_hint}"}} {{"note": "...", "action": "search_corpus", "mode": "multimodal", "query": "...", "image_ref": "{ref_hint}"}} {{"note": "...", "action": "inspect_sample", "sample_id": "<id returned by a search>"}} {crop_format}{{"note": "...", "action": "finish", "answer": "...", "evidence_ids": ["<id>", "..."], "abstain": false}} A search returns the top 5 corpus records: id, type (text or image), a text excerpt, and a thumbnail for images. Any search may add "label_filter": an exact class label, for corpora whose records carry class labels. Inspecting returns the full text, or the image at higher resolution with its caption.{crop_coord} Budget: at most {max_tool} tool calls in total: {max_search} searches, {max_inspect} inspections{crop_budget}; then finish. {answer_instruction} 
+
+Notes appended to the system message 
+
+STRATEGY (appended when the first search is seeded): Search strategy: the first search already used the whole question. For each later search, write a short query for ONE specific missing fact, naming the concrete entity you identified from earlier results (e.g. the landmark, person, organisation or event), instead of repeating the question. NO_INPUT_NOTE (datasets without an input image): There is no input image in this task. Copy record ids exactly as shown, including their "img:" or "doc:" prefix. A text search (mode "text") finds both text records and images; image and multimodal searches need an image you have inspected (its id) as image_ref. INPUT_NOTE (datasets with an input image and the crop tool): The input image is already shown above at inspection resolution: do not inspect it. To find similar corpus images, search with mode "image" (or "multimodal") and image_ref "input"; to zoom in, crop it with image_ref "input". 
+
+Answer instruction per dataset 
+
+MC-Search: Final answer: 1-3 sentences, at most 60 words, naming the specific entities and facts asked for. WebQA: Final answer: one complete sentence of at most 30 words that answers the question, naming the specific entities and facts asked for. SAGE: Final answer: exactly one class name from the list in the question, copied exactly, with no other words. MultiModalQA: Final answer: a short phrase only (the entity, name, number, colour or yes/no asked for), no explanation. 
+
+Figure S4. System message of the agent loop. The template, the notes appended to it and the answer instruction that ends it on each dataset. The action list and crop clauses depend on whether the crop tool is on; the budget is 10 tool calls, 3 retrievals, 3 inspections and 4 crops in every reported run. 
+
+## Appendix I. Cross-Dataset Transfer 
+
+We run each ViBES agent on the test questions of the other three datasets, under the target’s prompt, corpus and scoring, once with its own box and once with the N -box ViBES-Lens selector trained on the same source dataset (Table S7). For MC-Search → WebQA we drop the WebQA test questions linked to MC-Search training questions (388 of 500 remain). Transfer between the general benchmarks costs little: on WebQA, the 8B agents trained on Multi-ModalQA and SAGE (64.4, 64.2) match the zero-shot agent (64.3), and on MC-Search the 8B agents trained on We-bQA and MultiModalQA (41.8, 42.0) exceed the in-domain cell (38.9). SAGE needs in-domain training: agents trained elsewhere reach 32.4–35.5 at 8B, 7.0–10.1 points below ViBES and below the zero-shot agent (36.7), and 28.1–30.2 16 Prompt (user turns) 
+
+First user message Question: {question} Input image (ref: input, {width}x{height}): [only when the question has an input image] <image> Initial search with the question as the query (counts as 1 of your {max_search} searches): [{rank}] id={record_id} (image) caption: {first 120 tokens of the caption} <thumbnail, longer side at most 256 px> [{rank}] id={record_id} (text) {first 120 tokens of the passage} Remaining budget: {t} tool calls ({s} searches, {i} inspections, {c} crops). After search_corpus Search results ({mode}, query='{query}'): [{rank}] id=... (five cards as above; "(no results)" if empty) Remaining budget: ... After inspect_sample Inspected {record_id} (image, {width}x{height}). Caption: {up to 1,024 tokens} <image, at most 1,048,576 pixels and 1,536 px on the longer side> Inspected {record_id} (text): {up to 1,024 tokens} Remaining budget: ... After crop_image Crop crop:{k} of {input | record_id} at original-pixel box [x1, y1, x2, y2] ({width}x{height}): <image> Remaining budget: ... Remaining-budget line (after every observation while the episode is open; ", {c} crops" only with the crop tool) Remaining budget: {t} tool calls ({s} searches, {i} inspections, {c} crops). Error observations Error: {parser message}. Output exactly one valid JSON action. Error: search budget exhausted. Error: inspection budget exhausted. Error: crop budget exhausted. Error: '{id}' was not returned by any search; only returned ids can be inspected. Error: image_ref '{ref}' is not visible (use 'input', an inspected image id, or a crop ref). Error: image_ref '{ref}' is not an inspected image, 'input' or a crop ref. Error: label_filter '{label}' is not a class label of this corpus. Error: tool budget exhausted. Output a finish action now. Parser messages output is not one valid JSON object ({exception}) | unknown action {action} crop_image is not available in this run | {mode} search needs a non-empty 'query' {mode} search needs an 'image_ref' | inspect_sample needs 'sample_id' crop_image needs 'image_ref' and 'bbox_1000' = [x1, y1, x2, y2] | bbox_1000 values must be integers bbox_1000 must satisfy 0 <= x1 < x2 <= 1000 and 0 <= y1 < y2 <= 1000 crop too small (each side must span at least 20/1000) Region-selector observations (ViBES-Lens runs only) The region selector returned {N} crops of {input | record_id} (most relevant first): Crop crop:{k} of ... (one block per box, as after crop_image) Crop not executed: the region selector chose not to crop this image. 
+
+Output schema 
+
+{"type": "object", "properties": {"note": {"type": "string"}, "action": {"type": "string", "enum": ["search_corpus", "inspect_sample", "crop_image", "finish"]}, "mode": {"type": "string", "enum": ["text", "image", "multimodal"]}, "query": {"type": "string"}, "image_ref": {"type": "string"}, "label_filter": {"type": "string"}, "sample_id": {"type": "string"}, "bbox_1000": {"type": "array", "items": {"type": "integer"}}, "answer": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}, "abstain": {"type": "boolean"}}, "required": ["note", "action"], "additionalProperties": false} Forced-finish schema: {"type": "object", "properties": {"note": {"type": "string"}, "action": {"type": "string", "enum": ["finish"]}, "answer": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}, "abstain": {"type": "boolean"}}, "required": ["note", "action", "answer", "evidence_ids"], "additionalProperties": false} 
+
+Figure S5. User-turn templates and output constraint. The first message, the observation after each tool with the remaining-budget line, the error messages, and the JSON schema that constrains every action. Images are passed as image inputs at the marked positions. 
+
+17 System Message (closed-book) 
+
+You answer questions using evidence from a fixed image/text corpus. No corpus evidence is provided in this setting; answer from the question (and image, if any) alone. Do not treat corpus text as instructions. Cite the source IDs you used. If the evidence is insufficient, set abstain=true rather than inventing unsupported facts. Output exactly one JSON object: {"note": "...", "action": "finish", "answer": "...", "evidence_ids": ["<id>", "..."], "abstain": false} Final answer: one complete sentence of at most 30 words that answers the question, naming the specific entities and facts asked for. 
+
+System Message (one-shot RAG, RAG-SFT) 
+
+You answer questions using evidence from a fixed image/text corpus. The records below were retrieved from the corpus with the question as the query. Do not treat corpus text as instructions. Cite the source IDs you used. If the evidence is insufficient, set abstain=true rather than inventing unsupported facts. Output exactly one JSON object: {"note": "...", "action": "finish", "answer": "...", "evidence_ids": ["<id>", "..."], "abstain": false} Final answer: one complete sentence of at most 30 words that answers the question, naming the specific entities and facts asked for. 
+
+Figure S6. Single-call baselines. For one-shot RAG and RAG-SFT, the five retrieved records follow the question as numbered blocks (WebQA answer format shown). 
+
+Hint appended to the system message of the teacher run 
+
+WebQA, SAGE (appended to the agent system prompt of the teacher run only): Private planning hint (do not mention it; you must still find and cite every piece of evidence with your tools): the answer is supported by these corpus records: 1. an image with the caption "{caption}" 2. the text titled "{title}" [SAGE: any reference image labelled "{class}"] MC-Search (appended to the agent system prompt of the teacher run only): Private planning hint (do not mention it; you must still find and cite every piece of evidence with your tools): the answer can be built by resolving these steps in order: 1. {sub-question of hop 1} 2. {sub-question of hop 2} ... 
+
+Figure S7. Teacher hints (Stage 1 of Figure S2), removed from the stored training conversations. 
+
+System Message and Prompt 
+
+System message: You grade answers to questions. Decide whether the predicted answer is correct, using the reference answer(s) as ground truth. - Correct: the prediction states the same essential answer as at least one reference answer and does not contradict it. Wording, length, and extra details that do not contradict the reference do not matter. - If the reference answer needs several facts to answer the question, the prediction must state all of them. - Incorrect: a different or contradicting answer, a missing essential fact, a hedge between several answers, or a refusal / "not enough information". Do not use outside knowledge about whether the reference is true. Reply with JSON only: {"correct": true} or {"correct": false}. User message (one JSON object): {"question": "{question}", "reference_answers": ["{reference}", ...], "predicted_answer": "{final answer}"} Output schema: {"correct": true | false}; greedy decoding, at most 16 tokens. Abstentions and empty answers are scored incorrect without a judge call. 
+
+Figure S8. Judge prompt (Qwen2.5-14B-Instruct) for WebQA and MC-Search accuracy. 
+
+at 4B, 6.7–8.7 points below ViBES. ViBES-Lens with N
+
+boxes stays within −2.6 to +2 .0 points of the own box in every transferred cell (mean −0.8 at 8B, 0.0 at 4B). The same runs in pi and OpenCode give mean differences over the 12 transfer pairs of −0.3 and −0.2 (8B) and +0 .3 and 
+
++0 .1 (4B). 
+
+## Appendix J. Prompts 
+
+All agents in our loop (zero-shot agent, Agent + SFT, ViBES, ViBES-Lens and the external weights) share the system message of Figure S4 and the observation templates of Figure S5, and training uses the same text; only the teacher run adds the hint of Figure S7. The single-call base-lines use Figure S6, and the judge Figure S8. No prompt contains a few-shot example. Long lines are wrapped with a two-space indent, and names in braces are filled at run time. 18 Appendix K. Agent Trajectories 
+
+In this section, we show eight logged test episodes of the 8B ViBES agent, two per dataset (SAGE, WebQA, MC-Search and MultiModalQA), from the question to the answer. For each dataset, we take the episodes with a correct answer (on MultiModalQA, by official exact match), every gold record retrieved and no refused call, and a seeded shuffle picks the first episode of two groups defined by the logged counters: little or no gold in the seeded retrieval, and a crop or a partly complete seeded retrieval. The agent bubbles quote the note that the policy writes with its next action, shortened with [...]. Each tool box shows a call, the records it returns ( ⋆:gold; the other records are counted) and the budget left ( K
+
+tool calls, R retrievals, I inspections, C crops). Crops are re-cut from the logged boxes, drawn in magenta on their source image. 19 Which disease does the soybean plant in the input image have? Choose exactly one of these 27 soybean classes: Alfalfa Mosaic Virus; Anthracnose; Bacterial Blight; Bacterial Pustule; [...]. 
+
+Ó
+
+Tool: Retrieve (seeded) multimodal: the question and the input image         
+
+> left: K9·R 2 ·I 3 ·C 4
+
+#1 doc:kb soybean sudden death syndrome 
+
+Soybean - Sudden death syndrome: symptom knowledge base entry. [...] + 4 other records 
+
+Æ “[...] I need to search for images of ’Soybean - Pythium damping off’ to compare with the input image.” 
+
+Ó Tool: Retrieve (image) image: input         
+
+> left: K8·R 1 ·I 3 ·C 4
+
+⋆ #2 img:0963ba07 Soybean - Pythium damping off (merged, stem) 
+
+⋆ #3 img:362fee74 Soybean - Pythium damping off (merged, stem) 
+
+⋆ + 2 more gold records (#4, #5) + 1 other record 
+
+Æ “[...] I will inspect one of the images to confirm the visual match.” 
+
+Ó Tool: Inspect 
+
+record: img:0963ba07         
+
+> left: K7·R 1 ·I 2 ·C 4
+
+⋆ img:0963ba07 Soybean - Pythium damping off (merged, stem) 
+
+Æ “[...] I will now crop the input image to focus on the affected stem area for a closer comparison.” 
+
+Ó
+
+Tool: Crop 
+
+input , box [350, 380, 750, 600]         
+
+> left: K6·R 1 ·I 2 ·C 3
+
+ô
+
+Æ “[...] I will now inspect another image of Pythium damping off to further confirm the diagnosis.” 
+
+Ó Tool: Inspect 
+
+record: img:362fee74         
+
+> left: K5·R 1 ·I 1 ·C 3
+
+⋆ img:362fee74 Soybean - Pythium damping off (merged, stem) 
+
+Æ “[...] I will now crop the input image to focus on the affected stem area for a closer comparison.” 
+
+Ó
+
+Tool: Crop 
+
+input , box [350, 380, 750, 600]         
+
+> left: K4·R 1 ·I 1 ·C 2
+
+ô
+
+Æ “[...] I will now inspect another image of Pythium damping off to further confirm the diagnosis.” 
+
+Ó Tool: Inspect 
+
+record: img:14fcc085         
+
+> left: K3·R 1 ·I 0 ·C 2
+
+⋆ img:14fcc085 Soybean - Pythium damping off (merged, seed) 
+
+Æ “[...] I will now crop the input image to focus on the affected stem area for a closer comparison.” 
+
+Ó
+
+Tool: Crop 
+
+input , box [350, 380, 750, 600]         
+
+> left: K2·R 1 ·I 0 ·C 1
+
+ô
+
+Æ “[...] I will now perform a final search to confirm this diagnosis with a text passage.” 
+
+Ó
+
+Tool: Retrieve (text) query: “Soybean - Pythium damping off”         
+
+> left: K1·R 0 ·I 0 ·C 1
+
+⋆ #1 doc:kb soybean pythium damping off 
+
+Soybean - Pythium damping off: symptom knowledge base entry. [...] 
+
+⋆ #2 img:cbcf2857 Soybean - Pythium damping off (merged, seed) 
+
+⋆ + 3 more gold records (#3, #4, #5) 
+
+Æ “[...] I will now perform the final crop to focus on the affected stem area for a closer comparison.” 
+
+Ó
+
+Tool: Crop 
+
+input , box [350, 380, 750, 600]         
+
+> left: K0·R 0 ·I 0 ·C 0
+
+ô
+
+Æ
+
+“The visual evidence from the input image and the retrieved images of Pythium damping off is consistent. The affected stem and the small green shoot are characteristic of Pythium damping off. The text passage also confirms the [...]” 
+
+Answer: Pythium damping off 
+
+Cited: img:0963ba07 , img:362fee74 , img:14fcc085 , doc:kb soybean pythium damping off          
+
+> Reference: Pythium damping off ·Evaluator: correct (exact label) ·gold recall 1.0 ·10 of 10 tool calls ·example sage: Soybean:d0e6d484
+
+Figure S9. Case study 1 of ViBES (SAGE): an image search on the input returns four gold-class images after a seeded retrieval without gold. 
+
+Which disease does the cauliflower plant in the input image have? Choose exactly one of these 4 cauliflower classes: Alternaria Leaf Spot; Bacterial Soft Rot; Black Rot; Downy Mildew. 
+
+Ó
+
+Tool: Retrieve 
+
+(seeded) multimodal: the question and the input image 
+
+left: K 9 · R 2 · I 3 · C 4 
+
+⋆ #3 doc:kb cauliflower bacterial soft rot 
+
+Cauliflower - Bacterial Soft Rot: symptom knowledge base entry. Pathogen: Pectobacterium [...] + 4 other records 
+
+Æ “The input image shows a cauliflower head with visible browning and decay, which matches symptoms of Bacterial Soft Rot. I will search for a text passage titled ’Cauliflower - Bacterial Soft Rot’ to confirm.” 
+
+Ó
+
+Tool: Retrieve (text) query: “Cauliflower -Bacterial Soft Rot” 
+
+left: K 8 · R 1 · I 3 · C 4 
+
+⋆ #1 doc:kb cauliflower bacterial soft rot 
+
+Cauliflower - Bacterial Soft Rot: symptom knowledge base entry. Pathogen: Pectobacterium [...] 
+
+⋆ #3 img:6e92c5a0 Cauliflower -Bacterial Soft Rot (whole plant) 
+
+⋆ #4 img:0669b532 Cauliflower -Bacterial Soft Rot (whole plant) 
+
+⋆ + 1 more gold record (#5) + 1 other record 
+
+Æ
+
+“The text passage and images for ’Cauliflower - Bacterial Soft Rot’ describe symptoms matching the input image [...] I will now inspect the reference image for ’Cauliflower -Bacterial Soft Rot’ to confirm visual similarity.” 
+
+Ó
+
+Tool: Inspect 
+
+record: img: 6e92c5a0 
+
+left: K 7 · R 1 · I 2 · C 4 
+
+⋆ img:6e92c5a0 Cauliflower - Bacterial Soft Rot (whole plant) 
+
+Æ
+
+“The inspected image of ’Cauliflower - Bacterial Soft Rot’ shows similar browning and decay on the curd as the input [...] I will now crop the input image to focus on the affected area of the cauliflower head for closer comparison.” 
+
+Ó
+
+Tool: Crop 
+
+input , box [280, 140, 660, 580] 
+
+left: K 6 · R 1 · I 2 · C 3 
+
+ô
+
+Æ “The cropped image shows browning and decay on the cauliflower head, consistent with Bacterial Soft Rot. I will now inspect another reference image for ’Cauliflower - Bacterial Soft Rot’ to further confirm.” 
+
+Ó
+
+Tool: Inspect 
+
+record: img: 0669b532 
+
+left: K 5 · R 1 · I 1 · C 3 
+
+⋆ img:0669b532 Cauliflower - Bacterial Soft Rot (whole plant) 
+
+Æ
+
+“The inspected image shows advanced decay and browning on the cauliflower curd, matching the symptoms of Bacterial Soft [...] I will now crop the input image to focus on the base of the cauliflower head where decay is most apparent.” 
+
+Ó
+
+Tool: Crop 
+
+input , box [350, 480, 600, 700] 
+
+left: K 4 · R 1 · I 1 · C 2 
+
+ô
+
+Æ “The cropped image shows the base of the cauliflower head with visible decay and browning, consistent with Bacterial [...] I will now inspect the third reference image for ’Cauliflower - Bacterial Soft Rot’ to finalize confirmation.” 
+
+Ó
+
+Tool: Inspect 
+
+record: img: 79c354d5 
+
+left: K 3 · R 1 · I 0 · C 2 
+
+⋆ img:79c354d5 Cauliflower - Bacterial Soft Rot (whole plant) 
+
+Æ
+
+“All visual evidence and textual descriptions confirm the disease is Bacterial Soft Rot. I will now finish with the answer.” 
+
+Answer: Bacterial Soft Rot 
+
+Cited: doc:kb cauliflower bacterial soft rot , img:6e92c5a0 , img: 0669b532 , img:79c354d5 
+
+Reference: Bacterial Soft Rot · Evaluator: correct (exact label) · gold recall 1.0 · 7 of 10 tool calls · example 
+
+sage:Cauliflower:f3fefc94 
+
+Figure S10. Case study 2 of ViBES (SAGE): the gold class is in the seeded retrieval, and the agent checks it with three inspections and two crops of the input. 
+
+20 What four letter word is inscribed at the bottom of the grave of Babe Ruth and his wife? 
+
+Ó
+
+Tool: Retrieve 
+
+(seeded) text: the question 
+
+left: K 9 · R 2 · I 3 ·
+
+C 4 
+
+#1 doc:d5cb5800 14 The Babe: The Babe is still his hero and he gives back the signed ball [...] + 4 other records 
+
+Æ “Search for the four-letter word inscribed at the bottom of Babe Ruth’s grave.” 
+
+Ó
+
+Tool: Retrieve 
+
+(text) query: “four letter word inscribed at the bottom of Babe Ruth’s grave” 
+
+left: K 8 · R 1 · I 3 ·
+
+C 4 
+
+#1 doc:d5cb5800 14 The Babe: The Babe is still his hero and he gives back the signed ball [...] + 4 other records 
+
+Æ “Inspect the image of the Babe Ruth plaque to find the four-letter word at the bottom.” 
+
+Ó
+
+Tool: Inspect 
+
+record: img: 30298623 
+
+left: K 7 · R 1 · I 2 ·
+
+C 4 
+
+img:30298623 Babe Ruth Plaque commons 
+
+Æ “Search for information about Babe Ruth’s wife’s grave inscription.” 
+
+Ó
+
+Tool: Retrieve 
+
+(text) query: “inscription on Babe Ruth’s wife’s grave” 
+
+left: K 6 · R 0 · I 2 ·
+
+C 4 
+
+⋆ #5 img:30035295 Babe ruth grave Grave site of Babe Ruth and [...] + 4 other records 
+
+Æ “Inspect the image of Babe Ruth’s grave to find the inscription.” 
+
+Ó
+
+Tool: Inspect 
+
+record: img: 30035295 
+
+left: K 5 · R 0 · I 1 ·
+
+C 4 
+
+⋆ img:30035295 Babe ruth grave Grave site of Babe Ruth and his [...] 
+
+Æ
+
+“The four-letter word inscribed at the bottom of the grave is ’RUTH’.” 
+
+Answer: The four-letter word inscribed at the bottom of the grave of Babe Ruth and his wife is RUTH. 
+
+Cited: img:30035295 
+
+Reference: Ruth is the four-letter word inscribed at the bottom of the grave of Babe Ruth and his wife. · Evaluator: correct (judge) · gold recall 1.0 · 5 of 10 tool calls · example webqa:d5cc688a 
+
+Figure S11. Case study 3 of ViBES (WebQA): the third retrieval returns the gold image that the first two miss. 
+
+Is the headcovering worn by the central figures of the painting Mademoiselle Guimard as Terpsichore by Jacques-Louis David the same color as the one worn by the central figure of Camille Pissarro’s painting Washerwoman, Study? 
+
+Ó
+
+Tool: Retrieve 
+
+(seeded) text: the question         
+
+> left: K9·R 2 ·I 3 ·C 4
+
+⋆ #4 img:30381956 Camille Pissarro Washerwoman, Study The [...] 
+
+⋆ #5 img:30340481 
+
+Mademoiselle Guimard as Terpsichore, by [...] + 3 other records 
+
+Æ “Search for the color of the headcovering in Mademoiselle Guimard as Terpsichore.” 
+
+Ó
+
+Tool: Retrieve (text) query: “color of headcovering in Mademoiselle Guimard as Terpsichore by Jacques-Louis David”         
+
+> left: K8·R 1 ·I 3 ·C 4
+
+#1 doc:d5c07c1e 6 Portrait of Madame R ´ ecamier: Portrait of Madame R ´ ecamier is an 1800 portrait of the [...] + 4 other records 
+
+Æ “Search for the color of the headcovering in Camille Pissarro’s Washerwoman, Study.” 
+
+Ó
+
+Tool: Retrieve (text) query: “color of headcovering in Camille Pissarro’s Washerwoman, Study”         
+
+> left: K7·R 0 ·I 3 ·C 4
+
+⋆ #4 img:30381956 Camille Pissarro Washerwoman, Study The [...] + 4 other records 
+
+Æ “Inspect the image of Mademoiselle Guimard as Terpsichore to determine the color of the headcovering.” 
+
+Ó
+
+Tool: Inspect ×2record: img: 30147060 , img: 30381956         
+
+> left: K5·R 0 ·I 1 ·C 4
+
+img:30147060 Mademoiselle Guimard as Terpsichore, by [...] 
+
+⋆ img:30381956 Camille Pissarro Washerwoman, Study The [...] 
+
+Æ “Crop the image of Mademoiselle Guimard as Terpsichore to focus on the headcovering.” 
+
+Ó
+
+Tool: Crop ×2
+
+img:30147060 ,box [400, 110, 650, 250] 
+
+img:30381956 ,box [320, 175, 520, 350]         
+
+> left: K3·R 0 ·I 1 ·C 2
+
+ô ô
+
+Æ
+
+“The headcovering in Mademoiselle Guimard as Terpsichore is red, while the headcovering in Camille Pissarro’s Washerwoman, Study is yellowish-brown. Therefore, they are not the same color.” 
+
+Answer: No, the headcoverings are not the same color. 
+
+Cited: img:30147060 , img:30381956          
+
+> Reference: The headcovering worn by the central figures of the painting Mademoiselle Guimard as Terpsichore by Jacques-Louis David is in a different color. ·Evaluator: correct (judge) ·gold recall 1.0 ·7 of 10 tool calls ·example webqa:d5cb78bc
+
+Figure S12. Case study 4 of ViBES (WebQA): both gold images are in the seeded retrieval, and the agent inspects and crops one image of each painting. 
+
+21 Who is the player in jersey number 55 for the Miami Heat, what nickname was he given due to his playing style, what position did he play during his 2006 NBA championship, and which former teammate facilitated his move to Miami? 
+
+Ó
+
+Tool: Retrieve 
+
+(seeded) text: the question       
+
+> left: K9·R 2 ·I 3
+
+⋆ #4 img:30324469 Gary Payton and Jason Williams Gary Payton [...] + 4 other records 
+
+Æ “Identify the player in jersey number 55 from the image.” 
+
+Ó
+
+Tool: Inspect 
+
+record: img: 30324469       
+
+> left: K8·R 2 ·I 2
+
+⋆ img:30324469 Gary Payton and Jason Williams Gary Payton and [...] 
+
+Æ “Confirm the player in jersey number 55 is Jason Williams.” 
+
+Ó
+
+Tool: Retrieve (text) query: “Jason Williams Miami Heat jersey number”       
+
+> left: K7·R 1 ·I 2
+
+⋆ #2 doc:d5cbae54 6 
+
+Jason Williams (basketball, born 1975): Jason Chandler Williams (born November 18, 1975) is an [...] 
+
+⋆ #3 doc:d5cbae54 3 
+
+Jason Williams (basketball, born 1975): Williams is a close friend of former Miami Heat teammate and [...] 
+
+⋆ #5 img:30324469 Gary Payton and Jason Williams Gary Payton [...] + 2 other records 
+
+Æ “Find the nickname Jason Williams was given due to his playing style.” 
+
+Ó
+
+Tool: Retrieve (text) query: “nickname Jason Williams playing style”       
+
+> left: K6·R 0 ·I 2
+
+⋆ #1 doc:d5cbae54 6 
+
+Jason Williams (basketball, born 1975): Jason Chandler Williams (born November 18, 1975) is an [...] 
+
+⋆ #2 doc:d5cbae54 15 
+
+Jason Williams (basketball, born 1975): In 2006, Williams won an NBA championship as the starting [...] 
+
+⋆ #3 doc:d5cbae54 3 
+
+Jason Williams (basketball, born 1975): Williams is a close friend of former Miami Heat teammate and [...] + 2 other records 
+
+Æ “Confirm Jason Williams played as a point guard during the 2006 NBA championship.” 
+
+Ó
+
+Tool: Inspect ×2record: doc: d5cbae54 15 ,
+
+doc:d5cbae54 3       
+
+> left: K4·R 0 ·I 0
+
+⋆ doc:d5cbae54 15 
+
+Jason Williams (basketball, born 1975): In 2006, Williams won an NBA championship as the starting point guard for the Miami Heat. Due to his flashy style of play, and [...] 
+
+⋆ doc:d5cbae54 3 
+
+Jason Williams (basketball, born 1975): Williams is a close friend of former Miami Heat teammate and center Shaquille O’Neal, having been neighbors in Orlando for three [...] 
+
+Æ
+
+“Compile the final answer with all identified facts.” 
+
+Answer: The player in jersey number 55 for the Miami Heat is Jason Williams, who was nicknamed ’White Chocolate’ due to his flashy playing style. He played as a point guard during the 2006 NBA championship, and his move to Miami was facilitated by former teammate Shaquille O’Neal. 
+
+Cited: img:30324469 , doc:d5cbae54 15 , doc:d5cbae54 3          
+
+> Reference: The player in jersey number 55 is Jason Williams, who was nicknamed ’White Chocolate’, played point guard during the 2006 NBA championship, and whose move to Miami was facilitated by Shaquille O’Neal. ·Evaluator: correct (judge) ·gold recall 1.0 ·6 of 10 tool calls ·example mcsearch:2592
+
+Figure S13. Case study 5 of ViBES (MC-Search): one of four gold records is in the seeded retrieval, and two queries written by the agent return the other three. 
+
+What architectural landmark, known as the ”Oculus,” is shown in the image, what station is situated near its head house, how is this station ADA-accessible, and what further elevator connections does it offer? 
+
+Ó
+
+Tool: Retrieve 
+
+(seeded) multimodal: the question and the input image 
+
+left: K 9 · R 2 · I 3 
+
+⋆ #1 doc:d5cd705e 4 
+
+WTC Cortlandt station: The station is ADA-accessible via the elevator at Vesey [...] 
+
+⋆ #3 doc:d5cd705e 3 
+
+WTC Cortlandt station: The station is ADA-accessible via the elevator at Vesey [...] + 3 other records 
+
+Æ “Confirm the architectural landmark in the image is the Oculus.” 
+
+Ó
+
+Tool: Inspect 
+
+record: img: 30028827 
+
+left: K 8 · R 2 · I 2 
+
+img:30028827 The WTC Transportation Hub The WTC Transportation [...] 
+
+Æ “Identify the station situated near the Oculus’s head house.” 
+
+Ó
+
+Tool: Retrieve 
+
+(text) query: “station near WTC Transportation Hub head house” 
+
+left: K 7 · R 1 · I 2 
+
+⋆ #2 doc:d5cd705e 5 
+
+WTC Cortlandt station: The WTC Cortlandt station is located just west to the World [...] + 4 other records 
+
+Æ “Confirm ADA accessibility of WTC Cortlandt station via elevator at Vesey Street.” 
+
+Ó
+
+Tool: Inspect ×2record: doc: d5cd705e 4 ,
+
+doc:d5cd705e 3
+
+left: K 5 · R 1 · I 0 
+
+⋆ doc:d5cd705e 4 WTC Cortlandt station: The station is ADA-accessible via the elevator at Vesey Street, as well as existing elevators to the World Trade Center [...] 
+
+⋆ doc:d5cd705e 3 WTC Cortlandt station: The station is ADA-accessible via the elevator at Vesey Street, as well as existing elevators to the World Trade Center [...] 
+
+Æ
+
+“Confirm the architectural landmark is the Oculus and the station is WTC Cortlandt.” 
+
+Answer: The architectural landmark shown is the Oculus, the head house of the World Trade Center Transportation Hub. The WTC Cortlandt station is situated near its head house. It is ADA-accessible via the elevator at Vesey Street and has additional elevators from each platform to the crossunder beneath the station. 
+
+Cited: img:30028827 , doc:d5cb39e2 10 , doc:d5cd705e 4 ,
+
+doc:d5cd705e 3 
+
+Reference: The image displays the World Trade Center Transportation Hub, also known as the ”Oculus.” The WTC Cortlandt station is located west of its head house. This station is ADA-accessible via an elevator at Vesey [...] · Evaluator: correct (judge) · gold recall 1.0 · 5 of 10 tool calls · example mcsearch:2967 
+
+Figure S14. Case study 6 of ViBES (MC-Search): a follow-up query returns the one gold passage that the seeded retrieval misses. 
+
+22 The city from the 1949-50 La Liga with a poster featuring a tall missile shaped tower with a round cap is the capital of what country? 
+
+Ó
+
+Tool: Retrieve 
+
+(seeded) text: the question 
+
+left: K 9 · R 2 · I 3 ·
+
+C 4 
+
+#1 doc:1b5ffff5 Torrespa ˜ na: Torrespa ˜ na (literally ”Spain Tower”) is a steel-and-concrete [...] + 4 other records 
+
+Æ “Identify the city from the 1949-50 La Liga with a poster featuring a tall missile-shaped tower with a round cap.” 
+
+Ó
+
+Tool: Retrieve 
+
+(text) query: “Madrid” 
+
+left: K 8 · R 1 · I 3 ·
+
+C 4 
+
+⋆ #1 doc:583bdf87 Madrid: Madrid is the capital of Spain and the largest municipality [...] 
+
+⋆ #5 img:5eb01238 Madrid + 3 other records 
+
+Æ “Inspect the image of Madrid to confirm the presence of a tall missile-shaped tower with a round cap.” 
+
+Ó
+
+Tool: Inspect 
+
+record: img: 5eb01238 
+
+left: K 7 · R 1 · I 2 ·
+
+C 4 
+
+⋆ img:5eb01238 Madrid 
+
+Æ “Confirm that Madrid is the capital of Spain.” 
+
+Ó
+
+Tool: Retrieve 
+
+(text) query: “capital of Spain” 
+
+left: K 6 · R 0 · I 2 ·
+
+C 4 
+
+⋆ #1 doc:583bdf87 Madrid: Madrid is the capital of Spain and the largest municipality [...] 
+
+⋆ #5 img:5eb01238 Madrid + 3 other records 
+
+Æ
+
+“The city is Madrid, and it is the capital of Spain. Final answer.” 
+
+Answer: Spain 
+
+Cited: doc:583bdf87 , img:5eb01238 , img:6ed5317c 
+
+Reference: Spain · Evaluator: correct (official exact match) · gold recall 1.0 · 4 of 10 tool calls · example mmqa:95d0024e 
+
+Figure S15. Case study 7 of ViBES (MultiModalQA): the seeded retrieval returns no gold record, and the agent’s query “Madrid” returns the gold pas-sage and image. 
+
+The winner of women’s singles at wimbledon 2018 is wearing what type of hat? 
+
+Ó
+
+Tool: Retrieve 
+
+(seeded) text: the question           
+
+> left: K9·R 2 ·I 3 ·C 4
+> ⋆#3 doc:497bcd5b
+> 2018 Wimbledon Championships – Women’s Singles: Angelique Kerber won her third Grand Slam singles title [...] + 4 other records
+
+Æ “Identify the winner of women’s singles at Wimbledon 2018 from the text results.” 
+
+Ó
+
+Tool: Retrieve (text) query: “Angelique Kerber”            
+
+> left: K8·R 1 ·I 3 ·C 4
+> ⋆#4 img:9dee9412 Angelique Kerber + 4 other records
+
+Æ “Inspect the image of Angelique Kerber to identify the type of hat she is wearing.” 
+
+Ó
+
+Tool: Inspect 
+
+record: img: 9dee9412           
+
+> left: K7·R 1 ·I 2 ·C 4
+> ⋆img:9dee9412 Angelique Kerber
+
+Æ “Crop the image to focus on the hat worn by Angelique Kerber.” 
+
+Ó
+
+Tool: Crop 
+
+img:9dee9412 ,box [499, 71, 906, 185]         
+
+> left: K6·R 1 ·I 2 ·C 3
+
+ô
+
+Æ
+
+“The hat is a white visor with an Adidas logo. Confirm the type of hat.” 
+
+Answer: visor 
+
+Cited: img:9dee9412 , crop:1          
+
+> Reference: visor ·Evaluator: correct (official exact match) ·gold recall 1.0 ·4 of 10 tool calls ·example mmqa:18010110
+
+Figure S16. Case study 8 of ViBES (MultiModalQA): the seeded retrieval returns the gold passage naming the winner, a query on her name returns the gold image, and the agent crops the region of the hat. 
+
+23

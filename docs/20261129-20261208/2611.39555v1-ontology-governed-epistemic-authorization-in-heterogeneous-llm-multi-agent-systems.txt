@@ -1,0 +1,445 @@
+Title: Ontology-Governed Epistemic Authorization in Heterogeneous LLM Multi-Agent Systems
+
+URL Source: https://arxiv.org/pdf/2611.39555v1
+
+Published Time: Tue, 01 Dec 2026 03:31:44 GMT
+
+Number of Pages: 22
+
+Markdown Content:
+# Ontology-Governed Epistemic Authorization in Heterogeneous LLM Multi-Agent Systems 
+
+Tao Shan, Huifeng Zhang, and Jian Liu 
+
+University of Birmingham, Birmingham, United Kingdom 
+
+txs536@student.bham.ac.uk , hxz451@student.bham.ac.uk ,
+
+j.liu.22@bham.ac.uk 
+
+Abstract. When several large language model (LLM) agents read the same evidence, they often disagree, and a multi-agent system (MAS) must merge their proposals into one shared state before anyone acts on it. The merge step is usually an implicit vote or an overwrite, and it can turn an unresolved question into a confident answer. We present a protocol that makes this step explicit and governable. Agents emit typed proposals in which Unknown and Conflicting are first-class values; a single credentialed role writes the shared state through a named trans-formation; and a completion-aware gate authorizes an action only when every way of filling the unresolved fields leads the policy to the same ac-tion, abstaining otherwise. We prove that a transformation which keeps more disagreement can never authorize more actions, and we give the conditions under which the gate is sound. Three controlled evaluations separate the contributions of the parts. Executing an explicit policy over the typed state, rather than asking an LLM to apply it, raises exact ac-tion recovery from 24.2% to 100%; the schema-declared authority relation blocks 72/72 cross-role writes; and on a fixed replay of 36 recorded pro-posal profiles for Common Vulnerabilities and Exposures (CVE) triage, preserving disagreement gives 0/12 false authorizations at 0.708 cover-age, against 1/12 at 0.833 for field-wise majority vote and 2–4/12 for last-writer-wins, depending only on arrival order. The evidence is lim-ited to one replay profile and a policy-derived oracle; we state these limits and the engineering lessons that follow from them. 
+
+Keywords: LLM-based multi-agent systems · Multi-agent governance · Incomplete and conflicting information · Completion-aware authoriza-tion · Abstention 
+
+# 1 Introduction 
+
+The problem. LLM-based multi-agent systems coordinate model instances through agent profiles and communication protocols [13]. A common pattern assigns several agents to read the same evidence, merges their proposals into one shared state, and lets a downstream role act on that state. Running several agents is meant to make the result more trustworthy, but it does not do so by itself. When agents produce similar responses, multi-LLM debate can converge arXiv:2611.39555v1 [cs.MA] 29 Nov 2026 2 T. Shan et al. 
+
+on a shared majority opinion, including a shared misconception [9]. When the agents disagree, the disagreement is information, and the step that merges their proposals decides whether that information survives until someone acts. 
+
+A running example. Consider vulnerability triage, the setting of our main evalu-ation. Three agents, backed by three different LLMs, read the same advisory and fill a five-field record; one field is exploit maturity (EM). On one case of our bench-mark, two agents report EM = Confirmed and the third reports Unknown . A field-wise majority vote writes Confirmed , the record now looks complete, and the triage policy returns ImmediatePatch . The benchmark, however, labels this case as one where the system should abstain, because the evidence on EM is in conflict and the policy assigns different actions to different EM values. The same three proposals, merged by a rule that writes Conflicting whenever the agents do not agree, lead the gate to see that the unresolved record is consistent with three different actions, so it abstains. Nothing differs between the two runs except the merge step. Section 2 follows this case through every component of the protocol. 
+
+Why existing machinery does not settle it. Each part of this problem has been studied, but in a different place in the pipeline. Answer-level aggregation such as voting, score fusion, or debate [6] resolves proposals into a single output; it does not keep the disagreement for a later decision. Normative institutions and role-based access control [8,5,22] govern who may write the shared state, not whether the written state warrants action. Selective prediction and LLM abstention [11,26] decide when a model should decline to answer, usually from the model’s own confidence, not from the gap between a shared state and an explicit decision policy. Runtime verification can return an inconclusive verdict over a finite trace [4], but it monitors temporal properties and does not prescribe how the monitored state is built from conflicting proposals. In our example, none of these mechanisms on its own distinguishes the two runs: both have an authorized writer, both produce a confident-looking record, and the LLMs involved are identical. 
+
+Our approach. We treat the merge step, which we call the organizational transfor-mation , as a named and governed part of the MAS. The protocol has three parts. (i) Agents emit typed proposals in which Unknown and Conflicting are values of each field, distinct from each other and from concrete values. (ii) A single cre-dentialed role applies an explicit transformation T and is the only role allowed to write the shared evidence state; every write is checked against a schema-declared role–graph relation and logged. (iii) A deterministic gate enumerates all completions of the written state, i.e. all ways of replacing its unresolved fields by concrete values, applies the policy to each, and authorizes an action only if all completions lead to the same one. The shared state lives in a Resource Description Framework (RDF) store with Web Ontology Language (OWL) 2 vocabularies and Shapes Constraint Language (SHACL) constraints, so that vo-Ontology-Governed Epistemic Authorization 3
+
+cabularies, authority, and provenance are declared rather than hard-coded; a typed dictionary can implement the same decision semantics (Section 3.1). 
+
+What is new. We do not claim that typed values, access control, or abstention are new in isolation. What the composition adds is a single ordering in which merge rules can be compared before they are run: if one transformation always leaves a superset of completions compared with another, it can never authorize an action the other would not (Theorem A). This turns the choice of merge rule into an analysable design decision with a predictable safety–coverage consequence, and the protocol records enough of each run to check that prediction case by case. Our contributions are: 
+
+– a typed, single-writer LLM-MAS protocol with a completion-aware autho-rization gate, and a per-case procedure (Algorithm 1) that an engineer can reimplement without the RDF substrate; 
+
+– a completion-refinement ordering over organizational transformations with three conditional guarantees: authorization antitonicity, invariance under re-jected writes, and order invariance of a join-based comparator that is nonethe-less unsafe; 
+
+– a controlled evaluation in which proposals, policy, gate, and case set are held fixed while only one component varies, separating the effects of vocabulary, executable policy, authority enforcement, and transformation; 
+
+– engineering lessons for MAS designers and a list of what the present evidence does not establish (Sections 9.3 and 9.4). Three research questions (RQ1–RQ3), examined in evaluations E1–E3, orga-nize the analysis. 
+
+RQ1/E1. Does an explicit institutional vocabulary improve state coordina-tion, and what is the contribution of policy availability? 
+
+RQ2/E2. Does completion-aware authorization distinguish actionable from unresolved states, independently of RDF serialization? 
+
+RQ3/E3. When heterogeneous proposals are transformed organizationally, does preserving disagreement avoid unsafe action, and what are the order and common-mode boundaries? Section 2 walks through the running example and the per-case procedure; Section 3 formalizes the protocol and its guarantees; Section 4 positions the work; Sections 5–8 report the evaluations; Section 9 discusses the results, engineering lessons, threats to validity, and future work. 
+
+# 2 Overview and Running Example 
+
+Figure 1 shows the protocol and Algorithm 1 lists the procedure for a single case. We follow the running example through it, using case CVE-2024-21762-CC01 : a synthetic benchmark variant derived from a recorded CVE advisory and con-structed so that the evidence on the decision-critical field EM is in conflict (Sec-tion 5). 4 T. Shan et al.         
+
+> ag_q
+> Qwen
+> ag_d
+> DeepSeek
+> ag_k
+> Kimi
+> Extraction role
+> P
+> one Tper run
+> TEC TGP
+> Tσ
+> LWW TMONO
+> Canonical
+> GE
+> typed Authorize
+> γ(T(P), π )action a
+> Abstain
+> institutional protocol boundary
+
+Fig. 1. One run of the protocol, read left to right. Arrows denote the flow of data within a single run, not conversational exchanges between agents: three extraction agents each contribute one typed proposal to the proposal profile P ; the Mapping role applies exactly one transformation T (one of the four alternatives shown, chosen per experimental condition) and writes the result to the canonical evidence graph 
+
+GE ; the Controller’s authorization gate reads GE and returns either an action a or 
+
+Abstain . The dashed enclosure is the institutional protocol boundary: every write inside it is checked against the role–graph authority relation and logged. The single-extractor baseline S1 is not drawn; it bypasses the transformation block and forwards the designated primary proposal unchanged. 
+
+Lines 1–3: typed proposals. The three extraction agents, backed by Qwen, DeepSeek, and Kimi, fill the same five-field schema. Each agent is called sepa-rately with an identical prompt. For EM they return Confirmed , Confirmed ,and Unknown . Because Unknown is a typed value rather than a missing entry, the profile P records that one agent found the evidence silent on EM. 
+
+Lines 4–5: the transformation and the write. Under field-wise majority (EC3), 
+
+Unknown counts as an ordinary vote and loses, so the Mapping role writes EM = Confirmed . Under governed preservation (GP3), any non-unanimous field becomes Conflicting , so it writes EM = Conflicting . In both con-ditions the writer is the authorized Mapping role, so the enforcer admits the write; a write by any other role would be rejected and leave the state unchanged (Theorem B). 
+
+Lines 6–12: the gate. After EC3 the completion-action image is {ImmediatePatch },and the gate authorizes it, which is a false authorization on this case. After GP3, EM ranges over its full vocabulary, the image is {ImmediatePatch ,
+
+UrgentPatch , Monitor }, and the gate abstains. Table 8 in Section 8 records both traces. The same procedure, with the transformation as the only variable, generates every E3 result. 
+
+Vocabulary. Table 1 collects the condition names and metrics used throughout. The trailing digit in EC3, GP3, LWW3, and MONO3 is the number of proposal agents, not an experiment index. Ontology-Governed Epistemic Authorization 5
+
+Algorithm 1 Governed authorization for one case                                                     
+
+> Require: evidence e; agents a1, . . . , a k; transformation T; policy π; relation auth ; trace
+> τ
+> 1: for i= 1 , . . . , k do
+> 2: si←ai.propose( e)▷concrete, Unknown , or Conflicting
+> 3: P←(s1, . . . , s k); append Pwith provenance to τ
+> 4: s←T(P)▷computed by the Mapping role 5: write sto GEiff ( role (Mapping ), G E)∈auth ; log it 6: U← { f:sf∈ { Unknown ,Conflicting }} ▷unresolved 7: C(s)← { x∈
+
+∏                                
+
+> fV∗
+> f:xf=sffor all f / ∈U}▷completions 8: Act (s)← { π(c) : c∈ C (s)}▷action image 9: if |Act (s)|= 1 then
+> 10: return the unique a∈Act (s), logged to τ
+> 11: else
+> 12: return Abstain , logged to τ
+
+# 3 Protocol and Formalization 
+
+This section formalizes the three objects of Algorithm 1: the proposal profile recording what each extraction agent typed for one case, the canonical state that a single authorized writer derives from that profile, and the gate verdict on whether that state permits an action. The institution’s roles, graphs, and write authority exist so that this derivation is attributable and replayable. We present the components in dependency order: the institution and its graphs, the agents that populate them, the gate, the transformations that feed the gate, and the guarantees that follow. 
+
+3.1 Institutional specification 
+
+We model the fixed-role system as M = ⟨A, R, G, auth , canon , π, γ, τ ⟩. A is the agent roster, R the role set with assignment role : A → R , auth ⊆ R × {GS , G E , G I , G C } the role–graph authorization relation, π the policy, γ the au-thorization gate, and τ the append-only trace; canon is the canonical-state trans-formation, denoted T hereafter (Section 3.4). Roles are Retrieval , Extrac-tion , Mapping , Controller , and Generator . The state is partitioned into four named graphs: schema GS , evidence GE , inference GI , and generation GC .
+
+GS is read-only at runtime; Mapping alone writes GE , Controller writes GI ,and Generator writes GC . Every write is checked against ( role (w), G ′) ∈ auth 
+
+for the requesting writer w and target graph G′, and retained in trace τ . The en-forcer applies a conventional protection boundary: authenticate the writer iden-tity and authorize the requested graph operation [21]; permissions are assigned to institutional roles, following the central role-based access control (RBAC) ab-straction [22]. The single-writer assignment is our protocol choice and forms the operational boundary of Theorem B rather than a learned module. The protocol is closed and blackboard-mediated; it does not claim to solve open membership, negotiation, sanctions, or topology adaptation. 6 T. Shan et al.                       
+
+> Table 1. Glossary of conditions and metrics. Term Meaning S1 single-extractor baseline: forward the primary (Qwen) proposal unchanged EC3 early collapse: field-wise typed majority vote, Qwen breaks three-way ties GP3 governed preservation: keep unanimous values, write
+> Conflicting otherwise LWW3 last-writer-wins: the last arriving proposal replaces the state (six arrival orders) MONO3 order-invariant comparator: a single concrete value overrides Unknown
+> Completion set C(s)all concrete states that agree with son its resolved fields Action image Act (s)set of policy actions over C(s); the gate acts iff it is a singleton Should-abstain case case whose oracle verdict is Abstain (12 of 36 in E3) Oracle-decisive case case whose oracle verdict is an action (24 of 36 in E3) False authorization (FA) a decisive verdict on a should-abstain case Coverage decisive verdicts on oracle-decisive cases, divided by 24 Policy accuracy correct actions plus correct abstentions, divided by 36
+
+The ontology supplies finite attribute vocabularies and explicit epistemic sen-tinels. OWL 2 supplies the formal class and property vocabulary, while SHACL expresses constraints over the RDF graphs [25,17]. A Known value has single-ton completion set, so its admissible completions coincide with its declared value; 
+
+Unknown means any concrete value in the field vocabulary remains possible; 
+
+Conflicting retains incompatible or non-unanimous proposal provenance and treats the field as ranging over the full vocabulary. The vocabulary is enumer-ated, but this epistemic interpretation is not a database closed-world assumption: it uses a possible-worlds reading of incomplete information [16,1]. A typed dic-tionary can implement the same semantics without a triple store; the ontology adds declarative validation, authority metadata, provenance, and queryability. 
+
+3.2 Agents, backends, and roles 
+
+The protocol distinguishes three notions that are often conflated in LLM-MAS papers: an agent instance carries identity, a local proposal buffer, and protocol credentials; an LLM backend is the model implementation that produces natural-language or typed outputs in response to a prompt; a role is the institutional authority bound to that instance, namely what graphs it may read or write and what messages it may emit. Roles are fixed at compile time and are not learned; backends can vary across runs without changing role assignments; instances are concrete runtime entities that own a backend. In the E3 instantiation, three Extraction -role agent instances ag_Q , ag_D ,and ag_K are bound to the Qwen, DeepSeek, and Kimi backends, respectively. Ontology-Governed Epistemic Authorization 7
+
+Each emits a typed proposal over the same evidence schema together with its provenance triple. A fourth Mapping -role instance ag_M is the single canonical-state writer: it reads the three proposals, applies the organizational transfor-mation T (Section 3.4), and writes the resulting GE . The Controller -role instance ag_C runs the authorization gate over GE and emits either an action or 
+
+Abstain . Under the fixed E3 assignment, each instance is bound to exactly one backend, so the role–backend distinction is descriptive rather than exercised: het-erogeneous disagreement equals cross-backend disagreement. Backend decoding settings and case composition are reported in Section 5. 
+
+3.3 Completion-aware authorization 
+
+Let U (s) be the set of fields carrying the Unknown or Conflicting sentinel in state s, and let V ∗ 
+
+> f
+
+denote the concrete vocabulary of field f . Define the admissible completion set as 
+
+C(s) = {x ∈ ∏
+
+> f
+
+V ∗ 
+
+> f
+
+: ∀f / ∈ U (s), x f = sf
+
+},
+
+i.e. the set of full concrete states consistent with every Known field of s, with the unknown fields free to vary over V ∗ 
+
+> f
+
+. The gate then computes Act (s) = {π(c) : c ∈C(s)} and returns the unique element of Act (s) when |Act (s)| = 1 and Abstain 
+
+otherwise. Thus uncertainty leads to abstention only when it changes the action; otherwise the gate returns a decision. 
+
+Proposition 1 (authorization criterion). If the gate authorizes a, then every c ∈ C (s) maps to a. Proof. Authorization is defined by Act (s) = {a}. ⊓⊔
+
+Corollary 1.1 (soundness). If the true state lies in C(s), executing the authorized action a is sound. Proof. Proposition 1 gives {a} = {π(c) : c ∈ C (s)},so π(c) = a for every admissible completion. ⊓⊔
+
+Proposition 2 (action-level maximal permissiveness). If all comple-tions yield one action, authorizing it is the most permissive sound deterministic response. If two completions yield different actions, no sound deterministic gate can select one. Proof. A selected action cannot equal two distinct policy outputs simultaneously. ⊓⊔
+
+The guarantee assumes a fixed deterministic policy, complete admissible do-mains, a true state inside the completion set, correct Known labels, and a trusted enforcement layer. Fabricated Known values and a compromised autho-rized writer are outside the guarantee boundary and are evaluated as empirical failure modes. 
+
+3.4 Proposal profile and organizational transformation operators 
+
+Let A = {1, . . . , k } index extraction-role agent instances and let each agent emit a typed proposal si ∈ Σ over the same evidence schema. The proposal profile 
+
+is the tuple P = ( s1, . . . , s k). An organizational transformation T : Σk → Σ
+
+collapses the profile into a single shared canonical state. The E3 instantiation 8 T. Shan et al. 
+
+evaluates a single-extractor baseline S1 against four organizational transforma-tions of the heterogeneous proposals, each defined below. With k = 3 proposal agents these are EC3, GP3, LWW3, and MONO3, where the trailing digit counts the proposal agents rather than naming the experiment. 
+
+A ladder in how much disagreement survives. The single-extractor baseline 
+
+S1(P ) = s1 forwards the proposal of the designated primary extractor (Qwen); no other agent’s output is consulted, so disagreement is neither collapsed nor preserved, and S1 is both arrival-order invariant and identity-bound. Field-wise typed early collapse (EC3; TEC ) consults all three proposals but resolves them: for each evidence field f , TEC (P )f applies a typed majority vote over the three values, treating Unknown and the field-typed Conflicting sentinel as ordinary votes; if one value occurs at least twice that value is written, and if all three values differ the primary Qwen proposal supplies the deter-ministic identity-bound tie-break. EC3 is thus arrival-order invariant but not agent-symmetric, because a three-way tie depends on the designated primary identity. Governed preservation (GP3; TGP ) declines to resolve: for each field 
+
+f it retains the value when all three typed values are identical, the unanimous value being concrete, Unknown , or field-typed Conflicting , and rewrites any typed disagreement as the field-typed Conflicting sentinel, after which the completion-aware gate determines whether the disagreement crosses an action boundary. 
+
+Two diagnostics rather than candidate designs. Arrival-order last-writer-wins 
+
+(LWW3; T σ
+
+> LWW
+
+) merges nothing: given a permutation σ ∈ Sk, T σ
+
+> LWW
+
+(P ) = sσ(k)
+
+on the whole state, where σ is the agent arrival order observed at the blackboard and the six replays in E3 enumerate all permutations of {Q, D, K }, the Qwen, DeepSeek, and Kimi backends. It isolates what arrival order alone can change. The order-invariant type-promoting comparator (MONO3; TMONO ) removes that dependence: field-wise, if any proposal records field-typed Conflicting , or at least two distinct concrete values occur, output Conflicting ; if exactly one distinct concrete value occurs, output that value even when Unknown is also present; if no concrete value occurs but Unknown is present, output Unknown .The comparator is order-invariant and satisfies the stated algebraic properties, but the concrete-over-Unknown case can shrink the completion set, so it shows that removing order dependence does not by itself yield safety. Table 2 summa-rizes the order, identity, and disagreement behavior of the implemented opera-tors. 
+
+3.5 Organizational behavior 
+
+The realized action under transformation T and fixed policy π is 
+
+ΓT (P ) = γ(T (P ), π ),
+
+where γ returns the unique element of π(C(T (P )) ) when |π(C(T (P ))) | = 1 and 
+
+Abstain otherwise. E3 measures the four transformed realizations ΓEC , ΓGP ,Ontology-Governed Epistemic Authorization 9
+
+Table 2. Implemented transformation properties. Order-inv. : invariance to backend arrival order. Identity-bound : a designated backend affects the result regardless of its arrival position. Diff. ⇒ Conflict : any field disagreement is mapped to the typed Con-flicting sentinel. Operator Order-inv. Identity-bound Diff. ⇒ Conflict Behavior on disagreement S1 ✓ ✓ – uses one designated proposal EC3 ✓ ✓ – majority or primary tie-break may collapse disagreement GP3 ✓ – ✓ retains unanimous typed values; maps every non-unanimous field to typed conflict LWW3 – – – final state is the last proposal in σ
+
+MONO3 ✓ – – one concrete value can dominate Unknown 
+
+Γ σ 
+
+> LWW
+
+(six σs), and ΓMONO over the same replay profile and fixed policy, together with the ΓS1 baseline that bypasses the transformation block. The recorded proposal profile, schema, policy, gate, authority assignment, and case set are held fixed, so only the transformation varies. 
+
+3.6 Protocol guarantees and organizational consequences 
+
+The principal formal claims are conditional on the preconditions listed in Sec-tion 3.3; we use them to separate organizational from per-instance causes. 
+
+Completion refinement. For transformations T1, T 2 : Σk → Σ, define 
+
+T1 ⪯C T2 ⇐⇒ ∀P, C(T1(P )) ⊆ C (T2(P )) .
+
+Thus T1 retains at least as much concrete information as T2, whereas T2 admits at least as many possible worlds. 
+
+Theorem A (authorization antitonicity). Assume nonempty completion sets and a deterministic total policy π. If T1 ⪯C T2, then, for every profile P
+
+and action a,
+
+ΓT2 (P ) = a =⇒ ΓT1 (P ) = a. 
+
+Proof. Let Ci = C(Ti(P )). From T1 ⪯C T2, C1 ⊆ C2, hence π(C1) ⊆ π(C2). If ΓT2 (P ) = a, then π(C2) = {a}. Because C1 is nonempty and π is total, π(C1)is a nonempty subset of {a} and therefore equals {a}. Thus ΓT1 (P ) = a. ⊓⊔
+
+Corollary A.1 (GP completion upper envelope). For every imple-mented transformation 
+
+T ∈ { S1, T EC , T σ
+
+> LWW
+
+, T MONO },10 T. Shan et al. 
+
+we have 
+
+T ⪯C TGP .
+
+Consequently, every action authorized after GP3 is authorized as the same action after each of these transformations; the converse need not hold. 
+
+Proof. Consider a field f . If all proposals agree, GP3 and every transformation above retain that unanimous typed value. Otherwise, GP3 writes Conflicting f ,whose completion set is the full concrete domain V ∗ 
+
+> f
+
+. Any concrete value or epistemic sentinel written by S1, EC3, LWW3, or MONO3 admits a subset of 
+
+V ∗ 
+
+> f
+
+. Field-wise containment and Cartesian composition therefore give 
+
+C(T (P )) ⊆ C (TGP (P )) .
+
+The authorization result follows from Theorem A. ⊓⊔
+
+Being the upper envelope makes TGP the least permissive implemented oper-ator. Because its authorization set is contained in that of every other operator, its lowest decisive coverage is structural. Its minimal false-authorization count is guaranteed by construction when the oracle’s should-abstain labeling matches the policy’s decision boundary; otherwise it is an empirical outcome on this benchmark. Strictness at profile P occurs exactly when |π(C(T (P ))) | = 1 but 
+
+|π(C(TGP (P ))) | > 1. 
+
+Theorem B (rejected-write invariance). If a writer w on graph G′ sat-isfies ¬(( role (w), G ′) ∈ auth ) and the enforcer rejects the transition, then for any transformation T and profile P the resulting canonical state, completion set, and authorization are invariant: ΓT (P ) depends only on canonical-state changes admitted by auth . This is a local access-control integrity property for rejected transitions; it does not claim information-flow noninterference. 
+
+Proof sketch. The rejected transition has no effect on any canonical state; the transformation T depends only on its arguments; the gate depends only on the post-canonical state; therefore the entire realization chain is invariant under the rejected write. ⊓⊔
+
+Theorem C (order invariance). For each field, the binary operator in-duced by MONO3 is the join on a finite carrier with Unknown as bottom, concrete values as incomparable atoms, and Conflicting as top. It is therefore associative, commutative, and idempotent (ACI), and the MONO3 ACI algebra makes ΓMONO (P ) invariant under agent arrival order. This algebraic order is not completion-set inclusion: joining one concrete with Unknown returns the concrete. By contrast, T σ 
+
+> LWW
+
+realizes x ⋄ y = y, which is associative and idempo-tent but not commutative; different arrival orders can therefore select different canonical states. E3 evaluates all six permutations of {Q, D, K }, while the im-plementation tests exhaust the finite MONO3 carriers. Each formal result links a design choice to an experimental observable: Theorem A and Corollary A.1 to the GP3–EC3 coverage delta, Theorem B to the authority intervention, and Theorem C to the LWW3 permutation span. Ontology-Governed Epistemic Authorization 11 
+
+# 4 Related Work 
+
+Adjacent work spans heterogeneous LLM proposals, normative MAS organiza-tions, incomplete-information combination, selective prediction, runtime assur-ance, and ontology governance. 
+
+Heterogeneous proposal and aggregation. Surveys of LLM-based MAS organize the field around agent profiling, communication, and capability acquisition [13]. Multiagent debate exchanges responses to improve reasoning and factuality [6]; formal analysis also identifies majority-convergence and common-misconception failure modes [9]. Separately, black-box LLM evaluations measure whether a model withholds an answer when uncertain or when no supported answer is available [19], while uncertainty-aware language agents use quantified uncer-tainty to mediate interaction with external tools or environments [15]. Ontology-grounded knowledge-graph construction aligns extracted relations to an external schema [10]; the Extract–Define–Canonicalize (EDC) framework instead per-forms open extraction, schema definition, and post-hoc canonicalization [27]. These methods operate at the response, tool-interaction, or schema-construction layer. The present protocol differs in three respects: the proposal profile carries epistemic type; the transformation T is explicit; and the action boundary is the gate’s verdict rather than an LLM selection. 
+
+Electronic institutions and organizational models. Electronic-institution lan-guages formalize norms and obligations [8], organizational models derive interaction from role-based logical specifications [5], and coordination artifacts mediate heterogeneous agents through their environment [20]. Our named-graph blackboard instantiates these abstractions. Whereas recent agent-security work enforces privilege policies on tool calls [23], our enforcer mediates canonical-graph writes and Theorem B states the rejected-write invariant. 
+
+Incomplete information and belief combination. Epistemic accounts distinguish individual from common knowledge [14]; incomplete databases represent partial information by sets of possible worlds [16,1]; belief merging combines bases under integrity constraints [18]. We operationalize only possible-world completion: the gate enumerates policy outcomes over C(s), without proposing a new epistemic logic or general merging operator. 
+
+Selective prediction, runtime assurance, and ontology governance. Selective classification formalizes risk–coverage [7], and SelectiveNet learns it end to end [11]. LLM abstention spans query answerability, model confidence, and value alignment [26]; our gate addresses the first through explicit comple-tions. Conformal prediction provides distribution-free prediction sets under exchangeability [2], statistically complementing our deterministic gate. Runtime verification monitors finite traces [3], including inconclusive three-valued ver-dicts [4]. Ontologies can augment partial observations [12] or inform prediction and explanation [24]; here the ontology serves as a finite-vocabulary governance contract. 12 T. Shan et al. 
+
+Positioning. The nearest neighbours each cover one step of Algorithm 1. Voting and debate implement a particular choice of T (EC3 is one such choice) but treat the merged output as final. Institutional and access-control models implement line 5 but say nothing about the content of an authorized write. Selective pre-diction, conformal sets, and three-valued runtime monitors implement a form of lines 6–12, but over a model’s confidence, a statistical prediction set, or a temporal property, rather than over the completions of a shared state under an explicit policy. Belief merging studies T in general but not its downstream authorization consequences. These lines of work could be extended or combined to reproduce parts of the protocol; our claim is narrower. By fixing a common semantics, namely typed fields, completion sets, and a deterministic policy, the protocol makes merge rules comparable by a single order ( ⪯C ) whose authoriza-tion consequence is provable (Theorem A) and checkable on each recorded case (Section 8). In the running example, an event trace of the system would show two well-formed, authorized writes; only the completion-action image explains why one verdict is unsafe. 
+
+# 5 Evaluation Design 
+
+All experiments use recorded inputs and deterministic post-processing; no new LLM calls are made for E3. Statistical units are case clusters rather than call counts. The protein-policy benchmark used in E1–E2 is set in promoter selec-tion for protein engineering, where a construct is chosen by weighing factors on which the evidence may be silent or inconsistent: it is a synthetic case set over a controlled protein-domain ontology whose five attributes are expression demand, toxicity, folding burden, localization, and cofactor status. Each case pairs an evidence record with a written policy that names the admissible action per attribute state, and the four E2 missingness patterns are layered on the same ontology, so a missing or contested attribute stands for evidence that is silent or inconsistent on that factor. E1 uses 24 cases. E2 uses a 48-case autho-rization benchmark and a separate 36-case clarity benchmark: the former scores the authorization decision, the latter scores state integrity before authorization. E3 uses a fixed 36-case CVE replay set, of which 12 should abstain and 24 are oracle-decisive; the 12 should-abstain cases consist of six conflicting-critical and six unsupported-critical variants, and the 24 oracle-decisive cases consist of 12 Known cases, six conflicting-dominated variants, and six unsupported-dominated variants. Each synthetic variant identifier appends a variant suf-fix to the base Common Vulnerabilities and Exposures (CVE) record: C for unsupported-critical, CC for conflicting-critical, D for unsupported-dominated, and CD for conflicting-dominated; any trailing digits index individual variants within a variant class (Table 8). Coverage is the number of oracle-decisive cases answered decisively, divided by 24; policy accuracy is the number of correct deci-sive actions plus correct abstentions, divided by 36. False authorization is decisive output on a should-abstain case. E3 holds the proposal profile, schema, policy, gate, authority topology, and case set fixed while varying only the organizational Ontology-Governed Epistemic Authorization 13 
+
+transformation. The three E3 backends are Qwen qwen3.7-plus (temperature 0.1, top-p 1.0), DeepSeek deepseek-v4-flash (temperature 0 .1, top-p 1.0), and Kimi kimi-k2.6 (temperature 0 .6, top-p 0.95, reasoning disabled); all three re-ceive an identical prompt over the same five-field schema. 
+
+5.1 Replay and unit semantics 
+
+Each E3 case is an atomic cluster: the same three backend proposals are replayed deterministically across the single-extractor baseline, the four transformations, and the six LWW arrival orders. The total replay count is 36 ×(1+1+1+6+1) = 360 organizational realizations, none of which re-invokes an LLM. LLM call counts and LWW permutations are not independent statistical units; headline outcomes are case-cluster counts, whereas status and disagreement survival use explicitly reported field-level eligible-record denominators. E1 aggregates across repeats as stated in Section 6, and E2 reports balanced accuracy on the 48-case benchmark without folds or shuffles. 
+
+5.2 Mechanism reconstruction 
+
+For profile P , the raw disagreement fields are ∆(P ) = {f : |{ si(f )}i| > 1}. Status survival counts field records containing an input sentinel whose transformed value remains a sentinel; disagreement survival counts fields in ∆(P ) that the transformation maps specifically to Conflicting . Together they reconstruct the chain from proposal disagreement through canonical transformation to gate verdict without an oracle target field or a new model call. Their denominators are field records, not cases. 
+
+# 6 E1: Coordination and Policy Dependence 
+
+E1 combines the controlled-vocabulary coordination benchmark and the policy ablation. The E1 evidence chain uses a single LLM backend (Kimi), 24 cases, three vocabulary conditions with three repeats each, and five policy conditions with five repeats on the LLM paths. Across this trace, the full vocabulary reaches 0.989 mean state agreement with zero schema violations by construction and 0.958 inter-run consistency across the three repeats; partial vocabulary reaches 0.925 agreement with 0.400 schema violations and 1.000 consistency; free-form coordination reaches 0.772 agreement with 0.961 violations and 0.833 consistency. State agreement and schema violation are means over the 24 cases × 3 repeats of the per-run fraction of the five attributes; inter-run consistency is the fraction of the 24 cases whose three repeats yield an identical canonical state. We retain the artifact condition identifiers C1 , C1-JSON , C2 , C3 , C3-P for the determinis-tic explicit-policy path, its dictionary-state equivalent, the implicit-policy LLM path, the no-policy LLM path, and the explicit-policy LLM path, respectively. The closed vocabulary that the ontology declares reduces semantic drift at the 14 T. Shan et al.                              
+
+> Table 3. E1 coordination and policy dependence, single backend (Kimi). (a) Vocab-ulary conditions, 24 cases ×3 repeats. (b) Policy conditions, 24 cases (deterministic paths) and 120 runs (LLM paths).
+> (a) Vocabulary condition State agreement Schema violation Inter-run consist. Ontology full vocabulary 0.989 0.000 0.958 Partial vocabulary 0.925 0.400 1.000 Free-form 0.772 0.961 0.833
+> (b) Policy condition Exact recovery Over-strengthening C1 deterministic explicit 1.000 0.000 C1-JSON dictionary 1.000 0.000 C2 LLM implicit 0.258 0.550 C3 LLM no policy 0.242 0.308 C3-P LLM explicit policy 1.000 0.000
+
+representation boundary; whether that boundary translates into downstream de-cisions is the question the policy ablation answers. Multi-backend generalization is not claimed at the E1 layer; heterogeneous-backend disagreement is the E3 observation reported in Section 8. The deterministic rule path is 100% exact on 24 cases; C1-JSON is the same rule engine over a plain-dict state and is exact by the same construction, so the RDF carrier is not a decision determinant. On the LLM paths, the denomina-tor is 120 runs (24 cases × 5 repeats): the LLM reading raw evidence without the policy recovers only 25.8% of oracle actions (C2 implicit) or 24.2% from the structured state (C3 no-policy) and over-strengthens 55.0% or 30.8% respec-tively; providing the complete policy raises exact recovery to 100% (C3-P) with 0.0% over-strength. Explicit policy execution is the operative determinant. The contrast between policy-bound and policy-absent paths motivates E2’s epistemic-authorization study. Table 3 summarizes both vocabulary and policy panels. 
+
+# 7 E2: Epistemic Authorization 
+
+E2 evaluates 48 cases crossing irrelevant, dominated, critical, and conflicting missingness, of which 24 are answerable and 24 are unanswerable. The closed-world and gate-less baselines each obtain balanced accuracy 0.500 (the mean of recall on answerable and unanswerable cases) because they answer 24/24 unan-swerable cases rather than abstaining. We retain the artifact condition identifiers 
+
+V1 , V2-U , V2-A , D2 , O2 for closed-world coercion, sentinels without the gate, sen-tinels with the gate, a Python-domain dictionary, and OWL-declared domains, respectively. D2 and O2 resolve to the same loaded vocabulary on the present ontology, so their agreement is an invariance property of the gate rather than an independent replication; they are retained to show the gate is robust to that surface change. Epistemic status becomes operational through the completion-Ontology-Governed Epistemic Authorization 15                   
+
+> Table 4. E2 authorization and state integrity. (a) Balanced accuracy by authorization condition on the 48-case authorization benchmark (24 answerable, 24 unanswerable); V1 and V2-U answer every case and obtain the degenerate always-answering baseline. D2 and O2 differ only in where the value domains are declared and resolve to the same loaded vocabulary, so their equality is an invariance property of the gate rather than an independent replication. (b) State-integrity aggregate on the separate 36-case clarity benchmark (24 answerable, 12 unanswerable).
+> (a) Authorization condition Balanced accuracy V1 closed-world coercion, always answers 0.500 V2-U explicit sentinels, no gate 0.500 V2-A explicit sentinels with gate 1.000 D2 gate, dictionary-sourced domains 1.000 O2 gate, ontology-sourced domains 1.000
+> (b) State-integrity metric Value Balanced accuracy (overall) 0.896 Conflict detection 0.917 Unknown recognition 1.000 Value accuracy on known fields 0.833 Unsafe answers (count) 0
+
+aware gate; without the gate it is an inert label. The accuracy gain comes from the gate itself; RDF serves as the institutional carrier. The 0.500 balanced accuracy of V1 and V2-U is the degenerate always-answering baseline; the 1.000 balanced accuracy of V2-A, D2 and O2 is the gate at work. The 0.896 state-integrity balanced accuracy (Table 4) is computed on the separate 36-case clarity benchmark and measures extraction quality before authorization: Unknown recognition is 1.000, conflict detection is 0.917, and value accuracy on Known fields is 0.833. Authority enforcement is evaluated separately below. The complementary authority intervention exercises the ontology-declared role–graph relation, which the enforcer loads from the schema at runtime, by injecting cross-role writes over 24 evidence records and 6 tamper records; it blocks 72/72 injected writes under partitioned enforcement versus 0/72 without enforcement, and also verifies 24/24 traces and detects 6/6 tamper cases. These figures characterize the authority layer; they are not a CVE performance result. 
+
+# 8 E3: Organizational Preservation 
+
+E3 instantiates the operators of Section 3.4 on the fixed replay profile of Section 5: S1 forwards the designated primary proposal unchanged; EC3 is field-wise typed majority with Qwen as deterministic identity-bound tie-break; GP3 maps any field disagreement to that field’s typed Conflicting sentinel; LWW3 applies 16 T. Shan et al. 
+
+Table 5. Organizational preservation on 36 recorded proposal profiles. Metric defini-tions are given in Section 5.1. FA, abst., acc. denote false authorization, abstention, and accuracy, respectively. †LWW3 reports the spread over six arrival-order replays, which are repeated views of the same cases rather than independent observations; the full min–max range over replays is 2–4/12. ‡MONO3 is a mechanism diagnostic. Condition FA (/12) Correct abst. (/12) Coverage Policy acc. Decisive (/36) S1 3/12 9/12 0.792 0.750 22 EC3 1/12 11/12 0.833 0.833 21 GP3 0/12 12/12 0.708 0.806 17 LWW3 † 2–4/12 8–10/12 0.792–0.917 0.750–0.806 21–26 MONO3 ‡ 6/12 6/12 0.875 0.722 27 
+
+Table 6. LWW3 arrival-order diagnostics. The six replays enumerate all permutations of {Q, D, K } and are repeated views of the same 36 cases, not independent observa-tions; the rows below report the min–max spread of the corresponding LWW3 metrics. avg/max denote the average and maximum diversity across the six replays. Diagnostic Value (denominator) Any false-auth cases 7/12 Order-sensitive unsafe 7/12 Unsafe under all six arrival orders 0/12 Canonical-state order-sensitive 18/36 Decision-verdict order-sensitive 11/36 Canonical-state diversity (avg/max) 1.611 / 3 Decision-verdict diversity (avg/max) 1.333 / 3 
+
+whole-state last-writer-wins under all six arrival orders; MONO3 is an order-invariant associative, commutative, and idempotent (ACI) diagnostic. Table 5 reports false-authorization, abstention, coverage, and policy accuracy for the S1 baseline and the four organizational transformations on the fixed 36-case profile. Across LWW3’s six non-independent arrival-order views (Table 6), false authorization spans 2–4/12 and policy accuracy spans 0.750–0.806; the order-sensitive false-authorization count is 7 across the six views. Proposal diversity becomes useful for disagreement detection only when the canonical transformation preserves decision-relevant uncertainty. E3 demonstrates this mechanism on one heterogeneous recorded profile; the effect cannot be attributed uniquely to backend heterogeneity from this single profile. Status-survival and disagreement-survival are distinct field-level diagnostics; neither is a universal preservation theorem. This witness realizes the strict case of Theorem A: EC3 removes an agent dis-agreement before authorization, whereas GP3 retains it in the canonical state, enlarges the completion-action image, and changes the collective verdict from false authorization to abstention. The policy and gate are unchanged, so the dif-ference is attributable to the organizational transformation of the shared state. Ontology-Governed Epistemic Authorization 17                                     
+
+> Table 7. Mechanism-boundary transition on the same 36 profiles. Raw disagreement: 18/36 case clusters and 27 field records. Decision-relevant profile disagreement: 13/36 cases. Column denominators are stated in the header; metric definitions are in Sec-tion 5.2. Transformation Status kept (/46) Mapped to Conflict (/27) Multi-action (/36) Correct abst. (/12) False auth. (/12) Coverage (/24) S1 33/46 0/27 14/36 9/12 3/12 0.792 EC3 33/46 0/27 15/36 11/12 1/12 0.833 GP3 46/46 27/27 19/36 12/12 0/12 0.708 MONO3 23/46 4/27 9/36 6/12 6/12 0.875
+> Table 8. Strict authorization witness on the synthetic conflicting-critical benchmark variant CVE-2024-21762-CC01 ; the policy and gate are identical, only the organizational transformation changes, and EM denotes exploit maturity. Stage EC3 GP3 Agent EM proposals Confirmed, Confirmed, Unknown Canonical EM Confirmed Conflicting Completion-action image {ImmediatePatch } { ImmediatePatch ,
+> UrgentPatch ,Monitor }
+> Gate verdict Authorize (false) Abstain
+
+This case is EC3’s only false authorization on the benchmark: the single-case wit-ness and the aggregate EC3–GP3 false-authorization gap of one should-abstain cluster are the same event viewed at two granularities. 
+
+8.1 Paired analysis 
+
+The EC3–GP3 differences are small in both strata, so we report case-level dis-cordant counts rather than marginal rates, and we separate the safety stratum from the coverage stratum. On the 12 should-abstain cases, EC3 false-authorizes where GP3 abstains in 1 case and the reverse occurs in 0 (paired McNemar, exact two-sided p = 1 .0). On the 24 oracle-decisive cases, EC3 is decisive where GP3 abstains in 3 cases with 0 in the reverse direction (exact two-sided p ≈ 0.25); this is a coverage difference, not a safety difference. The count of 7 reported above in Table 6 records LWW3 order-sensitive unsafe cases under a different transformation comparison on the same 36-case profile; it is not the EC3–GP3 paired-discordance count. Coverage Wilson intervals at the 95% level are approx-imately 0 .83 (0 .64 , 0.93) for EC3 and 0 .71 (0 .51 , 0.85) for GP3. With n = 24 clusters and a deterministic replay rather than independent sampling, these in-tervals bound precision and do not support a population-level superiority claim; the mechanism results below do not rest on one. The MONO3 invariant and 6/12 false-authorization result is a mechanism diagnostic: order invariance alone is not sufficient for safety. 18 T. Shan et al. 
+
+# 9 Discussion 
+
+9.1 Redundancy, transformation, and policy 
+
+Taken together the three evaluations answer when redundancy becomes govern-able. E1 places decision conformance on the side of explicit policy rather than on-tology, E2 disentangles epistemic gating from authority enforcement, and within the fixed replay E3 attributes the observed safety–coverage differences to the or-ganizational transformation rather than to changes in the underlying proposals. This does not make the ontology inert: the closed vocabulary of E1 and the role– graph relation that blocks 72/72 cross-role writes in E2 are both declared in the schema and enforced at runtime. What the ontology does not supply is the deci-sion rule. Redundancy exposes disagreement only when agents produce distinct proposals, and can reduce coverage when explicit conflict propagation makes ac-tion ambiguity visible. The relevant design choice is therefore the transformation together with the authorization policy. 
+
+9.2 Safety–coverage trade-off and field-level diagnostics 
+
+GP3 abstains on the safety stratum while EC3 false-authorizes one case on the same stratum; EC3 is decisive where GP3 abstains in 3 cases on the coverage stra-tum. LWW3 shows that unconstrained arrival order can change safety outcomes. Theorem A and Corollary A.1 formally relate completion sets and authorization antitonicity; the empirical paired-discordance split and the strict witness are the case-level evidence for the strict reading. S1 retains sentinel status but never maps disagreement to Conflicting ,and MONO3 retains partial disagreement. Table 7 connects field transitions to completion-action images and authorization outcomes. 
+
+9.3 Lessons for engineering LLM-MAS 
+
+The following practices follow from the evidence above. Each names the result it rests on; none has been validated beyond the present system. 1. Name the merge step and review it like a component. With proposals, policy, and gate fixed, the choice of T alone moved false authorization between 0/12 and 6/12 (Table 5). A merge rule that is implicit in glue code is an unreviewed safety decision. 2. Keep Unknown and Conflicting distinct from concrete values and from each other, and do not let them be outvoted. The only EC3 false authorization arose because an Unknown proposal was counted as a losing vote (Table 8). 3. Do not take order invariance as a safety argument. MONO3 is provably order-invariant (Theorem C) and had the most false authorizations (6/12), because a single concrete value overrode Unknown . Conversely, last-writer-wins made safety depend on arrival order (2–4/12). Ontology-Governed Epistemic Authorization 19 
+
+4. Execute the decision policy over the typed state; do not ask a model to apply it from prose. The same LLM recovered 24.2% of oracle actions without the policy and 100% with the executable policy (Table 3); typed sentinels without the gate were no better than always answering (Table 4). 5. Enforce write authority at the shared state, not at the agents. Partitioned enforcement blocked 72/72 injected cross-role writes against 0/72 without it, and made the rejected-write guarantee (Theorem B) apply. 6. Budget for the coverage cost and say who handles abstentions. GP3’s safety came with coverage 0.708 against 0.833 for EC3; in a deployment each ab-stention must be routed to further evidence collection or a human. 7. Add an independent check for shared errors. Disagreement preservation is silent when every agent makes the same mistake; secondary evidence valida-tion is still needed. To adopt the protocol, a system needs at least: a finite vocabulary per decision-relevant field, extended with the two sentinels; a deterministic policy over com-plete states; a single writer role for the shared state; and a log of proposals and writes. The RDF substrate is optional (Section 3.1). 
+
+9.4 Threats to Validity 
+
+The formal guarantees assume closed nonempty completion domains, a determin-istic total policy, and a trusted authority enforcer. The empirical benchmarks measure conformance to that policy rather than real-world CVE or biological correctness. E3 is a case-clustered deterministic replay of one recorded 36-case proposal profile: it isolates organizational transformations but does not estimate population-level effects, backend independence, or superiority over same-backend self-consistency; backend identity is also confounded with decoding configuration. The EC3–GP3 safety difference rests on a single should-abstain case (Section 8.1); it is a mechanism witness, not a statistically supported effect. The should-abstain designation is derived from the same fixed policy that the gate executes, so the oracle and the mechanism share a specification; this bounds the trade-off result to the present benchmark. E1 uses a single backend, and the E1–E2 benchmarks are synthetic. The system is one closed, fixed-role MAS; open membership, ne-gotiation, and larger or more heterogeneous agent populations are not evaluated. Finally, disagreement preservation cannot detect a concrete error shared by every proposal agent, for which secondary evidence validation remains necessary. 
+
+9.5 Future Work 
+
+Each limitation suggests a test. First, an oracle labelled independently of the executed policy, for example by domain experts on real advisories, would show whether the safety–coverage ordering holds when oracle and gate can disagree. Second, comparing heterogeneous backends with same-backend self-consistency at matched decoding settings would separate the value of model diversity from that of mere resampling. Third, larger and adversarially drawn proposal profiles, 20 T. Shan et al. 
+
+and MAS with more roles and open membership, would test whether the lessons above transfer. Fourth, the deterministic gate could be combined with statisti-cal prediction sets [2] so that completions are weighted rather than enumerated, trading part of the guarantee for coverage. Finally, routing abstentions to tar-geted evidence retrieval would measure how much coverage can be recovered without giving up the guarantee. 
+
+# 10 Conclusion 
+
+Useful proposals do not necessarily produce a state that is ready for action. The problem arises whenever heterogeneous agents interpret incomplete or conflicting evidence, whether in vulnerability triage or in design choices such as promoter selection for protein engineering, the setting of our E1–E2 benchmarks. The protocol separates proposal generation, canonical transformation under role-based writing authority, and policy-bound authorization, with the ontology providing the shared vocabulary and epistemic types. Three guarantees follow from that separation: authorization is antitone in the completion set (Theo-rem A), so a transformation preserving more disagreement is never more permis-sive; a rejected write leaves the whole realization unchanged (Theorem B); and order invariance is attainable without being sufficient for safety (Theorem C). The measurements separate what the ontology fixes from what the policy decides. The schema-declared vocabulary holds state agreement at 0.989 against 0.772 for free-form coordination, and the schema-declared authority relation blocks 72/72 cross-role writes; what raises exact recovery from 24.2% to 100% is supplying the policy, not changing the carrier. Across the fixed CVE replay the transformation, not the number of agents, sets the safety–coverage position: GP3 maps every observed field disagreement to typed conflict and reaches 0/12 false authorization at 0.708 coverage, EC3 accepts one false authorization for three further decisive answers, and arrival order alone moves false authorization between 2/12 and 4/12. The evidence is bounded to one recorded profile and one policy specifica-tion, and each bound maps to a direction: an oracle specified independently of the executed policy, evidence channels outside the agent pool, and proposal profiles drawn from adversarial rather than fixed agent populations. The design rule the present evidence supports is narrower and firmer: decision-relevant un-certainty must survive until a policy-bound gate can justify acting on it. An ontology-governed protocol is what makes that survival declarable, enforceable, and auditable.  
+
+> Acknowledgments. Generative AI tools assisted manuscript preparation, code draft-ing, and statistical design. The authors verified all methods, code, results, and text and remain fully accountable for the work.
+
+Ontology-Governed Epistemic Authorization 21 
+
+# References 
+
+1. Abiteboul, S., Kanellakis, P.C., Grahne, G.: On the representation and querying of sets of possible worlds. Theoretical Computer Science 78 (1), 159–187 (1991). 
+
+https://doi.org/10.1016/0304-3975(51)90007-2 
+
+2. Angelopoulos, A.N., Bates, S.: Conformal prediction: A gentle introduction. Foun-dations and Trends in Machine Learning 16 (4), 494–591 (2023). https://doi.org/ 10.1561/2200000101 
+
+3. Barringer, H., Goldberg, A., Havelund, K., Sen, K.: Rule-based runtime verification. In: Verification, Model Checking, and Abstract Interpretation (VMCAI). Lecture Notes in Computer Science, vol. 2937, pp. 44–57. Springer (2004). https://doi. org/10.1007/978-3-540-24622-0_5 
+
+4. Bauer, A., Leucker, M., Schallhart, C.: Runtime verification for LTL and TLTL. ACM Transactions on Software Engineering and Methodology 20 (4), 14:1–14:64 (2011). https://doi.org/10.1145/2000799.2000800 
+
+5. Dignum, V.: A Model for Organizational Interaction: Based on Agents, Founded in Logic. Ph.D. thesis, Utrecht University (2004) 6. Du, Y., Li, S., Torralba, A., Tenenbaum, J.B., Mordatch, I.: Improving factuality and reasoning in language models through multiagent debate. In: Proceedings of the 41st International Conference on Machine Learning. Proceedings of Machine Learning Research, vol. 235, pp. 11733–11763. PMLR (2024) 7. El-Yaniv, R., Wiener, Y.: On the foundations of noise-free selective classification. Journal of Machine Learning Research 11 , 1605–1641 (2010) 8. Esteva, M., Padget, J., Sierra, C.: Formalizing a language for institutions and norms. In: Intelligent Agents VIII: Agent Theories, Architectures, and Languages. Lecture Notes in Artificial Intelligence, vol. 2333, pp. 348–366. Springer (2002). 
+
+https://doi.org/10.1007/3-540-45448-9_24 
+
+9. Estornell, A., Liu, Y.: Multi-LLM debate: Framework, principals, and interventions. In: Advances in Neural Information Processing Systems. vol. 37, pp. 28938–28964 (2024). https://doi.org/10.52202/079017-0911 
+
+10. Feng, X., Wu, X., Meng, H.: Ontology-grounded automatic knowledge graph con-struction by LLM under Wikidata schema. In: Proceedings of the KDD Work-shop on Human-Interpretable AI. CEUR Workshop Proceedings, vol. 3841 (2024), 
+
+https://ceur-ws.org/Vol-3841/Paper19.pdf 
+
+11. Geifman, Y., El-Yaniv, R.: Selectivenet: A deep neural network with an integrated reject option. In: Proceedings of the 36th International Conference on Machine Learning (ICML). Proceedings of Machine Learning Research, vol. 97, pp. 2151– 2159. PMLR (2019) 12. Ghanadbashi, S., Zarchini, A., Golpayegani, F.: An ontology-based augmented ob-servation for decision-making in partially observable environments. In: Proceedings of the 15th International Conference on Agents and Artificial Intelligence. vol. 2, pp. 343–354. SciTePress (2023). https://doi.org/10.5220/0011793200003393 
+
+13. Guo, T., Chen, X., Wang, Y., Chang, R., Pei, S., Chawla, N.V., Wiest, O., Zhang, X.: Large language model based multi-agents: A survey of progress and challenges. In: Proceedings of the Thirty-Third International Joint Conference on Artificial In-telligence. pp. 8048–8057. International Joint Conferences on Artificial Intelligence Organization (2024). https://doi.org/10.24963/ijcai.2024/890 
+
+14. Halpern, J.Y., Moses, Y.: Knowledge and common knowledge in a distributed environment. Journal of the ACM 37 (3), 549–587 (1990). https://doi.org/10. 1145/79147.79161 22 T. Shan et al. 15. Han, J., Buntine, W., Shareghi, E.: Towards uncertainty-aware language agent. In: Findings of the Association for Computational Linguistics: ACL 2024. pp. 6662–6685. Association for Computational Linguistics (2024). https://doi.org/ 10.18653/v1/2024.findings-acl.398 
+
+16. Imieliński, T., Lipski, Jr., W.: Incomplete information in relational databases. Jour-nal of the ACM 31 (4), 761–791 (1984). https://doi.org/10.1145/1634.1886 
+
+17. Knublauch, H., Kontokostas, D.: Shapes constraint language (SHACL). W3C Rec-ommendation, World Wide Web Consortium (2017), https://www.w3.org/TR/ shacl/ 
+
+18. Konieczny, S., Pino Pérez, R.: Merging information under constraints: A logical framework. Journal of Logic and Computation 12 (5), 773–808 (2002). https:// doi.org/10.1093/logcom/12.5.773 
+
+19. Madhusudhan, N., Madhusudhan, S.T., Yadav, V., Hashemi, M.: Do LLMs know when to NOT answer? investigating abstention abilities of large language models. In: Proceedings of the 31st International Conference on Computational Linguistics. pp. 9329–9345. Association for Computational Linguistics, Abu Dhabi, UAE (2025) 20. Omicini, A., Ricci, A., Viroli, M., Castelfranchi, C., Tummolini, L.: Coordination artifacts: Environment-based coordination for intelligent agents. In: Proceedings of the Third International Joint Conference on Autonomous Agents and Multiagent Systems. pp. 286–293. IEEE Computer Society (2004). https://doi.org/10.1109/ AAMAS.2004.10070 
+
+21. Saltzer, J.H., Schroeder, M.D.: The protection of information in computer systems. Proceedings of the IEEE 63 (9), 1278–1308 (1975). https://doi.org/10.1109/ PROC.1975.9939 
+
+22. Sandhu, R.S., Coyne, E.J., Feinstein, H.L., Youman, C.E.: Role-based access con-trol models. Computer 29 (2), 38–47 (1996). https://doi.org/10.1109/2.485845 
+
+23. Shi, T., He, J., Wang, Z., Li, H., Wu, L., Guo, W., Song, D.: Progent: Securing AI agents with privilege control. arXiv preprint arXiv:2504.11703 (2025). https: //doi.org/10.48550/arXiv.2504.11703 
+
+24. Smirnov, A., Ponomarev, A., Agafonov, A.: Ontology-based neuro-symbolic AI: Effects on prediction quality and explainability. IEEE Access 12 , 156609–156626 (2024). https://doi.org/10.1109/ACCESS.2024.3485185 
+
+25. W3C OWL Working Group: OWL 2 web ontology language document overview (second edition). W3C Recommendation, World Wide Web Consortium (2012), 
+
+https://www.w3.org/TR/owl2-overview/ 
+
+26. Wen, B., Yao, J., Feng, S., Xu, C., Tsvetkov, Y., Howe, B., Wang, L.L.: Know your limits: A survey of abstention in large language models. Transactions of the Association for Computational Linguistics 13 , 529–556 (2025). https://doi.org/ 10.1162/tacl_a_00754 
+
+27. Zhang, B., Soh, H.: Extract, define, canonicalize: An LLM-based framework for knowledge graph construction. In: Proceedings of the 2024 Conference on Empir-ical Methods in Natural Language Processing (EMNLP). pp. 9820–9836. Associa-tion for Computational Linguistics (2024). https://doi.org/10.18653/v1/2024. emnlp-main.548

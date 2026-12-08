@@ -41,17 +41,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-09-29</span>
+      <span class="dpr-home-dashboard-kicker">2026-11-29 ~ 2026-12-08</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 0 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 27 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
-    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>2 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>0</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>0</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>11</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>16</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-09-29 23:14:59 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-08 03:19:13 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -62,7 +62,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日无新推荐，系统未产出可展示论文。</p>
+<p>2026年11月29日至12月8日共梳理27篇AI前沿文献，精读11篇、速读16篇，重点聚焦Agent工作流与记忆机制两大方向。最值得关注的是满分综述《Agent Workflows: Architecture, Frameworks, and Optimization》以及提出个性化双记忆自进化框架的PRISM（9.0分），它们系统回答了Agent如何搭建、如何记忆与进化的问题。普通读者可先读这两篇建立全局认知，再按兴趣延伸到速读中关于长上下文重读与多Agent云端协作的实践思路。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -71,12 +71,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">0 篇</strong>
+    <strong class="dpr-home-dashboard-count">11 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Agent Workflows: Architecture, Frameworks, and Optimization">Agent Workflows: Architecture, Frameworks, and Optimization</span></li><li><span class="dpr-home-dashboard-paper-title" title="PRISM: A Personalized Dual-Memory Self-Evolving Framework">PRISM: A Personalized Dual-Memory Self-Evolving Framework</span></li><li><span class="dpr-home-dashboard-paper-title" title="Self-Context: Graph-Based Context Self-Management for Long-Horizon Agents">Self-Context: Graph-Based Context Self-Management for Long-Horizon Agents</span></li></ul>
   </div>
-
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">memory <strong>6</strong></span><span class="dpr-home-dashboard-tag">agentdev <strong>3</strong></span><span class="dpr-home-dashboard-tag">context <strong>1</strong></span><span class="dpr-home-dashboard-tag">organization <strong>1</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -84,12 +84,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">0 篇</strong>
+    <strong class="dpr-home-dashboard-count">16 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p class="dpr-home-dashboard-empty">今日暂无推荐。</p>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Preview-Guided Memory: Learning to Reread for Long-Context Reasoning">Preview-Guided Memory: Learning to Reread for Long-Context Reasoning</span></li><li><span class="dpr-home-dashboard-paper-title" title="You Don&#x27;t Need Long Context, You Need the Record">You Don&#x27;t Need Long Context, You Need the Record</span></li><li><span class="dpr-home-dashboard-paper-title" title="Multi-Agent System for Orchestrating Retrieval and Multimodal Reasoning in Cloud Environments">Multi-Agent System for Orchestrating Retrieval and Multimodal Reasoning in Cloud Environments</span></li></ul>
   </div>
-
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">agentdev <strong>4</strong></span><span class="dpr-home-dashboard-tag">communicatio <strong>4</strong></span><span class="dpr-home-dashboard-tag">memory <strong>3</strong></span><span class="dpr-home-dashboard-tag">context <strong>2</strong></span><span class="dpr-home-dashboard-tag">organization <strong>2</strong></span><span class="dpr-home-dashboard-tag">knowledgebas <strong>1</strong></span></div>
 </section>
 </div>
 

@@ -1,0 +1,470 @@
+Title: How Harnesses Reshape Agentic Search: Training Stateless Large Reasoning Models for Stateful Search
+
+URL Source: https://arxiv.org/pdf/2611.39796v1
+
+Published Time: Tue, 01 Dec 2026 03:54:47 GMT
+
+Number of Pages: 19
+
+Markdown Content:
+Preprint 
+
+# HOW HARNESSES RESHAPE AGENTIC SEARCH :TRAINING STATELESS LARGE REASONING MODELS FOR STATEFUL SEARCH 
+
+Jiayuan Wang 1,∗, Kaikai Wang 1,∗, Weijun Huang 4, Jingkai Shao 1, Chen Shu 1
+
+Xiaowen Zhang 1, Sutong Wang 1,2, Qingshi Zhou 3, Chen Yao 1,†, Shiping Wang 4,†
+
+> 1
+
+Ant Group 2Northwest Polytechnical University 
+
+> 3
+
+Shanghai Jiao Tong University 4Fuzhou University 
+
+> ∗
+
+Equal contribution. †Co-corresponding authors. 
+
+ABSTRACT 
+
+Agentic search requires reasoning over evidence accumulated across interactions, yet the underlying language model is stateless across invocations. Existing ap-proaches typically bridge this gap by carrying interaction histories across turns and applying post-training techniques. However, growing contexts can obscure earlier evidence and force the model to reconstruct search progress at each deci-sion. Moreover, when supervision relies solely on final outcomes, training pro-vides limited corrective feedback, leaving intermediate errors unaddressed and potentially reinforcing flawed reasoning or redundant actions. We introduce H-Search, a framework that addresses these challenges through the joint design of a stateful search harness and decision-level policy training. H-Search organizes multi-turn search into self-contained decisions: each model invocation conditions on the current structured state, with cross-turn dependencies preserved through ex-plicit state transitions. This separation makes the same state-conditioned decision the basic unit of both search execution and policy supervision. To train within this structure, we develop harness-grounded on-policy self-distillation, where a frozen copy of the initial model uses privileged information about evidence coverage and termination readiness to provide dense token-level guidance along student-generated trajectories. The resulting policy operates within the same harness at inference without privileged information or teacher access. Across five open-domain benchmarks over Wikipedia, H-Search with a 27B backbone achieves 79.8% average recall, outperforming the evaluated same-backbone baselines by at least 11.2 percentage points. These results demonstrate the potential of cou-pling explicit search-state management with supervision at the level of individual decisions. 
+
+1 INTRODUCTION 
+
+In recent years, Large Reasoning Models (LRMs) have made substantial progress in complex rea-soning and instruction-following tasks (Li et al., 2025; Wang et al., 2026a; Guo et al., 2025). By in-tegrating search engines, knowledge bases, and document-reading tools, these models have evolved beyond static question answering systems that rely primarily on parametric knowledge into search agents capable of proactively acquiring external information (Li et al., 2026b). Unlike conven-tional retrieval-augmented approaches, which retrieve information once and then generate an an-swer, agentic search enables models to decompose user requests, formulate queries, and continually adapt subsequent actions based on newly acquired evidence over multiple rounds of interaction (Wu et al., 2026; Press et al., 2023). This interleaving of reasoning and search has become an impor-tant foundation for knowledge-intensive tasks, including open-domain question answering, complex information retrieval, and deep research. It also enables models to produce more accurate and trace-able answers when their internal knowledge is incomplete or when a question requires evidence from multiple reasoning steps (Nakano et al., 2021). 1arXiv:2611.39796v1 [cs.AI] 29 Nov 2026 Preprint 45% 50% 55% 60% 65% 70% 75% 80% 85% 7B 8B 27B 32B 64B 120B 397B 743B 1.4T 2.8T  
+
+> PARAMETER-EFFICIENT REGION
+> FrugalRAG (7B) 70.4% CoRAG (8B) 64.3% Search-R1 (32B) 48.2% GPT-OSS-120B + Search-R1 69.0% GPT-OSS-120B + H-Search 72.1% Qwen3.5-397B + Search-R1 53.3% GLM-5.2 + Search-R1 67.7% Kimi-K3 + Search-R1 59.3% GLM-5.2 + H-Search 85.9% H-Search-Lite (Qwen3.6-27B) 75.6%
+> H-Search-OPSD (Qwen3.6-27B) 83.9% +16.2pp • fewer total parameters
+> Model Size (Total Parameter) HotpotQA Retrieval Recall (%)
+
+Figure 1: Parameter efficiency on HotpotQA. H-Search with Qwen3.6-27B achieves 83.9% per-formance, outperforming GLM-5.2 with Search-R1 by 16.2 percentage points while using 27.5× fewer total model parameters. The results demonstrate that H-Search enables a relatively small model to reach frontier-level performance, substantially reducing its dependence on model scale. Simply providing an LRM with access to search tools does not, in itself, yield a reliable search agent (Song et al., 2025). Common failures in multi-turn search—such as losing previously gathered evidence, making ineffective tool calls, and terminating either prematurely or too late—are often attributed to insufficient reasoning capabilities (Liu et al., 2024). Accordingly, existing studies have primarily sought to improve performance through better retrievers, reinforcement learning, or other post-training strategies (Jin et al., 2025a). Although recent work has begun to incorporate shared memory, modular control, and training objectives designed for long-horizon interaction (Li et al., 2026a), these execution mechanisms are typically treated as fixed system implementations rather than as core variables that shape the learning process. In practice, large language models do not autonomously maintain persistent state during interaction. Instead, the external harness determines how the search history, candidate documents, tool feedback, and remaining budget are selected, organized, and presented to the model at each decision step (Packer et al., 2023). 
+
+Harness Matters. The harness constrains the available actions, state transitions, and termi-nation conditions, thereby directly shaping both the distribution of states encountered by the model during training and the supervision signals it receives. Without explicitly accounting for this layer, it is difficult to determine whether performance improvements arise from the model itself or from the design of the search agent in which it operates. From this perspective, reliable multi-turn search faces three interrelated challenges (as illustrated in Figure 2): i) Memory and Context Degradation: As queries, candidate documents, and tool feed-back accumulate, evidence collected earlier may become buried in redundant information or lost during context truncation and compression, disrupting the evidence chain needed for subsequent de-cisions. ii) Policy Errors and Failures: The model must not only select tools and their arguments but also reconstruct search progress from a mixed interaction history, distinguishing evidence al-ready acquired from candidates awaiting examination and information gaps that remain unresolved. This increases the risk of redundant retrieval, ineffective tool calls, and premature termination de-cisions. iii) Policy-State Supervision Gap: The same incorrect answer may result from missing evidence, unused candidates, or premature termination, while a correct answer may still involve faulty inferences, redundant searches, or unsupported conclusions. Assigning rewards solely based on the final answer therefore makes it difficult to identify which decisions require correction and may reinforce unreliable behavior that succeeds by chance. Together, these challenges raise a cen-tral question: how can the information available to the policy, its permitted actions, and its training feedback remain aligned with the evolving evidence state and the decisions that state requires? 
+
+2Preprint Turn t − 1            
+
+> History
+> Evidence
+> Retained
+> Turn t
+> History
+> Evidence
+> Buried
+> Turn t + 1
+> History
+> Evidence gap
+> Lost
+> (a) Memory & Context Degradation (b) Policy Errors and Failures (c) Policy-State Supervision Gap
+> Query
+> Arguments
+> Tool choice Reasoning
+> Feedback
+> Observation
+> Action Space
+> Grep Read Plan Vector
+> ...
+> Interactions
+> Full History
+> Search Read Stop Reward
+> Evidence not retrieved Candidate not used Stopped too early Final answer incorrect
+> ???
+> Which policy caused the failure?
+> Correct Answer ≠ Correct Reasoning
+> Grounded Valid inference Correct +1
+> Flawed Faulty inference Correct +1
+> Same positive reward, different process quality
+
+Figure 2: Three challenges in agentic search. (a) Previously acquired evidence can become buried or lost as the interaction history grows. (b) Selecting tools and arguments requires reconstructing search progress from the available context, increasing the risk of ineffective actions. (c) Final-answer rewards provide insufficient guidance for intermediate decisions: an incorrect answer may arise from different search failures, while a correct answer may conceal flawed reasoning. To address these challenges, we propose H-Search, a framework for training stateless large reasoning models to perform stateful search. H-Search separates persistent search state from model inference, organizing multi-turn interaction as a sequence of self-contained decisions conditioned on the cur-rent state. The harness preserves the consequences of earlier actions and constrains the available choices, allowing the model to focus on what to do next. This decomposition makes it possible to supervise a search trajectory at the granularity of individual decisions. We jointly design the harness and its training interface around these state-conditioned decisions. The harness explicitly maintains search progress and defines the context and admissible actions for each policy invocation, making the same decision the basic unit of both execution and supervision. Building on this interface, we adapt on-policy self-distillation to provide dense token-level guidance along student-generated tra-jectories. At each visited state, a frozen teacher receives the student’s decision context augmented with privileged feedback about evidence coverage, candidate relevance, and termination readiness. This couples policy supervision to the evidence state maintained by the harness and the decision the student must make within it. Our main contributions are threefold: • Joint Harness–Training Design: We introduce H-Search, a framework that jointly designs a stateful search harness and decision-level policy training, using independent, state-conditioned decisions as the shared unit of execution and supervision. • Harness-Grounded Policy Supervision: We couple explicit evidence-state management and state-dependent action constraints with on-policy self-distillation, where privileged evidence-state feedback guides the student’s decisions along its own search trajectories. • Empirical Evaluation: Experiments on five open-domain benchmarks show that H-Search en-ables a 27B model to approach the retrieval performance of substantially larger models. 
+
+2 RELATED WORK 
+
+Agentic Search. Early work on knowledge-intensive question answering primarily follows a retrieve-then-generate paradigm. Dense retrievers such as DPR (Karpukhin et al., 2020) learn to retrieve relevant passages from large corpora, while RAG (Lewis et al., 2020) and Fusion-in-Decoder (Izacard & Grave, 2021) condition language generation on retrieved documents. These methods typically perform retrieval using the original input and therefore provide limited support for tasks in which later information needs depend on earlier findings. Subsequent work introduces more adaptive retrieval strategies. IRCoT (Trivedi et al., 2023) interleaves retrieval with chain-of-thought reasoning, FLARE (Jiang et al., 2023) triggers retrieval according to uncertainty during generation, and Self-RAG (Asai et al., 2024) learns to retrieve and critique retrieved evidence through reflection tokens. ReAct (Yao et al., 2022) establishes the reasoning–action–observation interaction pattern; Search-o1 (Li et al., 2025) integrates on-demand search into long-form reasoning; and DeepRe-searcher (Zheng et al., 2025) extends this paradigm to live web search and browsing. These studies 3Preprint mainly improve the model or workflow under a particular agent architecture. In contrast, we treat the Harness itself as part of the effective decision process and study how its state representation, action constraints, and control flow reshape the behavior learned by a stateless LRM. 
+
+Post-training for Search. Post-training a search agent differs from standard language-model fine-tuning because each training example contains multiple model decisions interleaved with non-differentiable tool responses, while task success is often observed only after the complete trajectory. Existing approaches can therefore be distinguished by how supervision is obtained and assigned to intermediate search decisions. Outcome-based RL instead allows the policy to explore within the search environment: Search-R1 (Jin et al., 2025b) and ReSearch (Chen et al., 2025) optimize in-terleaved reasoning and retrieval using final-answer rewards, while DeepResearcher (Zheng et al., 2025) and ASearcher (Gao et al., 2025) extend end-to-end RL to real-web and long-horizon set-tings. However, assigning a single terminal reward to an entire trajectory provides limited guidance about which intermediate search actions are useful. Recent work addresses this issue through finer-grained credit assignment: AgentFlow optimizes actions collected from in-system rollouts (Li et al., 2026c), MemSearcher (Yuan et al., 2026) propagates trajectory-level advantages across turns with distinct contexts. These methods have substantially advanced search. However, trajectory-level re-wards remain inherently sparse, while training with a Harness requires fine-grained adjustment of intermediate decisions throughout the trajectory, making it difficult to assign credit to individual actions. 
+
+3 METHODOLOGY 
+
+We present H-Search, as illustrated in figure 3, which couples a stateful search harness with fine-grained on-policy trajectory distillation. We first formulate the search problem, then describe the harness that structures state-conditioned decisions and the methods based on this decision structure. 3.1 PROBLEM FORMULATION 
+
+Given a query q and an external corpus D, the goal of the agent is to identify, through multiple rounds of tool interaction, an evidence set E that supports answering the query. Following prior work (He et al., 2025; Shi et al., 2026), we formulate search as a finite-horizon sequential decision process, in which the model alternates among retrieval, reading, and evidence selection until it actively terminates the search or exhausts the search budget. We model search as a finite-horizon interactive process orchestrated by the harness framework. At round t, the harness maintains a search state st that contains the query plan, candidate documents, search history, and remaining budget. A state-rendering function R transforms st into the model-visible context ot, after which a stateless LRM policy πθ generates a raw action at:
+
+ot = R(st), at ∼ πθ (· | ot), (1) where θ denotes the trainable model parameters. All information required for cross-round decision making is reintroduced by the Harness through ot.Let Q denote the query distribution, G(q) ⊆ D the reference evidence set for query q, and 
+
+U (E, G (q)) a utility function that measures the quality of the final evidence set. The objective is to learn a policy πθ that, subject to a given search budget, selects evidence that covers the information required by the query while minimizing the inclusion of irrelevant documents: 
+
+θ⋆ = arg max  
+
+> θ
+
+Eq∼Q ,τ ∼πθ
+
+U  E, G (q) , (2) here, τ ∼ πθ denotes an interaction trajectory jointly induced by the model policy and the search environment. 3.2 STATEFUL SEARCH HARNESS 
+
+Although search tasks inherently involve dependencies across interaction turns, the language model responsible for decision-making does not itself maintain persistent state. At each invocation, the model selects an action based solely on the context ot reconstructed and supplied by the harness. 4Preprint (a) Stateful Search Harness Training & Inference                   
+
+> Training only
+> Query Persistent State sₜDecision Context oₜStateless Student πθ
+> Query plan Candidate pool Selected evidence History & budget Decide based only on the current state.
+> Corpus
+> Evidence Set Action
+> Retrieve Select Judge
+> Continue Tool feedback · Update s ₜ→sₜ₊₁
+> Frozen Teacher π
+> Same backbone as student Teacher
+> q
+> w₁w₂w₃…wᵥ
+> Student
+> p
+> Token-level KL Update student only
+> 1
+
+(b) Harness-Grounded On-Policy Self-Distillation   
+
+> 234
+> Training Objectives
+> Which film did Christopher Nolan direct that won the Academy Award for Best Cinematography?
+
+5 Validate & Execute   
+
+> Search Read Plan 5
+> Finish
+
+𝐷 $% (𝑞 ∥ 𝑝)            
+
+> State sₜ
+> Gold evidence
+> w₁w₂w₃…wᵥ
+> Relevant state Allowed tools
+> ØAllowed tools now: <allowed_tools>
+> ØGold evidence coverage: <covered_gold_count> / <gold_count>
+> ØMissing gold evidence count: <missing_gold_count>
+> ØIt is safe to finish: <yes_or_no>
+> ØRelevant documents selected: <selected_documents>
+> ØIncorrect documents selected: <incorrect_documents>
+> Privileged information z ₜ
+> Context o ₜ
+
+Figure 3: Overview of H-Search. (a) A stateful harness manages persistent search state and action execution, while a stateless policy acts on the current context. (b) The same state, combined with privileged teacher feedback for OPSD, jointly connecting harness design and policy training. Consequently, whether the search history is preserved, how candidate documents are organized, and which information is exposed to the model in the next decision step are not intrinsic prop-erties of the model policy. Instead, they are determined by the harness’s state representation and context-rendering mechanisms. Based on this observation, H-Search is designed as an explicit state-management interface between the model and the search environment, thereby eliminating the need for the model to reconstruct cross-turn information from unstructured interaction histories. 
+
+Policy–State Decoupling. At search turn t, H-Search maintains the complete state st and trans-forms it into the model-visible context ot through a state-rendering function R:
+
+ot = R(st) = R q, Mt, Ht, At
+
+, (3) here, Mt, Ht, and At denote the current evidence state, the search and interaction history, and the set of actions available under the current state, respectively. While the complete state is persistently maintained by the harness, R exposes only the information relevant to the current decision by selec-tively compressing and organizing the state. The model therefore need not reproduce tool outputs during generation or maintain long-term memory on its own; it only needs to select the next action based on ot. This decoupling allows policy learning to focus on conditional decision-making, with-out requiring the policy to learn how to compress interaction histories, retain retrieved documents, or recover task progress. Moreover, the consistent state interface across turns provides unified state semantics for subsequent policy optimization over interaction trajectories. 
+
+Harness-Constrained Agentic Search. Building on the structured and explicit search state, H-Search provides the policy with a unified interface for interacting with the environment, enabling it to acquire external information, update the evidence set, and determine whether to continue searching. The model can thus adaptively select the search granularity and direction of exploration based on the currently available evidence, without following a predefined retrieval trajectory. The Harness constrains this autonomous search process through a state-dependent action space. Let A denote the complete action space. The set of executable actions at step t is given by: 
+
+At = Γ( st) ⊆ A , (4) where Γ determines the valid actions based on the current candidates, the confirmed evidence, and the remaining information gaps. Thus, the model autonomously determines the direction of search, while the Harness ensures both action validity and consistency with the current search state. We provide the detailed agent loop, tool definitions, and action constraints in Appendix C.1. 5Preprint 3.3 HARNESS -G ROUNDED ON-P OLICY SELF -D ISTILLATION 
+
+The harness introduced in Section 3.2 provides the decision interface on which we construct pol-icy supervision. By maintaining cross-turn information in an explicit state and rendering a self-contained context for each invocation, it organizes a search trajectory into identifiable decision points connected by state transitions. At each point, the current evidence state provides the basis for constructing privileged feedback about candidate relevance, evidence coverage, and termination readiness. We use this feedback to condition a teacher policy that supervises the student within the same decision context and admissible action space. This aligns the granularity of supervision with that of execution and provides direct guidance for intermediate search behavior, reducing reliance on a single terminal reward. Inspired by Zhao et al. (2026), we adopt On-Policy Self-Distillation (OPSD) to provide dense token-level training signals. H-Search structures multi-turn search as a sequence of stateless policy invo-cations connected through explicit search states. Each model invocation is treated as an independent inference process, in which the policy makes decisions solely on the basis of the current state. We construct privileged information to be process-oriented rather than outcome-oriented. Specifically, it indicates the extent to which the currently verified evidence covers the reference evidence, which evidence remains missing, whether it is safe to terminate the search at the current step, and which items in the evidence set are incorrect. Conditioned on the current state, we treat state-conditioned action generation as the unit of distillation and optimize the policy over complete search trajectories, rather than relying solely on answer-level correctness. 
+
+Privileged Policy Distillation. Specifically, the teacher and student are initialized from the same pretrained model, and supervision is derived from differences in the context available to each. The student receives only the standard search context provided by the Harness, while the frozen teacher additionally receives privileged information relevant to the current search state. For turn t, the two policies are represented as follows: 
+
+pt,ℓ = πθ ( · | ot, a t,<ℓ ) , qt,ℓ = π ( · | ot, z t, a t,<ℓ ) , (5) here, θ denotes the student’s trainable parameters, π denotes the initial model, which remains frozen, 
+
+l indexes token positions in the action sequence, and at,<l denotes the token prefix generated so far for the action at step t. The teacher thus provides supervision within the student’s current decision context, without generating a separate search trajectory. After each action is executed, the Harness updates the state and constructs the context for the next step, ensuring that subsequent training states reflect the actual effects of the student’s earlier decisions. We first initialize tool-use behavior within the search framework through a behavioral cloning warmup phase. During the formal training stage, for a sampled trajectory τ , we calculate the forward KL distillation loss for each action step: 
+
+LOPSD (θ) = 1
+
+|I (τ )|
+
+X 
+
+> t∈I (τ)
+
+wt
+
+1
+
+mtmtX
+
+> ℓ=1
+
+DKL (qt,ℓ ∥ pt,ℓ ) , (6) where I(τ ) denotes the set of model decisions in the trajectory used for training, and mt is the number of tokens in the corresponding action. The step weights wt follow the SOD scheme proposed by Zhong et al. (2026), which adjusts the strength of supervision at different decision points based on teacher–student disagreement. Although the loss is computed separately for each step, training samples across steps remain connected through state transitions. Policy learning therefore spans the entire search process induced by the student’s own actions. Please refer to the Appendix C.2 for more detailed training information. 
+
+4 EXPERIMENTS 
+
+We organize our experiments around the following four research questions: RQ1: How does H-Search perform compared with existing retrieval and agentic search methods on open-domain bench-marks? RQ2: How does H-Search compare with search agents built on substantially larger back-bone models? RQ3: To what extent can H-Search narrow the performance gap between smaller 6Preprint and larger search models? RQ4: How does the Harness-grounded on-policy self-distillation con-tribute to H-Search’s performance? We first introduce the experimental settings, then address these questions through comparisons with existing methods, cross-model evaluations and component ab-lations, respectively. 4.1 EXPERIMENTAL SETTINGS 
+
+Table 1: Performance comparison on multi-hop and open-domain question answering benchmarks. The best results are highlighted in green, while the second-best are highlighted in brown.                                                                      
+
+> Method Backbone HotpotQA MuSiQue 2Wiki NQ TriviaQA Avg.
+> Training-free
+> RAG Qwen3-Embedding-8B 0.318 0.275 0.273 0.643 0.589 0.420 Hybrid Search BM25 + Qwen3-Embedding-8B 0.411 0.293 0.260 0.674 0.604 0.448 IRCoT Qwen3.6-27B 0.678 0.432 0.597 0.745 0.652 0.621
+> Search Agents
+> Search-R1 Qwen2.5-32B 0.482 0.381 0.477 0.735 0.597 0.534 CoRAG Llama-3.1-8B-Inst. 0.643 0.540 0.638 0.597 0.454 0.574 FRUGAL Qwen2.5-7B-Inst. 0.704 0.533 0.588 0.763 0.694 0.656 Qwen3.6-27B 0.729 0.547 0.612 0.817 0.725 0.686
+> Ours
+> H-Search-Lite Qwen3.6-27B 0.756 0.513 0.759 0.800 0.739 0.714
+> H-Search-OPSD Qwen3.6-27B 0.839 0.657 0.882 0.820 0.792 0.798
+
+Benchmarks and Evaluation. We evaluate H-Search on five widely used knowledge-intensive question answering benchmarks: HotpotQA (Yang et al., 2018), MuSiQue (Trivedi et al., 2022), 2WikiMultiHopQA(2Wiki) (Ho et al., 2020), Natural Questions(NQ) (Kwiatkowski et al., 2019), and TriviaQA(Joshi et al., 2017). All five benchmarks are evaluated in an open-domain retrieval setting, where agents search an external corpus without being provided with pre-selected supporting passages. HotpotQA, MuSiQue, and 2Wiki assess multi-hop information seeking that requires gath-ering evidence across multiple passages, while NQ and TriviaQA cover naturally occurring search queries and diverse factual questions. We evaluate retrieval recall on the final selected evidence set returned by the agent, computed for each query as the fraction of gold-standard supporting docu-ments retrieved by the agent and then averaged across queries. 
+
+Baselines. We compare H-Search with three training-free baselines, including standard RAG us-ing Qwen3-Embedding-8B (Zhang et al., 2025) as the embedding model, Hybrid Search, which combines dense vector retrieval with BM25-based retrieval, and IRCoT (Trivedi et al., 2023), and three representative trained search agents, namely Search-R1 (Jin et al., 2025b), CoRAG (Wang et al., 2026b), and FrugalRAG (Java et al., 2026). For all methods, we use the same retriever and set the top-k parameter to 10 when calculating recall. Since the final documents in H-Search are selected by the Harness, our method does not enforce a fixed top-k value; however, we set an upper limit of 10 for the final document pool. We also trained and evaluated FrugalRAG using the same Qwen3.6-27B backbone network as H-search. (Qwen Team, 2026). Further details regarding the baselines can be found in the AppendixA. 
+
+Implementation. We construct the training set by sampling 1,000 examples from the training split of each of the five benchmarks, yielding 5,000 examples in total. All benchmarks use a full-Wikipedia retrieval setting. We use Qwen3.6-27B as the policy backbone and initialize the student and frozen teacher from the same pretrained checkpoint. Training follows the harness-grounded on-policy self-distillation objective in Section 3.3. At inference, neither the teacher nor privileged infor-mation is used. We evaluate the same OPSD-trained checkpoint under two inference configurations. H-Search-OPSD enables thinking and permits up to 20 decision rounds, whereas H-Search-Lite dis-ables thinking and permits up to 8 decision rounds. Both configurations use the same trained model 7Preprint parameters and search harness. The OPSD ablation compares the initial and trained checkpoints under the same Lite inference configuration. 4.2 MAIN RESULTS (RQ1) 
+
+H-Search achieves advanced retrieval performance. Table 1 shows that H-Search-OPSD ob-tains 79.8% average recall, exceeding FrugalRAG with Qwen3.6-27B, the strongest baseline by average score, by 11.2 percentage points. It also outperforms the CoRAG and IRCoT configurations by 22.4 and 17.7 points, respectively. H-Search-OPSD ranks first on all five benchmarks, indicating that its overall advantage extends across both multi-hop and factual question datasets. The gains are most pronounced on multi-hop benchmarks. Relative to FrugalRAG with the same backbone, H-Search-OPSD improves recall by 11.0 points on HotpotQA, 11.0 on MuSiQue, and 27.0 on 2Wiki. Averaged over these three datasets, recall increases from 62.9% to 79.3%. The method also im-proves TriviaQA from 72.5% to 79.2%, while NQ changes only modestly, from 81.7% to 82.0%. Thus, the largest contribution to the average improvement comes from answer-bearing document retrieval on multi-hop questions. This pattern is consistent with the intended use of H-Search for search tasks involving dependencies across multiple decisions. 4.3 LARGER -M ODEL COMPARISON (RQ2) 
+
+Search-R1 Baselines. In Table 2, the strongest larger-backbone Search-R1 configuration, GLM5.2, achieves 72% average recall, compared with 79.8% for H-Search-OPSD. The resulting advantage is 7.8pp. H-Search-OPSD also exceeds the GPT-OSS-120B, KIMI-K3, and Qwen3.5-397B configurations by 9.3, 13.1, and 19.2 points, respectively. Across individual benchmarks, the 27B system exceeds every Search-R1 configuration on HotpotQA, MuSiQue, 2Wiki, and TriviaQA, and matches the best Search-R1 result on NQ at the reported precision. 
+
+H-Search Baselines. H-Search-OPSD outperforms GPT-OSS-120B with H-Search on every benchmark and ranks second overall in Table 2, behind GLM5.2 with H-Search. These results show that substantially larger backbones do not necessarily produce stronger retrieval systems: the trained 27B policy, together with its execution framework, exceeds several larger-model configurations. 4.4 BRIDGING THE MODEL -S CALE GAP (RQ3) Search-R1 H-Search Small model GLM5.2                         
+
+> Gap (pp)
+> 35 45 55 65 75 85 90
+> HotpotQA 19.5
+> 48.2 67.7
+> 2.0
+> 83.9 85.9
+> MuSiQue 17.9
+> 38.1 56.0
+> 1.1
+> 65.7 66.8
+> 2Wiki 36.0
+> 47.7 83.7
+> 0.6
+> 88.2 88.8
+> NQ 3.8
+> 73.5 77.3
+> 5.2
+> 82.0 87.2
+> TriviaQA 15.7
+> 59.7 75.4
+> 7.7
+> 79.2 86.9
+> Average 18.6
+> 53.4 72.0
+> 3.3
+> 79.8 83.1
+> Retrieval recall
+
+Figure 4: Retrieval performance across model scales. We examine how closely a smaller model trained with H-Search can approach the retrieval perfor-mance of a substantially larger backbone. Figure 4 compares Qwen2.5-32B and GLM5.2 under Search-R1, alongside Qwen3.6-27B trained with OPSD and GLM5.2 under H-Search. The GLM5.2-based H-Search system uses the harness without additional training. H-Search exhibits a substantially smaller performance gap between the evaluated small- and large-model configurations. Under Search-R1, aver-age recall increases from 53.4% with Qwen2.5-32B to 72.0% with GLM5.2, a difference of 18.6 per-centage points. In contrast, H-Search-OPSD with Qwen3.6-27B achieves 79.8%, only 3.3 points be-low GLM5.2 with H-Search (83.1%). The trained 27B system also exceeds GLM5.2 with Search-R1 by 7.8 points, showing that competitive retrieval per-formance can be achieved without relying on the largest backbone. The gap is particularly small on multi-hop benchmarks. Under H-Search, the differences are only 2.0, 1.1, and 0.6 percentage points on HotpotQA, MuSiQue, and 2Wiki, respectively, compared with 19.5, 17.9, and 36.0 points un-der Search-R1. On NQ and TriviaQA, the trained 27B model also approaches the GLM5.2-based H-Search system, with gaps of 5.2 and 7.7 points, respectively. Together, these results suggest that combining explicit search-state management with OPSD training can bring a smaller model close 8Preprint to a substantially larger-model search system. This comparison reflects the combined effects of the backbone, harness, and policy training. Table 2: Retrieval recall performance of large-parameter backbone models using different retrieval frameworks and our model across five open-domain benchmarks. The best results are highlighted in green, while the second-best results are highlighted in brown. 
+
+Method Backbone HotpotQA MuSiQue 2Wiki NQ TriviaQA Avg. 
+
+Frontier Models (Search-R1) 
+
+Search-R1 Qwen3.5-397B 0.533 0.437 0.585 0.753 0.723 0.606 GPT-OSS-120B 0.690 0.507 0.798 0.820 0.708 0.705 GLM5.2 0.677 0.560 0.837 0.773 0.754 0.720 KIMI-K3 0.593 0.497 0.717 0.767 0.763 0.667 
+
+Frontier Models (Ours) 
+
+H-Search GPT-OSS-120B 0.721 0.524 0.809 0.811 0.714 0.716 GLM5.2 0.859 0.668 0.888 0.872 0.869 0.831 
+
+Ours 
+
+H-Search-OPSD Qwen3.6-27B 0.839 0.657 0.882 0.820 0.792 0.798 
+
+4.5 COMPONENT ANALYSIS (RQ4) 
+
+Training Ablation. To assess the contribution of harness-grounded OPSD, we compare H-Search-Lite before and after training. As shown in Figure 5, OPSD improves document-level recall across all five benchmarks, increasing the macro-average from 65.46% to 71.35% (+5.90 percentage points). The largest improvement occurs on TriviaQA, where recall rises from 59.67% to 73.94% (+14.27 points), followed by NQ with a gain of 6.18 points. Improvements also extend to the three multi-hop benchmarks: 3.80 points on HotpotQA, 3.30 on MuSiQue, and 1.93 on 2Wiki. These results indicate that the benefits of OPSD are not restricted to multi-hop retrieval; substantial gains also arise on factual question benchmarks. The trained policy outperforms Search-R1 on all five datasets and CoRAG on four, with MuSiQue remaining an exception. Overall, the before-and-after comparison supports the effectiveness of harness-grounded OPSD in improving evidence coverage within H-Search-Lite. Please refer to the Appendix B.1 for further details on the ablation. 
+
+5 CONCLUSION HotpotQA MuSiQue 2Wiki NQ TriviaQA 
+
+> 35 45 55 65 75 85
+> H-Search-Lite (after training) H-Search-Lite (before training) Search-R1 (Qwen2.5-32B) CoRAG (Qwen3.6-27B)
+
+Figure 5: Retrieval recall across five benchmarks. H-Search-Lite before and af-ter training is compared with Search-R1 and CoRAG. The radial axis spans 35%–85%. We presented H-Search, a framework that cou-ples explicit search-state management with decision-level policy training for agentic search. Its state-ful harness organizes multi-turn interactions into self-contained policy invocations, while harness-grounded on-policy self-distillation uses privileged evidence-state information to supervise decisions along student-generated trajectories. The resulting policy operates within the same harness at infer-ence, without privileged information or teacher ac-cess. Across five open-domain retrieval benchmarks, H-Search with a 27B backbone achieves 79.8% av-erage document-level recall, exceeding the strongest evaluated same-backbone baseline by 11.2 percent-age points and outperforming several substantially larger-model configurations. The ablation study fur-ther shows consistent improvements across all five benchmarks for H-Search-Lite. Together, these find-9Preprint ings support treating the search harness as an inte-gral part of policy learning and highlight the value of aligning decision-level supervision with explicit evidence states. Future work will explore this ap-proach in open-web environments and examine how improved evidence coverage translates into downstream answer quality. AI U SE STATEMENT 
+
+We used large language models to assist with language editing and code development during the preparation of this work. Specifically, these tools helped improve the clarity and grammar of the manuscript and supported code implementation and debugging. All AI-assisted content incorpo-rated into the paper or codebase was reviewed and verified by the authors. The authors take full responsibility for the accuracy and integrity of the paper, including its methodology, experimental results, interpretations, and conclusions. REPRODUCIBILITY STATEMENT 
+
+To facilitate reproducibility, we provide the source code for our method in the supplementary ma-terials. The main paper describes the proposed method and experimental setup, while the appendix provides additional implementation details and hyperparameter settings. Together, these materials support the reproduction of our experiments and verification of the reported results. 
+
+REFERENCES 
+
+Rishabh Agarwal, Nino Vieillard, Yongchao Zhou, Piotr Stanczyk, Sabela Ramos Garea, Matthieu Geist, and Olivier Bachem. On-policy distillation of language models: Learning from self-generated mistakes. In International Conference on Learning Representations , volume 2024, pp. 21246–21263, 2024. Akari Asai, Zeqiu Wu, Yizhong Wang, Avi Sil, and Hannaneh Hajishirzi. Self-rag: Learning to retrieve, generate, and critique through self-reflection. In International conference on learning representations , volume 2024, pp. 9112–9141, 2024. Mingyang Chen, Tianpeng Li, Haoze Sun, Yijie Zhou, Chenzheng Zhu, Haofen Wang, Jeff Z Pan, Wen Zhang, Huajun Chen, Fan Yang, et al. Research: Learning to reason with search for llms via reinforcement learning. arXiv preprint arXiv:2503.19470 , 2(3):7, 2025. Jiaxuan Gao, Wei Fu, Minyang Xie, Shusheng Xu, Chuyi He, Zhiyu Mei, Banghua Zhu, and Yi Wu. Beyond ten turns: Unlocking long-horizon agentic search with large-scale asynchronous rl. arXiv preprint arXiv:2508.07976 , 2025. Daya Guo, Dejian Yang, Haowei Zhang, Junxiao Song, Peiyi Wang, Qihao Zhu, Runxin Xu, Ruoyu Zhang, Shirong Ma, Xiao Bi, et al. Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement learning. arXiv preprint arXiv:2501.12948 , 2025. Yichen He, Guanhua Huang, Peiyuan Feng, Yuan Lin, Yuchen Zhang, Hang Li, and Weinan E. PaSa: An LLM agent for comprehensive academic paper search. In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , pp. 11663–11679, 2025. Xanh Ho, Anh-Khoa Duong Nguyen, Saku Sugawara, and Akiko Aizawa. Constructing a multi-hop qa dataset for comprehensive evaluation of reasoning steps. In Proceedings of the 28th Interna-tional Conference on Computational Linguistics , pp. 6609–6625, 2020. Gautier Izacard and Edouard Grave. Leveraging passage retrieval with generative models for open domain question answering. In Proceedings of the 16th Conference of the European Chapter of the Association for Computational Linguistics: Main Volume , pp. 874–880, 2021. Abhinav Java, Srivathsan Koundinyan, Nagarajan Natarajan, and Amit Sharma. Frugalrag: Less is more in rl finetuning for multi-hop question answering. In International Conference on Learning Representations , pp. 146993–147016, 2026. 10 Preprint Zhengbao Jiang, Frank Xu, Luyu Gao, Zhiqing Sun, Qian Liu, Jane Dwivedi-Yu, Yiming Yang, Jamie Callan, and Graham Neubig. Active retrieval augmented generation. In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing , pp. 7969–7992, 2023. Bowen Jin, Jinsung Yoon, Priyanka Kargupta, Sercan O Arik, and Jiawei Han. An empirical study on reinforcement learning for reasoning-search interleaved llm agents. arXiv preprint arXiv:2505.15117 , 2025a. Bowen Jin, Hansi Zeng, Zhenrui Yue, Jinsung Yoon, Sercan Arik, Dong Wang, Hamed Zamani, and Jiawei Han. Search-r1: Training llms to reason and leverage search engines with reinforcement learning. arXiv preprint arXiv:2503.09516 , 2025b. Mandar Joshi, Eunsol Choi, Daniel S Weld, and Luke Zettlemoyer. Triviaqa: A large scale distantly supervised challenge dataset for reading comprehension. In Proceedings of the 55th Annual Meet-ing of the Association for Computational Linguistics (Volume 1: Long Papers) , pp. 1601–1611, 2017. Vladimir Karpukhin, Barlas Oguz, Sewon Min, Patrick Lewis, Ledell Wu, Sergey Edunov, Danqi Chen, and Wen-tau Yih. Dense passage retrieval for open-domain question answering. In 
+
+Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing (EMNLP) , pp. 6769–6781, 2020. Tom Kwiatkowski, Jennimaria Palomaki, Olivia Redfield, Michael Collins, Ankur Parikh, Chris Alberti, Danielle Epstein, Illia Polosukhin, Jacob Devlin, Kenton Lee, et al. Natural questions: a benchmark for question answering research. Transactions of the Association for Computational Linguistics , 7:453–466, 2019. Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin, Naman Goyal, Heinrich K¨ uttler, Mike Lewis, Wen-tau Yih, Tim Rockt¨ aschel, et al. Retrieval-augmented gener-ation for knowledge-intensive nlp tasks. Advances in neural information processing systems , 33: 9459–9474, 2020. Jian Li, Yizhang Jin, Dongqi Liu, Hang Ding, Jiafu Wu, Dongsheng Chen, Yunhang Shen, Yulei Qin, Ying Tai, Chengjie Wang, et al. Se-search: Self-evolving search agent via memory and dense reward. arXiv preprint arXiv:2603.03293 , 2026a. Xiaoxi Li, Guanting Dong, Jiajie Jin, Yuyao Zhang, Yujia Zhou, Yutao Zhu, Peitian Zhang, and Zhicheng Dou. Search-o1: Agentic search-enhanced large reasoning models. In Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing , pp. 5420–5438, 2025. Xiaoxi Li, Jiajie Jin, Guanting Dong, Hongjin Qian, Yongkang Wu, Ji-Rong Wen, Yutao Zhu, and Zhicheng Dou. Webthinker: Empowering large reasoning models with deep research capability. 
+
+Advances in Neural Information Processing Systems , 38:120091–120131, 2026b. Zhuofeng Li, Haoxiang Zhang, Seungju Han, Sheng Liu, Jianwen Xie, Yu Zhang, Yejin Choi, James Y Zou, and Pan Lu. In-the-flow agentic system optimization for effective planning and tool use. In International Conference on Learning Representations , volume 2026, pp. 50524– 50570, 2026c. Nelson F Liu, Kevin Lin, John Hewitt, Ashwin Paranjape, Michele Bevilacqua, Fabio Petroni, and Percy Liang. Lost in the middle: How language models use long contexts. Transactions of the association for computational linguistics , 12:157–173, 2024. Reiichiro Nakano, Jacob Hilton, Suchir Balaji, Jeff Wu, Long Ouyang, Christina Kim, Christo-pher Hesse, Shantanu Jain, Vineet Kosaraju, William Saunders, et al. Webgpt: Browser-assisted question-answering with human feedback. arXiv preprint arXiv:2112.09332 , 2021. Charles Packer, Sarah Wooders, Kevin Lin, Vivian Fang, Shishir G Patil, Ion Stoica, and Joseph E Gonzalez. Memgpt: Towards llms as operating systems. arXiv preprint arXiv:2310.08560 , 2023. Ofir Press, Muru Zhang, Sewon Min, Ludwig Schmidt, Noah A Smith, and Mike Lewis. Measuring and narrowing the compositionality gap in language models. In Findings of the Association for Computational Linguistics: EMNLP 2023 , pp. 5687–5711, 2023. 11 Preprint Qwen Team. Qwen3.6-27B: Flagship-level coding in a 27B dense model, April 2026. URL https: //qwen.ai/blog?id=qwen3.6-27b .Zhengliang Shi, Lingyong Yan, Dawei Yin, Suzan Verberne, Maarten Rijke, and Zhaochun Ren. Iterative self-incentivization empowers large language models as agentic searchers. Advances in Neural Information Processing Systems , 38:135679–135726, 2026. Huatong Song, Jinhao Jiang, Yingqian Min, Jie Chen, Zhipeng Chen, Wayne Xin Zhao, Lei Fang, and Ji-Rong Wen. R1-searcher: Incentivizing the search capability in llms via reinforcement learning. arXiv preprint arXiv:2503.05592 , 2025. Harsh Trivedi, Niranjan Balasubramanian, Tushar Khot, and Ashish Sabharwal. musique: Multihop questions via single-hop question composition. Transactions of the Association for Computational Linguistics , 10:539–554, 2022. Harsh Trivedi, Niranjan Balasubramanian, Tushar Khot, and Ashish Sabharwal. Interleaving re-trieval with chain-of-thought reasoning for knowledge-intensive multi-step questions. In Pro-ceedings of the 61st annual meeting of the association for computational linguistics (volume 1: long papers) , pp. 10014–10037, 2023. Jiayuan Wang, Jie Lian, Fu Zhao, Zhenghong Lin, Hongrong Chen, and Shiping Wang. Multi-modal hierarchical retrieval-augmented generation for document question answering. In Proceedings of the 32nd ACM SIGKDD Conference on Knowledge Discovery and Data Mining , pp. 12243– 12254, 2026a. Liang Wang, Haonan Chen, Nan Yang, Xiaolong Huang, Zhicheng Dou, and Furu Wei. Chain-of-retrieval augmented generation. Advances in Neural Information Processing Systems , 38:59888– 59915, 2026b. Jialong Wu, Baixuan Li, Runnan Fang, Wenbiao Yin, Liwen Zhang, Zhenglin Wang, Zhengwei Tao, Ding-Chu Zhang, Zekun Xi, Robert Tang, et al. Webdancer: Towards autonomous information seeking agency. Advances in Neural Information Processing Systems , 38:120957–120985, 2026. Zhilin Yang, Peng Qi, Saizheng Zhang, Yoshua Bengio, William Cohen, Ruslan Salakhutdinov, and Christopher D Manning. Hotpotqa: A dataset for diverse, explainable multi-hop question answering. In Proceedings of the 2018 conference on empirical methods in natural language processing , pp. 2369–2380, 2018. Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik Narasimhan, and Yuan Cao. React: Synergizing reasoning and acting in language models. arXiv preprint arXiv:2210.03629 ,2022. Qianhao Yuan, Jie Lou, Zichao Li, Jiawei Chen, Yaojie Lu, Hongyu Lin, Le Sun, Debing Zhang, and Xianpei Han. MemSearcher: Iterative memory integration for search agent via end-to-end reinforcement learning. In Findings of the Association for Computational Linguistics: ACL 2026 ,pp. 14965–14977, 2026. Yanzhao Zhang, Mingxin Li, Dingkun Long, Xin Zhang, Huan Lin, Baosong Yang, Pengjun Xie, An Yang, Dayiheng Liu, Junyang Lin, Fei Huang, and Jingren Zhou. Qwen3 embedding: Advanc-ing text embedding and reranking through foundation models. arXiv preprint arXiv:2506.05176 ,2025. Siyan Zhao, Zhihui Xie, Mengchen Liu, Jing Huang, Guan Pang, Feiyu Chen, and Aditya Grover. Self-distilled reasoner: On-policy self-distillation for large language models. arXiv preprint arXiv:2601.18734 , 2026. Yuxiang Zheng, Dayuan Fu, Xiangkun Hu, Xiaojie Cai, Lyumanshan Ye, Pengrui Lu, and Pengfei Liu. DeepResearcher: Scaling deep research via reinforcement learning in real-world environ-ments. In Proceedings of the 2025 Conference on Empirical Methods in Natural Language Pro-cessing , pp. 414–431, 2025. Qiyong Zhong, Mao Zheng, Mingyang Song, Xin Lin, Jie Sun, Houcheng Jiang, Xiang Wang, and Junfeng Fang. Sod: Step-wise on-policy distillation for small language model agents. arXiv preprint arXiv:2605.07725 , 2026. 12 Preprint 
+
+A BASELINE METHODS 
+
+We compare H-Search with six baselines covering single-step retrieval, iterative reasoning-guided retrieval, and learned search policies. All baselines utilized the agent architectures and toolsets specified in their original papers, while employing consistent top-k values and retrievers. 
+
+RAG. A single-step dense retrieval baseline using Qwen3-Embedding-8B to retrieve documents relevant to the original question. 
+
+Hybrid Search. A retrieval baseline combining dense semantic matching with BM25-based lexi-cal retrieval. 
+
+IRCoT. IRCoT (Trivedi et al., 2023) interleaves chain-of-thought reasoning with retrieval, using intermediate reasoning steps to guide subsequent searches. We use Qwen3.6-27B as its backbone. 
+
+Search-R1. Search-R1 (Jin et al., 2025b) trains language models to interleave reasoning and search through reinforcement learning with outcome-based rewards. We evaluate its Qwen2.5-32B configuration and additional larger-backbone configurations. 
+
+CoRAG. CoRAG (Wang et al., 2026b) learns from retrieval chains constructed through rejection sampling, enabling iterative query reformulation and evidence gathering. We evaluate Llama-3.1-8B-Instruct and Qwen3.6-27B configurations. 
+
+FrugalRAG. FrugalRAG (Java et al., 2026) combines supervised exploration training with re-inforcement learning to balance answer correctness and retrieval cost. We evaluate Qwen2.5-7B-Instruct and Qwen3.6-27B configurations. 
+
+B ADDITIONAL RESULTS 
+
+B.1 ADDITIONAL TRAINING PERFORMANCE 
+
+We further compare H-Search, H-Search-GRPO, and H-Search-OPSD to examine the effects of policy training within the H-Search framework. Table 3 reports document-level recall on the five benchmarks, complementing the H-Search-Lite training ablation in Section 4.5. 
+
+Overall performance. H-Search-OPSD achieves the highest macro-average recall of 79.8%, com-pared with 76.3% for H-Search and 77.6% for H-Search-GRPO. GRPO improves average recall by 1.3 points, although its gains are less consistent: recall increases on four benchmarks but decreases slightly on 2Wiki, from 86.6% to 86.4%. We also isolated the effects of the warmup phase and OPSD during training, observing that the full OPSD implementation led to significant performance gains. 
+
+Comparison across benchmarks. OPSD outperformed GRPO across all five benchmarks. On the multi-hop datasets, it improves recall by 1.2 percentage points on HotpotQA, 1.2 on MuSiQue, and 1.8 on 2Wiki. Meanwhile, it achieved gains of 2.8 and 4.1 percentage points on NQ and Trivi-aQA, respectively. These results support the effectiveness of harness-grounded OPSD for improving evidence coverage, with a consistent advantage over GRPO across the three multi-hop benchmarks. This pattern is consistent with the motivation for providing decision-level guidance aligned with the evolving evidence state. 
+
+Interaction with inference configuration. The improvement from OPSD is smaller under the full H-Search configuration than under H-Search-Lite: macro-average recall increases by 3.5 percentage points in Table 3, compared with approximately 5.9 points in the Lite ablation. One possible expla-nation is that the full configuration enables thinking and allows up to 20 decision rounds, whereas Lite disables thinking and permits only 8 rounds. Deeper reasoning and additional opportunities to 13 Preprint search may help the initial policy recover from intermediate errors, leaving less room for improve-ment through training. Conversely, under the more constrained Lite configuration, better decisions at each step may have a larger effect on final evidence coverage. Table 3: Recall of H-Search and its trained variants across five retrieval benchmarks. Best and second-best results are highlighted in blue and orange, respectively.                          
+
+> Method HotpotQA MuSiQue 2Wiki NQ TriviaQA
+> Without Training
+> H-Search 0.814 0.638 0.866 0.769 0.728
+> With Training
+> H-Search-BC-only 0.821 0.644 0.871 0.783 0.745 H-Search-GRPO 0.827 0.645 0.864 0.792 0.751
+> H-Search-OPSD 0.839 0.657 0.882 0.820 0.792
+
+B.2 ADDITIONAL ABLATION 
+
+Ablation of harness components. To examine the contributions of individual harness compo-nents, we compare H-Search with two variants that remove structured state or state-dependent action constraints. Table 4 shows that removing either component reduces document-level recall on all five benchmarks. Removing structured state causes the larger degradation, reducing macro-average re-call from 76.3% to 46.7% (a drop of 29.6 percentage points). The decline is particularly pronounced on multi-hop benchmarks: recall drops by 37.7 points on HotpotQA, 31.2 points on MuSiQue, and 57.1 points on 2Wiki, compared with 10.9 points on NQ and 11.1 points on TriviaQA. These results suggest that explicit state organization is especially important for search tasks requiring evidence accumulation across multiple hops. Removing state-dependent action constraints leads to a smaller but consistent decline, lowering macro-average recall from 76.3% to 74.0% (a drop of 2.3 percentage points). The per-dataset re-ductions range from 1.2 to 3.7 points, with the largest decrease on 2Wiki. Together, these results support the contributions of both structured state and state-dependent action constraints to the re-trieval performance of H-Search. Table 4: Ablation of structured state and state-dependent action constraints in H-Search. We report document-level recall on five retrieval benchmarks. Each ablated variant removes the indicated component. The best results are highlighted in blue.                     
+
+> Method HotpotQA MuSiQue 2Wiki NQ TriviaQA
+> H-Search w/o structured state 0.437 0.326 0.295 0.660 0.617 H-Search w/o action constraints 0.802 0.617 0.829 0.754 0.696 H-Search 0.814 0.638 0.866 0.769 0.728
+
+B.3 EFFECT OF THE SEARCH HARNESS 
+
+To evaluate the contribution of the search harness, we compare different search architectures us-ing the same Qwen3.6-27B checkpoint without additional task-specific training. We instantiate the search workflows of CoRAG and FrugalRAG with this shared backbone and compare them with H-Search before policy training. As shown in Table 5, H-Search achieves the highest document-level recall on all five benchmarks. Its macro-average recall reaches 76.3%, compared with 62.3% for CoRAG and 64.7% for FrugalRAG, corresponding to improvements of 14.0 and 11.6 percentage points, respectively. Relative to the stronger baseline on each dataset, H-Search improves recall by 12.3 points on HotpotQA, 4.8 on MuSiQue, 21.2 on 2Wiki, 8.2 on NQ, and 1.0 on TriviaQA. These results show that the H-Search harness provides substantial benefits even without policy training. 14 Preprint Table 5: Effect of the search harness on recall across five retrieval benchmarks. All methods use the same Qwen3.6-27B checkpoint without additional task-specific training.                         
+
+> Method Backbone HotpotQA MuSiQue 2Wiki NQ TriviaQA
+> CoRAG Qwen3.6-27B 0.683 0.590 0.654 0.630 0.560 FRUGALRAG Qwen3.6-27B 0.691 0.529 0.609 0.687 0.718 H-Search Qwen3.6-27B 0.814 0.638 0.866 0.769 0.728
+
+B.4 HARNESS -T RAINING INTERACTION 
+
+To examine whether the benefits of OPSD depend on the search framework, we apply it to both FrugalRAG and H-Search, consistently using the Qwen3.6-27B model. As shown in Table 6, OPSD improves macro-average recall by 0.84 percentage points under FrugalRAG, compared with 3.50 points under H-Search. The training gain is therefore 2.66 points larger under H-Search, despite its higher initial recall. Moreover, H-Search improves on all five benchmarks, whereas FrugalRAG shows smaller gains on four benchmarks and a slight decline on 2Wiki. They support the comple-mentarity of the H-Search harness and policy training, consistent with our design of using explicit evidence states and state-conditioned decisions as a shared interface for execution and supervision. Table 6: Recall with and without OPSD under the FrugalRAG and H-Search frameworks across five retrieval benchmarks. Avg. denotes the unweighted mean across benchmarks, and ∆ Avg. reports the absolute improvement from training within each framework.                                   
+
+> Method HotpotQA MuSiQue 2Wiki NQ TriviaQA Avg. ∆Avg.
+> FRUGALRAG
+> FRUGAL 0.691 0.529 0.609 0.687 0.718 0.647 +0.84 pp FRUGAL-OPSD 0.704 0.538 0.603 0.702 0.729 0.655
+> H-Search (Ours)
+> H-Search 0.814 0.638 0.866 0.769 0.728 0.763 +3.50 pp H-Search-OPSD 0.839 0.657 0.882 0.820 0.792 0.798
+
+B.5 NOISE IN SELECTED EVIDENCE 
+
+To examine whether H-Search reduces noise in the final selected evidence, we evaluate document-level precision on three multi-hop benchmarks. Precision reflects the proportion of gold supporting documents in the final selected evidence set; higher precision therefore indicates less noise in the selected evidence. As shown in Table 7, H-Search-OPSD achieves the highest precision on all three benchmarks. Com-pared with FrugalRAG, the strongest baseline in this comparison, it reduces the average noise ratio from 65.1% to 51.7%, a decrease of 13.4 percentage points. The reductions are 11.1 points on Hot-potQA, 6.4 on MuSiQue, and 22.7 on 2Wiki. Meanwhile, average recall improves from 60.8% to 79.3%, showing that H-Search produces less noisy evidence sets while improving gold evidence coverage. 
+
+C SEARCH HARNESS AND TRAINING DETAILS 
+
+C.1 SEARCH HARNESS 
+
+H-Search implements a render–decide–execute–update loop. The harness maintains persistent search state, constructs the context for each policy invocation, and restricts the available actions according to the current control phase. Table 8 summarizes its tools. 15 Preprint Table 7: Document-level recall (R), precision (P), and F1 on three multi-hop benchmarks. F1 is computed as the harmonic mean of dataset-level R and P. Avg. denotes the unweighted mean across benchmarks. Best and second-best results are highlighted in blue and orange, respectively.                                                                            
+
+> HotpotQA MuSiQue 2Wiki Avg. Method RPF1 RPF1 RPF1 RPF1
+> Baselines
+> IRCoT 0.678 0.145 0.239 0.432 0.137 0.208 0.597 0.193 0.292 0.569 0.158 0.246 Search-R1 0.482 0.167 0.248 0.381 0.140 0.205 0.477 0.212 0.294 0.447 0.173 0.249 CoRAG 0.643 0.264 0.374 0.540 0.137 0.219 0.638 0.315 0.422 0.607 0.239 0.338 FrugalRAG 0.704 0.374 0.488 0.533 0.247 0.338 0.588 0.425 0.493 0.608 0.349 0.440
+> Ours
+> H-Search-OPSD 0.839 0.485 0.615 0.657 0.311 0.422 0.882 0.652 0.750 0.793 0.483 0.596
+
+Table 8: Tools provided by the H-Search harness and their functions. Tool availability is governed by the current search state.           
+
+> Tool Function
+> Query planning Decompose the question into entities and retrieval clues, and con-struct focused subqueries.
+> Search Retrieve candidate results for the query.
+> Grep Retrieve candidates using keywords or entity names.
+> Read Read the available content of a specified document and update its reading status.
+> Select Add selected candidates to the persistent evidence set, optionally with supporting notes.
+> Judge sufficiency Assess evidence sufficiency and request termination or identify a concrete follow-up target.
+> Finish End the search and return the selected evidence set.
+
+The persistent state st maintains the query plan, candidate pool, selected evidence, available doc-ument content, search history, and control phase. Retrieval adds candidates, reading records their content and reading status, and curation moves selected candidates into the evidence set. The se-lected evidence set hold at most 10 documents. When the candidate pool overflows, candidates are retained according to retrieval frequency and accumulated ranking scores. 
+
+Self-contained policy invocations. Before each decision, the harness constructs ot = R(st) from the current state. For ordinary search decisions, the context includes the query plan, selected docu-ment identifiers, ranked document excerpts, reading status, and previous search attempts. A bounded window of recent interactions supplies local feedback without replaying the complete trajectory. For sufficiency decisions, the context instead emphasizes the selected evidence and remaining informa-tion needs. The harness also supplies the tool schemas available in the current phase. Each policy invocation therefore receives its cross-turn information through an explicitly reconstructed input, without requiring the model to retain internal state across calls. Decisions remain connected through the persistent state: the executed action and its tool feedback update st, from which the next decision context is constructed. 
+
+State-dependent action constraints. The harness computes At = Γ( st) and exposes only the corresponding tool schemas to the policy. After retrieval produces candidates, the available actions 16 Preprint are restricted to Read and Select until curation completes the current retrieval cycle. A successful curation with nonempty evidence makes Judge sufficiency the only action available at the next policy invocation. The same policy then requests termination or identifies a concrete missing fact or follow-up query. The controller executes another search when an actionable continuation is supplied and otherwise issues a Finish action. This judgment uses the question and retrieved evidence, without gold evidence labels at inference. Constraints are enforced both when constructing the policy input and before executing its output. Invalid or immediately repeated outputs trigger state-dependent recovery, such as reading an unread candidate or curating inspected candidates. Raw policy outputs and executed actions are recorded separately. The loop returns the selected evidence set upon an accepted Finish action, exhaustion of the turn limit, or repeated unusable outputs. The turn limit counts executed steps, including the initial retrieval and controller-issued actions. C.2 TRAINING DETAILS 
+
+We trained Qwen3.6-27B using 5,000 samples, comprising 1,000 samples drawn randomly from each of five training datasets. Training consists of 50 updates of teacher-guided behavioral cloning followed by 250 updates of on-policy self-distillation. We update only the LoRA parameters, while keeping the backbone frozen. The teacher shares the same backbone and is evaluated with the LoRA adapter disabled. Table 9 summarizes the main hyperparameters. Table 9: Main training hyperparameters. Hyperparameter Value Optimizer AdamW Learning rate 1 × 10 −5
+
+LoRA rank / α 16 / 32 Sampling temperature / top-p 0.7 / 0.9 SOD ϵ / δ 10 −6 / 0.5 Batch size 10 
+
+Behavioral-Cloning Warmup. We first initialize tool-use behavior within the search harness through behavioral cloning, following the use of supervised initialization in prior on-policy distilla-tion work (Agarwal et al., 2024). The frozen teacher generates actions conditioned on the current search context ot and privileged information zt (i.e., at ∼ π(· | ot, z t)). The student learns to predict these actions from ot alone: 
+
+LBC (θ) = − 1
+
+|I BC (τ )|
+
+X 
+
+> t∈I BC (τ)
+
+1
+
+mtmtX
+
+> ℓ=1
+
+log πθ (at,ℓ | ot, a t,<ℓ ) . (7) Here, τ denotes a teacher-generated search trajectory, at is the teacher’s action sequence of length 
+
+mt, and IBC (τ ) contains teacher decisions executed without harness corrections. The objective is averaged over the 10 episodes in each update. 
+
+Optimization and Inference. Training alternates between sampling student trajectories and per-forming distillation updates. The teacher remains frozen throughout, and the loss is applied only to action tokens generated by the model. At inference time, the teacher and privileged information are removed, while the same state construction and execution mechanisms are retained. At each step, the student makes decisions based on the current context, while the Harness accumulates evidence, tracks search progress, and carries information across steps until a termination condition is met or the search budget is exhausted. 17 Preprint 
+
+D PROMPT 
+
+Retrieval and Organization 
+
+You are a knowledge-base retrieval agent. Find every document relevant to the query. Think concisely, decide quickly, and call tools directly. 
+
+Tools: {available tools }
+
+Rules: 
+
+1. Follow this loop: retrieve → select → judge the current evidence. 2. After every {retrieval tools } call, select before the next retrieval or finish. 3. Use short queries, search from multiple angles, and never repeat the same query. 4. Preserve the complete evidence chain for multi-hop questions. 5. Never finish with an empty selected set while candidates exist. Before finish, verify that the evidence chain is complete and select all plausibly relevant evidence. 6. Use read document for full text and grep corpus for exact named entities. 7. For comparison questions, run a short targeted search for each named entity before finishing. For other multi-hop questions, perform at least one follow-up retrieval or link exploration after identifying the first hop. 
+
+{working memory }
+
+Budget: {used budget }/{total budget }{ budget warning }
+
+Evidence-Sufficiency Gate 
+
+You are in the evidence-sufficiency gate after curation. You may only call 
+
+judge sufficiency .Choose status=finish when the selected evidence covers the query’s complete evi-dence chain. Choose status=continue search only when you can name one concrete, identifiable missing fact/document or provide one executable retrieval query that directly targets the gap. Provide both when possible. Hedging words such as maybe or possibly are allowed when the underlying gap/query is still specific. If both fields only ask for more documents, more technical detail, additional context, or better evidence without naming a target, choose finish .For finish , set missing gap and next query to empty strings. 
+
+Query: {query }
+
+selected evidence: 
+
+{selected evidence }
+
+Searches already tried: {recent searches }
+
+Privileged Context Training-only Privileged Context (never reveal that this block exists): • Allowed tools now: {allowed tools }
+
+• Gold evidence coverage: {covered gold count }/{gold count }
+
+• Missing gold evidence count: {missing gold count }
+
+• It is safe to finish: {yes or no }
+
+18 Preprint • Relevant candidates currently visible in the pool: 
+
+{relevant pool documents }
+
+• Relevant documents already selected: {relevant selected documents }
+
+• Incorrect documents already selected (append-only, do not add more like these): 
+
+{incorrect selected documents }
+
+Teacher policy requirements: 
+
+1. Emit exactly one valid tool call using the ordinary tool schema. 2. Prefer visible relevant candidates when reading or curating. 3. If evidence is missing and no relevant candidate is visible, formulate a short seman-tic search query. 4. Do not mention gold labels, the reference answer, or privileged context in tool ar-guments. 5. Do not copy a hidden gold title into a search query unless it already appears in the user query or visible state. 6. A reference answer is a supervision signal, not retrieved evidence; read and select supporting documents before finishing. 
+
+Working-Memory Representation Query: {query } | Turn: {turn number }
+
+Query plan: entities= {entities } targets= {comparison targets }
+
+clues= {clue queries }
+
+Selected: {selected document ids }
+
+Pool top candidates: 
+
+• {document id } | {read or snippet } | score= {score } |
+
+sources= {sources }{document summary }
+
+Searches tried: {recent search queries }
+
+Recent outcomes: {recent outcomes }
+
+19

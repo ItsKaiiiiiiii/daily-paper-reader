@@ -1,0 +1,646 @@
+Title: SHARK: A Sequential Head for Agentic Roadmaps over Evolving ToolKits
+
+URL Source: https://arxiv.org/pdf/2612.05225v1
+
+Published Time: Fri, 04 Dec 2026 02:27:04 GMT
+
+Number of Pages: 14
+
+Markdown Content:
+# SHARK: A Sequential Head for Agentic Roadmaps over Evolving ToolKits 
+
+# Shuquan Man, Huiping Zhuang ∗
+
+Shien-Ming Wu School of Intelligent Engineering, South China University of Technology 
+
+# hpzhuang@scut.edu.cn 
+
+Abstract 
+
+Function-calling large language model (LLM) agents must plan dependencies across tools and adapt each call to interme-diate observations. Existing planners are usually trained sepa-rately from the executor. Their plans can be structurally valid yet difficult for the target model to execute. Toolkits also evolve after deployment, but planner updates often require retraining, replay, or growing textual memory. We introduce SHARK, an executor-grounded planner that shares the target model’s frozen backbone. During training, SHARK retains teacher-proposed routes with positive target-executor outcomes and fits them with a compact sequential head. During inference, the head provides a non-binding roadmap before execution. The native LM head still generates arguments and revises actions from tool observations. This shared-backbone design removes the need for a separate planner LM. Recursive sufficient-statistic updates incorporate new tools without storing pre-vious tasks. Across three executor families and two tool-use benchmarks, SHARK leads five of six settings and outper-forms the strongest baseline by up to 6.64 percentage points. On a continual BFCL stream, SHARK improves AULC by 7.74 points over the strongest baseline without replay. Crossed planner–executor analysis confirms that useful planning de-pends on whether the executor can realize the roadmap. SHARK therefore provides executor-compatible global guid-ance and replay-free adaptation for evolving multi-tool agents. Code is available at § https://github.com/ManFenn/SHARK. 
+
+# Introduction 
+
+External tools extend language models beyond text gener-ation through retrieval, computation, and software actions (Schick et al. 2023; Qin et al. 2024). Modern function-calling agents can invoke multiple tools across an interaction. Re-liability declines as toolchains lengthen, dependencies span calls, and available toolsets evolve (Ye et al. 2025; Patil et al. 2025). Local decisions can omit prerequisites or choose an invalid order because later calls and arguments depend on intermediate observations. Reliable composition requires a global view of tool de-pendencies and grounded, observation-aware execution. Re-active agents recover dependencies stepwise during execu-tion and preserve local adaptability (Yao et al. 2023). Global 
+
+> ∗
+
+Corresponding author. Accepted at the 41st AAAI Conference on Artificial Intelligence (AAAI 2027). 
+
+guidance comes from separately trained planners, graph pro-cedures, fixed evidence programs, and workflows retained in context (Kim et al. 2024; Wu et al. 2024b; Liu et al. 2025; Si et al. 2026; Xu et al. 2023; Wang et al. 2025b). The result-ing plans expose useful pre-execution structure; some still contain calls that the target model cannot realize. Prescrip-tive guidance can suppress the observation-driven correc-tions required during subsequent execution. Useful guidance must be judged by downstream execution and remain open to execution-time revision. Toolkits continue to evolve after deployment, requiring planners to absorb new actions without erasing earlier as-sociations or retraining the executor. Sequential gradient up-dates without replay are susceptible to catastrophic forgetting (De Lange et al. 2022). Prior work on continual tool use up-dates the LM parameters directly (Huang et al. 2024). This setting requires a compact, executor-aware planning state that supports replay-free updates without changing the frozen na-tive executor. We introduce Shark, a Sequential Head for Agentic Roadmaps over Evolving ToolKits. Attached to the target executor’s frozen backbone, its prefix-conditioned planning head predicts a tool plan , an ordered sequence of action iden-tifiers over the active toolset. This shared-backbone design requires no separate planner LM. The frozen target executor evaluates teacher-proposed candidates; the highest-reward positive candidate supplies the prefix targets used to fit the head. At deployment, an adaptive renderer converts the pre-dicted symbolic plan into a non-binding agentic roadmap .The native LM head remains responsible for argument gen-eration, observation handling, plan revision, and termination. Planning supervision therefore captures routes that the tar-get executor can realize without turning the roadmap into a mandatory program. Under a fixed toolkit, the planning head can be trained by backpropagation. For continual adaptation, Shark com-presses plan-prefix evidence into sufficient statistics through prior-centered ridge fitting and updates them with recursive least squares as tools arrive (Zhuang et al. 2022). With fixed features and action vocabulary, the no-discount recursion re-covers joint ridge fitting without historical examples. arXiv:2612.05225v1 [cs.AI] 3 Dec 2026 Figure 1: Planner adaptation across three paradigms. Text-memory methods append retained plan text, gradient-based methods update planner parameters, and Shark updates analytic state (W , P ) from target-executor-validated plans. New tools extend the action columns before continual RLS updates. Our contributions are threefold: 
+
+• We introduce outcome-grounded plan distillation. Ateacher proposes tool routes, the frozen target executor evaluates them through execution, and positive outcomes provide prefix-level action supervision. 
+
+• We develop a shared-backbone dual-head architecture for continual tool adaptation. An analytic sequential head expands through ridge and RLS updates, whereas the unchanged native LM head preserves observation-conditioned execution. Updating the planner requires nei-ther historical replay nor executor retraining. 
+
+• We show that planning gains depend on planner–executor compatibility and retained analytic state. Crossed eval-uations link roadmap gains to the target model’s ability to realize and revise the route. Staged updates show that sufficient-statistic retention preserves adaptation without replay. 
+
+# Related Work 
+
+Tool interfaces and representations. Toolformer learns when and how to invoke APIs from self-supervised annota-tions (Schick et al. 2023). ToolLLM combines tool retrieval with instruction tuning over large API collections (Qin et al. 2024). ToolkenGPT and ToolGen place tools in the model’s output space through learned embeddings or unique tool to-kens (Hao et al. 2023; Wang et al. 2025a). These methods integrate tool selection with language generation or provide scalable access to a tool registry. Shark confines persistent action identifiers to an auxiliary planning interface; the LM head retains argument generation and function calling. 
+
+Global planning and orchestration. ReAct interleaves reasoning and action; LLMCompiler separates dependency planning from parallel execution; ReWOO decouples a fixed evidence plan from Worker execution (Yao et al. 2023; Kim et al. 2024; Xu et al. 2023). Graph learning, tool clusters, and planner-centric control provide alternative structures for multi-tool decisions (Wu et al. 2024b; Liu et al. 2025; Wei et al. 2026). AutoTool estimates tool-transition structure from historical trajectories (Jia and Li 2026), and compo-sitional skill routing decomposes tasks before retrieval and dependency-aware plan construction (Gao 2026). Plan-and-Act and EAGLET train generative planners for long-horizon agent tasks (Erdogan et al. 2025; Si et al. 2026). EAGLET also uses executor feedback as a reward for refining a separate generative planner. Shark instead uses the frozen target ex-ecutor’s outcomes to select teacher-proposed tool sequences as training targets for a head that shares the executor’s back-bone. At deployment, this head generates a roadmap without a separate planner model. 
+
+Adaptation state and continual updates. AWM induces reusable workflows from successful trajectories, and ACE evolves a textual playbook; both adapt frozen models through context (Wang et al. 2025b; Zhang et al. 2026). Contin-ual tool-use research adapts LM parameters to nonstation-ary tool-augmented task streams (Huang et al. 2024). Ana-lytic continual learning retains sufficient statistics over fixed features and recovers the corresponding joint ridge solution without exemplar storage (Zhuang et al. 2022), addressing the stability–plasticity trade-off (De Lange et al. 2022). Shark extends this sufficient-statistic update from fixed-label pre-diction to prefix-conditioned tool plans selected by target-executor outcomes. Rather than carrying textual workflows or playbooks forward, Shark retains the fitted head and its sufficient statistics between releases. The head generates a task-specific roadmap and can be updated for new tools with-out replaying earlier trajectories. 
+
+# Problem Formulation 
+
+We study continual multi-tool execution in which an aux-iliary planner guides a frozen function-calling executor as tasks and tools are released over stages. The planner provides global tool order, while the executor remains responsible for argument generation and observation-conditioned decisions. At stage k, let D≤k = Ski=0 Di denote the released task population and Tk = {t1, . . . , t mk } the active tools. A frozen executor Eθ , with backbone Fθ and LM head Gθ ,induces a native tool-use policy πθ . Conditioned on task x,the active schemas, and optional planning context, this pol-icy interacts with environment E and produces a trajectory 
+
+ξ = ( c1, o 1, . . . , c N , o N , by) of tool calls, observations, and a final response. The evaluator assigns the downstream out-come J(x, ξ ).A planner with state Sk generates an ordered tool plan 
+
+p = ( a1, . . . , a L) over the auxiliary action vocabulary 
+
+Ak = {τ (t) : t ∈ T k} ∪ { END }, (1) where τ (t) is a persistent identifier and END terminates plan-ning. Existing identifiers remain fixed as the toolkit evolves. The sequential planning distribution factorizes as 
+
+qSk (p | x, Tk) = 
+
+> L+1
+
+Y
+
+> ℓ=1
+
+qSk (aℓ | x, Tk, a <ℓ ), a L+1 = END .
+
+(2) The renderer maps p to an agentic roadmap R(p). Tool ar-guments and observation-conditioned decisions remain un-der the native execution policy, which may skip, repeat, or reorder suggested calls as the trajectory unfolds. We write 
+
+rx(p) = J(x, ξ p), ξp ∼ πθ (· | x, Tk, R (p)) , (3) for the downstream outcome of plan p under native execution. Planner utility is defined by the outcome produced after native execution: 
+
+Uk(Sk) = Ex∼D ≤k , p ∼qSk (·| x, Tk ) [rx(p)] . (4) This objective admits multiple useful plans when calls commute, optional steps can be omitted, or observations re-quire execution-time revision. Continual adaptation exposes an update batch Bk when stage k is released. The planner state is updated as 
+
+Sk = Update( Sk−1; Bk, Tk), (5) while earlier raw batches B<k and future tools remain un-available. The problem is to improve Uk over all released tasks while expanding the planning vocabulary, retaining prior competence, and leaving Eθ unchanged. The following section instantiates Sk and specifies its supervision, fitting, and recursive update. 
+
+# Methods 
+
+Method Overview 
+
+Figure 1 contrasts Shark’s outcome-grounded analytic adap-tation with text-memory and gradient-based planner up-dates. During adaptation, the frozen target executor evaluates teacher-proposed plans, and Positive-hard outcome selection yields prefix–next-action targets. Frozen backbone features fit the Sequential head by prior-centered ridge regression; later tool releases append action columns and update the retained analytic state through recursive least squares. At de-ployment, the head predicts one symbolic plan, which the Adaptive renderer appends once as an advisory roadmap for native observation-conditioned execution. 
+
+Sequential Planning Head 
+
+At planning step ℓ, Φ( x, Tk, a <ℓ ) serializes the task, active schemas, a plan-start token, and the action prefix with the model’s chat template. The frozen backbone supplies 
+
+hℓ = Fθ (Φ( x, Tk, a <ℓ )) last ∈ Rd. (6) Auxiliary action tokens index columns of the planning head but never enter native function calls. The planning head W k ∈ Rd×|A k | scores the next identi-fier: 
+
+zℓ = h⊤ 
+
+> ℓ
+
+W k + M k, aℓ = arg max 
+
+> a∈A k
+
+zℓ(a), (7) where M k masks inactive tools. Decoding stops at END 
+
+or an action budget. Although each score is linear in hℓ,conditioning on a<ℓ makes prediction sequential. The Adaptive renderer names the suggested tools while permitting observation-grounded skipping, repetition, and reordering; Gθ retains tool choice and stopping control. 
+
+Outcome-Filtered Positive-Hard Distillation 
+
+For each task, a teacher samples plans from the visible schemas, and the target executor evaluates the distinct can-didates through downstream execution. Positive support and the selected target are 
+
+P+ 
+
+> x
+
+= {p : rx(p) > 0}, p∗ 
+
+> x
+
+= arg max 
+
+> p∈P +
+> x
+
+rx(p). (8) Target-executor outcomes therefore determine the offline supervision. Each selected plan is expanded into prefixes, including the empty and terminal states, with one-hot target vector yu
+
+defined componentwise by 
+
+yu(a) = I[a = next( p∗
+
+> x
+
+, u )] . (9) Tasks without positive support use only the semantic prior. 
+
+Prior-Centered Analytic Fitting 
+
+Let H ∈ Rn×d stack prefix features and Y ∈ Rn×|A k | their targets. Given semantic prior W 0,k , Shark solves 
+
+W ∗ 
+
+> k
+
+= arg min  
+
+> W
+
+∥HW − Y ∥2 
+
+> F
+
++λ ∥W − W 0,k ∥2 
+
+> F
+
+. (10) The closed-form solution is 
+
+W ∗ 
+
+> k
+
+= W 0,k + ( H⊤H + λI)−1H⊤(Y − HW 0,k ). (11) Each column of W 0,k derives from its frozen action-token embedding. Outcome-selected targets correct this prior while the backbone and LM head remain frozen. Figure 2: Single-task inference in Shark. The action head produces a symbolic roadmap, and the native LM head re-tains observation-conditioned tool use after the roadmap is appended once. 
+
+Replay-Free Tool Expansion 
+
+The analytic state is Sk = ( W , P ), initialized by W =
+
+W 0,0 and P = λ−1I. New tools append prior-initialized columns while existing indices remain fixed. For prefix– target pairs (hj , yj ) in update batch Bk+1 , an RLS dis-count γ ∈ (0 , 1] is applied once through P (0) = P /γ and 
+
+W (0) = W , followed by 
+
+κj = P (j−1) hj
+
+1 + h⊤ 
+
+> j
+
+P (j−1) hj
+
+, (12) 
+
+W (j) = W (j−1) + κj
+
+
+
+yj − h⊤ 
+
+> j
+
+W (j−1) 
+
+, (13) 
+
+P (j) = P (j−1) − κj h⊤ 
+
+> j
+
+P (j−1) . (14) The batch retains (W , P ) = ( W (nb), P (nb)). With fixed features and action vocabulary, γ = 1 recovers joint ridge fitting over observed prefixes; smaller values discount older statistics. The state requires O(d|A k|+d2) scalars and retains no historical tasks, plans, or feature examples. 
+
+Deployment Path 
+
+The teacher is absent at deployment. The task and active schemas form a shared prefix whose KV cache is retained be-fore the two paths diverge. The planning branch appends the plan-start token and autoregressively predicts identifiers un-til END or the action budget. Execution restores the shared-prefix cache, appends the rendered roadmap once, and lets the native LM head handle tool calls, observations, and termi-nation. This design reuses prefix computation while keeping auxiliary action tokens outside the native execution context. Figure 2 illustrates the resulting per-task inference path. 
+
+# Experiments 
+
+Experimental Setup 
+
+On ToolSandbox, we report the official similarity score across all 91 base scenarios that do not require RapidAPI (Lu et al. 2025). On ToolHop, we report answer accuracy across nearly 1,000 tasks (Ye et al. 2025). ToolSandbox probes state-ful interaction; ToolHop probes multi-hop tool dependencies. Both use transductive outcome-supervised adaptation, with environment outcomes constructing adaptation state and ref-erence labels reserved for scoring. ToolSandbox restores its environment before every candidate and scored episode. Continual evaluation uses a conversation-disjoint BFCL stream over 128 shared tools (Patil et al. 2025), compris-ing Startup and three increments. Each checkpoint evalu-ates all released heldout conversations, and updates use only newly released training conversations without replay. A con-versation is a complete multi-turn task; a turn is one user request and its associated action step. BFCL’s shared inven-tory supports controlled tool releases, whereas ToolSandbox and ToolHop would yield entangled or severely imbalanced stages. The appendix gives the conversation counts and re-lease rule. The family study uses Qwen3-4B (Yang et al. 2025), Granite-4.1-3B (IBM Granite Team 2026), and Llama-3.2-3B-Instruct (Meta AI 2024); scaling uses Qwen3-1.7B, 4B, and 8B. Executors are frozen and matched across methods. Qwen3-32B supplies candidates; the teacher ablation sub-stitutes Qwen3-30B-A3B or Mistral-Small-3.1-24B-Instruct (Mistral AI 2025). The complete Shark configuration com-bines the prefix-conditioned Sequential head, Positive-hard outcome selection, and the non-binding Adaptive renderer. Controls include ReAct (Yao et al. 2023), ReWOO (Xu et al. 2023), AWM (Wang et al. 2025b), GNN4TaskPlan-SGC (Wu et al. 2024b), Tool-Planner (Liu et al. 2025), ACE (Zhang et al. 2026), and EAGLET-SFT (Si et al. 2026). Meth-ods that learn cross-task state receive the same task popula-tion and one unscored method-native adaptation pass, then freeze that state for evaluation. All comparisons share the ex-ecutor, active tools, evaluator, task denominator, and scored order. We report three-seed population statistics, checkpoint exact accuracy, and AULC normalized by the range of active-tool counts. The engineering composition study additionally evaluates the released LangChain Agent, AutoGen Assistant, and smo-lagents runtimes (LangChain, Inc. 2026; Wu et al. 2024a; Roucher et al. 2025). 
+
+Results 
+
+Main frozen-executor results. Table 1 shows that Shark leads five of six settings across three executor families and two benchmarks. Because every executor remains frozen, these gains isolate the planning and adaptation layer rather than executor fine-tuning. Consistent gains on ToolHop indi-cate that ordered dependency guidance transfers across back-bone families; the ToolSandbox variation shows that useful guidance still depends on native realization in a stateful en-vironment. The Llama-3.2 exception therefore provides a controlled test of where planning ceases to be the bottleneck. Figure 3(a) separates planning from execution by crossing Qwen3- and Llama-3.2-based planners with both executors under a fixed benchmark and renderer. Figure 3(b) then re-plays the same candidate proposals through three target ex-ecutors to measure the behavior underlying this separation. ToolHop Accuracy ToolSandbox Similarity Method Pub. Qwen3-4B Granite-4.1-3B Llama-3.2-3B Qwen3-4B Granite-4.1-3B Llama-3.2-3B ReAct ICLR’23 44 .21 ±0.34 45 .52 ±0.21 22 .59 ±0.25 22 .94 ±0.62 19 .10 ±0.09 16 .00 ±0.41                                                  
+
+> ReWOO arXiv’23 46 .26 ±0.22 47 .21 ±0.41 24 .98 ±0.45 23 .16 ±0.02 40 .25 ±2.11 27 .16 ±1.48
+> GNN4TaskPlan NeurIPS’24 40 .84 ±0.05 41 .82 ±0.22 23 .10 ±0.10 29 .52 ±1.69 36 .66 ±0.30 9.28 ±0.17
+> Tool-Planner ICLR’25 45 .29 ±0.52 45 .89 ±0.17 19 .29 ±0.41 35 .61 ±1.53 26 .77 ±0.30 11 .12 ±0.52
+> AWM ICML’25 41 .14 ±1.51 32 .83 ±0.58 Fail 27 .73 ±2.24 36 .78 ±0.45 10 .09 ±0.09
+> ACE ICLR’26 45 .25 ±0.08 35 .08 ±0.10 22 .56 ±0.31 27 .64 ±2.55 33 .69 ±4.10 8.31 ±0.44
+> EAGLET ACL’26 45 .76 ±0.33 50 .03 ±0.55 21 .52 ±0.22 28 .36 ±0.46 19 .33 ±1.05 13 .46 ±0.65
+> Shark Ours 52 .90 ±0.21 51 .08 ±0.31 27 .07 ±0.16 38 .93 ±1.36 45 .70 ±0.36 13 .99 ±0.50
+
+Table 1: Frozen-executor performance under transductive adaptation, in percent (mean ± population standard deviation over three decoding seeds). Cross-task methods receive one unscored method-native adaptation pass before scoring; ReAct and ReWOO use native per-task inference. Pub. reports venue and year; bold marks the best result. Fail marks AWM on Llama ToolHop, which exhausted its completion budget and emitted inactive tools. Qwen Llama Executor Qwen Llama Planner  38.93 8.68 33.40 13.99       
+
+> 020 40 25 50 75 100 Rate (%)
+> Support Calls Actions
+> (a) Planner crossing (b) Executor behavior
+> Qwen Granite Llama
+
+Figure 3: Planning–execution diagnosis on ToolSandbox. (a) Mean similarity (%) over three decoding seeds. (b) Executors share the same Qwen3-32B proposals. Support is the share of tasks with a positive rollout, Calls is one minus the zero-call rate, and Actions is the share of proposed actions realized. Both matched planner–executor pairs outperform their crossed counterparts. A planner trained from target-executor outcomes therefore provides more effective guidance to that same executor, directly supporting executor-grounded super-vision. The Qwen3 executor distinguishes roadmap qual-ity, whereas the Llama-3.2 executor remains weak under plans from either planner. Its low positive support, frequent zero-call behavior, and weak action realization identify na-tive function calling as the dominant failure source. The same roadmap can therefore induce different outcomes solely through the executor, explaining why supervision must be grounded in target-executor outcomes rather than plan form alone. The crossed design separates roadmap quality from the executor’s ability to realize it. 
+
+Scaling behavior. Figure 4 shows that Shark remains above the strongest competing method at every executor scale across both benchmarks. Allowing the baseline envelope to change method at each scale makes this a conservative com-parison rather than one tied to a fixed competitor. The persis-tent margin shows that the shared-backbone planning inter-face transfers across executor capacity instead of depending on one model size or routing-feature dimension. 1.7B 4B 8B 20 40 60     
+
+> +6.3 +6.6 +4.4
+> 1.7B 4B 8B 10 20 30 40
+> +4.4 +3.3 +2.6
+> (a) ToolHop (b) ToolSandbox
+> Executor size
+
+Figure 4: Qwen3 scaling with frozen executors. (a) ToolHop accuracy and (b) ToolSandbox similarity, both in percent. Light gray points show all numerical baselines. Solid and dashed curves denote Shark and the best baseline at each size, with population standard deviations over three seeds. Green labels show the gap in percentage points. 
+
+Teacher, target, and renderer design. We vary proposal source, outcome selection, and roadmap presentation inde-pendently on Qwen3-4B ToolSandbox. Figure 5(a) changes only the proposal model; every can-didate is subsequently evaluated by the same target executor and selector. The persistent gap after matched verification shows that outcome filtering cannot recover useful structures absent from the candidate pool. The teacher therefore sup-plies exploration coverage, while deployment remains tied to the frozen target executor. Figure 5(b) holds that pool fixed. Selecting the first pro-posal binds supervision to proposal order, whereas fitting all proposals mixes prefixes with different downstream utility. Positive-hard instead uses execution outcomes to retain one realizable route per task. Its advantage attributes the gain to target-executor compatibility rather than plan-text imitation. Figure 5(c) fixes the predicted plan and changes only how it constrains execution. Reassessment and stopping rules re-cover part of the loss from a fixed roadmap, but they cannot express every observation-induced revision. Adaptive ren-dering permits skipping, repetition, and reordering when the environment invalidates the next planned step. This preserves Conversation-level executor exact (%) Method Startup Inc. 1 Inc. 2 Inc. 3 Avg. AULC ReAct 50 .00 ±0.00 54 .28 ±16 .25 46 .56 ±6.47 43 .33 ±4.71 48 .54 ±5.03 49 .17 ±7.11 
+
+ReWOO 50 .40 ±11 .51 57 .13 ±4.08 50 .84 ±7.09 50 .00 ±2.72 52 .09 ±3.81 52 .72 ±3.96 
+
+GNN4TaskPlan 55 .95 ±13 .78 51 .86 ±10 .92 52 .29 ±11 .39 48 .89 ±3.14 52 .25 ±6.77 52 .19 ±8.02 
+
+Tool-Planner 58 .33 ±11 .79 60 .20 ±18 .20 46 .68 ±11 .26 44 .44 ±3.14 52 .41 ±7.57 52 .76 ±9.68 
+
+AWM 58 .33 ±6.80 59 .54 ±11 .52 42 .33 ±4.24 48 .89 ±1.57 52 .27 ±2.95 51 .83 ±4.33 
+
+ACE 47 .62 ±3.37 51 .54 ±6.67 35 .21 ±5.11 35 .56 ±6.29 42 .48 ±3.18 42 .78 ±3.67 
+
+EAGLET 55 .56 ±7.86 51 .54 ±8.40 40 .88 ±8.70 47 .78 ±3.14 48 .94 ±5.61 48 .00 ±6.19 
+
+Shark 65 .87 ±1.12 60 .64 ±7.86 60 .69 ±6.50 54 .44 ±1.57 60 .41 ±3.25 60 .50 ±4.29 
+
+Table 2: Qwen3-4B conversation-level executor exact accuracy on the four-stage BFCL stream, in percent (mean ± population standard deviation over three seeds). Each stage evaluates all conversations released so far, and Inc. 3 covers all 30 heldout conversations per seed. Avg. and AULC summarize Startup and the three increments. 
+
+Planning head Startup exact ↑ Final Startup retention ↑ Startup drop ↓ Avg. forgetting ↓ BWT ↑
+
+Analytic/RLS 62 .93 ±2.43 66 .07 ±0.88 −3.14 ±1.86 1.51 ±1.50 +3.36 ±1.38 
+
+BP-Linear 63 .57 ±0.16 49 .49 ±2.22 14 .08 ±2.37 5.80 ±3.17 −1.97 ±3.54 
+
+BP-MLP 64 .08 ±3.25 50 .07 ±2.67 14 .01 ±5.87 4.84 ±2.64 −1.28 ±1.92 
+
+Table 3: Continual retention on BFCL after three tool increments, in percent over three seeds. Startup drop is initial minus final Startup accuracy. Forgetting averages each cohort’s best-to-final drop; BWT averages its first-to-final gain. 30 35 40 32B  38.93         
+
+> 24B  36.92
+> A3B  31.40
+> 32 36 40 Pos.  38.93
+> All  36.30
+> First  34.76
+> 34 38 42 Adapt.
+> 38.93
+> Soft  37.33
+> Stop  36.15
+> Reass.
+> 35.95
+> Full  34.96
+> 45 50 55 Seq.  52.90
+> Indep.
+> 48.08
+> Top-k  47.21
+> Shuffle
+> 45.08
+> (a) Proposal source (b) Outcome target (c) Roadmap renderer (d) Planning structure
+
+Figure 5: Qwen3-4B ablations. (a–c) ToolSandbox simi-larity (%) by teacher (Qwen3-32B, Mistral-Small-3.1-24B, Qwen3-30B-A3B), target (positive-hard, all unfiltered, first proposal), and renderer (adaptive, guarded soft/stop/reassess, full plan). (d) ToolHop accuracy (%) for sequential, prefix-independent, unordered top-k, and shuffled plans. Bars and whiskers show the mean and population standard deviation over three seeds; axes are truncated. global dependency guidance without turning the roadmap into a script. 
+
+Runtime Native +Shark ∆ Direct gap Direct executor – 38 .93 ±1.36 – –LangChain agent 19 .81 ±7.09 24 .46 ±4.15 +4 .65 −14 .47 
+
+AutoGen assistant 17 .55 ±5.72 21 .27 ±5.62 +3 .72 −17 .66 
+
+smolagents 24 .43 ±0.62 26 .67 ±0.00 +2 .24 −12 .26 
+
+Table 4: Engineering-runtime composition on ToolSandbox with Qwen3-4B, in similarity percent over three seeds. ∆
+
+measures roadmap gain within each runtime; Direct gap com-pares it with direct Shark. 
+
+Planning head Static ToolSandbox BP-Linear 36 .78 ±1.32 
+
+BP-MLP 36 .85 ±0.53 
+
+Analytic/RLS 38 .93 ±1.36 
+
+Table 5: Static planning-head comparison for Qwen3-4B on ToolSandbox, in similarity percent over three seeds. 
+
+Effect of sequential planning. Structural controls distin-guish sequential planning from tool retrieval: they remove order, remove prefix conditioning, or shuffle the predicted plan while preserving its tool multiset. Figure 5(d) shows that every control weakens perfor-mance. Degradation after shuffling the same tool multiset isolates action order, while the remaining controls show that neither an unordered set nor prefix-independent scores re-cover the sequential policy. The gain therefore comes from conditioning each action on the predicted prefix, not from retrieving a relevant tool inventory. Turn-level reference-plan exact match (%) Updates Planning head Startup Final AULC 3 Analytic/RLS 62 .93 ±2.43 51 .05 ±1.12 56 .30 ±1.75                         
+
+> 3BP-Linear 63 .57 ±0.16 41 .14 ±1.12 45 .61 ±2.36
+> 3BP-MLP 64 .08 ±3.25 40 .24 ±1.53 44 .88 ±1.45
+> 16 Analytic/RLS 62 .93 ±2.43 49 .55 ±0.74 55 .88 ±0.90
+> 16 BP-Linear 63 .57 ±0.16 31 .23 ±2.78 40 .75 ±0.86
+> 16 BP-MLP 64 .08 ±3.25 18 .02 ±5.75 31 .17 ±0.72
+> 76 Analytic/RLS 62 .93 ±2.43 49 .55 ±0.00 55 .54 ±1.27
+> 76 BP-Linear 63 .57 ±0.16 24 .02 ±4.90 32 .71 ±0.26
+> 76 BP-MLP 64 .08 ±3.25 19 .82 ±2.21 25 .35 ±1.62
+
+Table 6: Update-frequency stability on BFCL, in percent over three seeds. Matched post-Startup evidence is partitioned into 3, 16, or 76 updates. Final uses all 111 heldout turns; AULC spans all release checkpoints. 
+
+Continual tool adaptation. Table 2 shows that Shark leads every cumulative BFCL checkpoint and the resulting AULC. Because each checkpoint covers all released conver-sations, this advantage cannot be obtained by fitting only the newest cohort. The trajectory jointly tests acquisition and re-tention while the action vocabulary and analytic state expand without raw-example replay. The sustained lead therefore reflects effective continual tool adaptation: newly released actions enter the planning state while previously acquired routing structure remains useful for cumulative execution. 
+
+Composition with engineering runtimes. Table 4 shows that the rendered roadmap improves every evaluated run-time. A textual planning interface therefore composes with different native tool loops without framework-specific plan-ner state. Direct Shark remains strongest, likely because context rebuilding, dispatch, and stopping policies partially dilute roadmap alignment. The result supports plug-in reuse while favoring direct deployment when the native function-calling loop is available. 
+
+Analytic versus backpropagated heads. Tables 3 and 5 show that all heads are comparable under a fixed toolkit and at BFCL Startup, so initial fitting quality and nonlinear capacity do not explain their later separation. The distinction emerges only after sequential updates. Analytic/RLS preserves earlier routing relations and improves on the Startup cohort, while both backpropagated heads forget without replay. Table 6 shows that Analytic/RLS remains stable while both gradient-trained heads deteriorate as the same evidence is divided into finer updates. The schedules use the same incremental data and compare performance as the releases become smaller. This difference follows from the state re-tained between releases. BP heads preserve parameters and optimizer state, but each new gradient is formed from the cur-rent release. Analytic/RLS retains the second-order statistic 
+
+P alongside W ; P summarizes accumulated feature ge-ometry, allowing new evidence to update earlier statistics without replaying raw examples. Agreement between the re-tention and update-frequency controls therefore attributes robust replay-free adaptation to the retained analytic state           
+
+> Qwen3 executor Guidance 32B 4B 32B-induced AWM 44 .43 ±1.08 27 .16 ±1.06
+> 4B-induced AWM –27 .73 ±2.24
+> Direct 32B plan –37 .25 ±1.02
+> Shark –38 .93 ±1.36
+
+Table 7: ToolSandbox similarity (%), reported as mean ±
+
+population standard deviation over the same three decoding seeds. Direct 32B planning replaces the Shark planning head. rather than head capacity. 
+
+Transfer from a stronger model. Table 7 shows that guid-ance from a stronger model need not suit a smaller executor. The same 32B-induced AWM workflows scored higher with the 32B executor, but when transferred to 4B they did not outperform workflows induced by 4B itself. With Qwen3-4B fixed as the executor, Shark scored 1.67 percentage points above direct 32B planning. Together with Figure 3(a), these results highlight the importance of matching guidance to the executor. By fitting its head to teacher plans selected through target-executor outcomes, Shark learns to supply useful guidance without requiring an online teacher. 
+
+# Conclusion 
+
+We presented Shark, which separates an evolving plan-ning state from a frozen function-calling executor. Outcome-grounded supervision trains a prefix-conditioned action pol-icy whose roadmap guides, but does not replace, native observation-conditioned execution. Analytic updates retain this planning state across tool releases without raw-example replay. Across executor families and scales, ordered guidance im-proves multi-tool coordination when the native policy can realize the roadmap. Controlled studies distinguish planning quality from execution capacity and show that retained suf-ficient statistics stabilize no-replay tool expansion. Shark therefore provides a compact route for adapting global tool structure while preserving a fixed executor. 
+
+# References 
+
+De Lange, M.; Aljundi, R.; Masana, M.; Parisot, S.; Jia, X.; Leonardis, A.; Slabaugh, G.; and Tuytelaars, T. 2022. A Con-tinual Learning Survey: Defying Forgetting in Classification Tasks. IEEE Transactions on Pattern Analysis and Machine Intelligence , 44(7): 3366–3385. Erdogan, L. E.; Lee, N.; Kim, S.; Moon, S.; Furuta, H.; Anu-manchipalli, G.; Keutzer, K.; and Gholami, A. 2025. Plan-and-Act: Improving Planning of Agents for Long-Horizon Tasks. In Proceedings of the 42nd International Confer-ence on Machine Learning , volume 267 of Proceedings of Machine Learning Research , 15419–15462. Gao, X. 2026. Compositional Skill Routing for LLM Agents: Decompose, Retrieve, and Compose. arXiv:2606.18051. Hao, S.; Liu, T.; Wang, Z.; and Hu, Z. 2023. ToolkenGPT: Augmenting Frozen Language Models with Massive Tools via Tool Embeddings. In Advances in Neural Information Processing Systems , volume 36, 45870–45894. Huang, J.; Parthasarathi, P.; Rezagholizadeh, M.; and Chan-dar, S. 2024. Towards Practical Tool Usage for Continually Learning LLMs. arXiv:2404.09339. IBM Granite Team. 2026. Granite-4.1-3B. https:// huggingface.co/ibm-granite/granite-4.1-3b. Hugging Face model repository, accessed July 29, 2026. Jia, J.; and Li, Q. 2026. AutoTool: Efficient Tool Selection for Large Language Model Agents. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 40, 31265– 31273. Kim, S.; Moon, S.; Tabrizi, R.; Lee, N.; Mahoney, M. W.; Keutzer, K.; and Gholami, A. 2024. An LLM Compiler for Parallel Function Calling. In Proceedings of the 41st Inter-national Conference on Machine Learning , volume 235 of 
+
+Proceedings of Machine Learning Research , 24370–24391. LangChain, Inc. 2026. LangChain: The Agent Engineer-ing Platform. https://github.com/langchain-ai/langchain. GitHub repository, accessed July 29, 2026. Liu, Y.; Peng, X.; Cao, J.; Bo, S.; Zhang, Y.; Zhang, X.; Cheng, S.; Wang, X.; Yin, J.; and Du, T. 2025. Tool-Planner: Task Planning with Clusters across Multiple Tools. In Inter-national Conference on Learning Representations , volume 2025, 50983–51031. Lu, J.; Holleis, T.; Zhang, Y.; Aumayer, B.; Nan, F.; Bai, H.; Ma, S.; Ma, S.; Li, M.; Yin, G.; Wang, Z.; and Pang, R. 2025. ToolSandbox: A Stateful, Conversational, Interactive Evaluation Benchmark for LLM Tool Use Capabilities. In 
+
+Findings of the Association for Computational Linguistics: NAACL 2025 , 1160–1183. Meta AI. 2024. Llama-3.2-3B-Instruct. https://huggingface. co/meta-llama/Llama-3.2-3B-Instruct. Hugging Face model repository, accessed July 29, 2026. Mistral AI. 2025. Mistral-Small-3.1-24B-Instruct-2503. https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503. Hugging Face model repository, ac-cessed July 29, 2026. Patil, S. G.; Mao, H.; Yan, F.; Ji, C. C.-J.; Suresh, V.; Stoica, I.; and Gonzalez, J. E. 2025. The Berkeley Function Calling Leaderboard (BFCL): From Tool Use to Agentic Evaluation of Large Language Models. In Proceedings of the 42nd In-ternational Conference on Machine Learning , volume 267 of 
+
+Proceedings of Machine Learning Research , 48371–48392. Qin, Y.; Liang, S.; Ye, Y.; Zhu, K.; Yan, L.; Lu, Y.; Lin, Y.; Cong, X.; Tang, X.; Qian, B.; Zhao, S.; Hong, L.; Tian, R.; Xie, R.; Zhou, J.; Gerstein, M.; Li, D.; Liu, Z.; and Sun, M. 2024. ToolLLM: Facilitating Large Language Models to Master 16000+ Real-world APIs. In International Con-ference on Learning Representations , volume 2024, 9695– 9717. Roucher, A.; Villanova del Moral, A.; Wolf, T.; von Werra, L.; and Kaunismäki, E. 2025. smolagents: A Smol Li-brary to Build Great Agentic Systems. https://github.com/ huggingface/smolagents. GitHub repository, accessed July 29, 2026. Schick, T.; Dwivedi-Yu, J.; Dessì, R.; Raileanu, R.; Lomeli, M.; Hambro, E.; Zettlemoyer, L.; Cancedda, N.; and Scialom, T. 2023. Toolformer: Language Models Can Teach Them-selves to Use Tools. In Advances in Neural Information Processing Systems , volume 36, 68539–68551. Si, S.; Zhao, H.; Luo, K.; Chen, G.; Qi, F.; Zhang, M.; Chang, B.; and Sun, M. 2026. A Goal Without a Plan Is Just a Wish: Efficient and Effective Global Planner Training for Long-Horizon Agent Tasks. In Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , 13086–13113. Wang, R.; Han, X.; Ji, L.; Wang, S.; Baldwin, T.; and Li, H. 2025a. ToolGen: Unified Tool Retrieval and Calling via Generation. In International Conference on Learning Rep-resentations , volume 2025, 73473–73498. Wang, Z. Z.; Mao, J.; Fried, D.; and Neubig, G. 2025b. Agent Workflow Memory. In Proceedings of the 42nd Inter-national Conference on Machine Learning , volume 267 of 
+
+Proceedings of Machine Learning Research , 63897–63911. Wei, X.; Dong, Y.; Wang, X.; Zhang, X.; Zhao, Z.; Shen, D.; Xia, L.; and Yin, D. 2026. Beyond ReAct: A Planner-Centric Framework for Complex Tool-Augmented LLM Reasoning. In Proceedings of the AAAI Conference on Artificial Intelli-gence , volume 40, 33845–33853. Wu, Q.; Bansal, G.; Zhang, J.; Wu, Y.; Li, B.; Zhu, E.; Jiang, L.; Zhang, X.; Zhang, S.; Liu, J.; Awadallah, A.; White, R. W.; Burger, D.; and Wang, C. 2024a. AutoGen: Enabling Next-Gen LLM Applications via Multi-Agent Conversations. In First Conference on Language Modeling .Wu, X.; Shen, Y.; Shan, C.; Song, K.; Wang, S.; Zhang, B.; Feng, J.; Cheng, H.; Chen, W.; Xiong, Y.; and Li, D. 2024b. Can Graph Learning Improve Planning in LLM-based Agents? In Advances in Neural Information Processing Systems , volume 37, 5338–5383. Xu, B.; Peng, Z.; Lei, B.; Mukherjee, S.; Liu, Y.; and Xu, D. 2023. ReWOO: Decoupling Reasoning from Observations for Efficient Augmented Language Models. arXiv:2305.18323. Yang, A.; Li, A.; Yang, B.; Zhang, B.; Hui, B.; Zheng, B.; Yu, B.; Gao, C.; Huang, C.; Lv, C.; Zheng, C.; Liu, D.; Zhou, F.; Huang, F.; Hu, F.; Ge, H.; Wei, H.; Lin, H.; Tang, J.; Yang, J.; Tu, J.; Zhang, J.; Yang, J.; Yang, J.; Zhou, J.; Zhou, J.; Lin, J.; Dang, K.; Bao, K.; Yang, K.; Yu, L.; Deng, L.; Li, M.; Xue, M.; Li, M.; Zhang, P.; Wang, P.; Zhu, Q.; Men, R.; Gao, R.; Liu, S.; Luo, S.; Li, T.; Tang, T.; Yin, W.; Ren, X.; Wang, X.; Zhang, X.; Ren, X.; Fan, Y.; Su, Y.; Zhang, Y.; Zhang, Y.; Wan, Y.; Liu, Y.; Wang, Z.; Cui, Z.; Zhang, Z.; Zhou, Z.; and Qiu, Z. 2025. Qwen3 Technical Report. arXiv:2505.09388. Yao, S.; Zhao, J.; Yu, D.; Du, N.; Shafran, I.; Narasimhan, K.; and Cao, Y. 2023. ReAct: Synergizing Reasoning and Acting in Language Models. In The Eleventh International Conference on Learning Representations .Ye, J.; Du, Z.; Yao, X.; Lin, W.; Xu, Y.; Chen, Z.; Wang, Z.; Zhu, S.; Xi, Z.; Yuan, S.; Gui, T.; Zhang, Q.; Huang, X.; and Chen, J. 2025. ToolHop: A Query-Driven Benchmark for Evaluating Large Language Models in Multi-Hop Tool Use. In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , 2995–3021. Zhang, Q.; Hu, C.; Upasani, S.; Ma, B.; Hong, F.; Kamanuru, V.; Rainton, J.; Wu, C.; Ji, M.; Li, H.; Thakker, U.; Zou, J.; and Olukotun, K. 2026. Agentic Context Engineering: Evolv-ing Contexts for Self-Improving Language Models. In The Fourteenth International Conference on Learning Represen-tations .Zhuang, H.; Weng, Z.; Wei, H.; Xie, R.; Toh, K.-A.; and Lin, Z. 2022. ACIL: Analytic Class-Incremental Learning with Absolute Memorization and Privacy Protection. In 
+
+Advances in Neural Information Processing Systems , vol-ume 35, 11602–11614. 
+
+# A Reproducibility Details 
+
+Evaluation Scope and Benchmark Construction 
+
+The static ToolSandbox and ToolHop studies use transductive adaptation over a fixed deployment-task population. Tool-Sandbox scenarios densely reuse a small shared stateful reg-istry, producing strongly entangled tool stages; ToolHop con-tains a large, mostly query-specific inventory with sparse reuse, producing highly imbalanced stages. We therefore use these benchmarks for static evaluation and BFCL for con-trolled continual releases. We use all 91 ToolSandbox base scenarios that do not require RapidAPI, scored with its offi-cial milestone-minus-minefield similarity. Every ToolSand-box candidate rollout and scored episode begins from the canonical initial state. ToolHop contributes 995 multi-hop tasks; a static abstract-syntax-tree audit removes five tasks that invoke file, dynamic-code, or network primitives, leav-ing 990 tasks scored by answer accuracy. 
+
+BFCL-stream Construction 
+
+BFCL-stream is our continual tool-release protocol derived from BFCL v4 multi-turn base, not the official leader-board evaluation. The public package contains one reference stream. We split whole conversations before scheduling re-leases. The training, validation, and heldout partitions con-tain 140, 30, and 30 conversations, respectively, correspond-ing to 513, 110, and 111 turns. No conversation appears in more than one partition. 
+
+When does a task become available? We use only train-ing conversations to choose the tool-release order. At each step, we activate the missing tool set that releases the most new training conversations per added tool, with a determin-istic tie-break. Any remaining slots in the checkpoint budget are filled with tools with the smallest immediate effect on releases. A conversation is eligible only when every tool re-quired by its reference calls is active. Each update uses newly eligible training conversations, and evaluation covers all el-igible heldout conversations. A new conversation may use tools introduced earlier. This reuses tools, not past training conversations. Active Train Heldout Checkpoint tools conv. conv. turns Startup 52 59 14 58 Increment 1 77 84 16 66 Increment 2 103 115 23 90 Increment 3 128 140 30 111 Table 8: Cumulative BFCL stream composition for the re-leased reference configuration. Counts describe data avail-ability, not scores. For the main continual experiment, Qwen3-32B proposes three candidate routes and frozen Qwen3-4B verifies the can-didates on the newly released training tasks. The Positive-hard rule selects the highest-reward positive route for each task. The head-level update-frequency diagnostic instead uses training reference-prefix targets. Validation is used for model selection; heldout reference calls are used only for eligibility and evaluation. These counts are cumulative and describe the released reference configuration. The three schedules share the same 52-tool Startup and the same final population. They introduce the remaining 76 tools in 3, 16, or 76 releases. A release can introduce a tool without making a new training conversation eligible. The BFCL-stream release provides the splits, tool schedules, and original task identifiers. 
+
+Models, Complete Configuration, and Outcome-Supervised Targets 
+
+The matched family study uses Qwen3-4B, Granite-4.1-3B, and Llama-3.2-3B-Instruct. The scaling study uses Qwen3-1.7B, Qwen3-4B, and Qwen3-8B. Qwen3-32B pro-poses candidates for ToolSandbox, ToolHop, and BFCL. The teacher ablation replaces Qwen3-32B with Qwen3-30B-A3B-Instruct-2507 or Mistral-Small-3.1-24B-Instruct-2503 while holding the Qwen3-4B executor fixed. For each static task, the teacher produces one candidate in each of three rounds. After target-executor execution, consec-utive duplicate actions are collapsed and duplicate canonical tool plans are removed. Positive-hard retains the candidate with highest positive benchmark reward; ties favor an earlier proposal round and then a fixed lexical key. Tasks without positive support contribute no examples to the shared ridge fit. The complete configuration uses this target rule with the prefix-conditioned Sequential planning head and Adaptive renderer. The teacher is absent at deployment. 
+
+Planning Serialization and Semantic Prior 
+
+The action registry assigns each tool a persistent special to-ken of the form <|action_NNNN|> ; existing assignments remain fixed when the registry expands. The planning tok-enizer also registers plan-start and plan-end tokens. These tokens provide a one-token prefix representation and index the corresponding planning-head columns. They remain in-ternal to planning serialization; the native LM head produces ordinary function calls. Token embeddings are initialized de-ToolHop Accuracy ToolSandbox Similarity Method 1.7B 4B 8B 1.7B 4B 8B ReAct 35 .29 ±0.53 44 .21 ±0.34 52 .49 ±0.37 22 .30 ±1.11 22 .94 ±0.62 23 .23 ±1.07                                           
+
+> ReWOO 36 .06 ±0.08 46 .26 ±0.22 51 .28 ±0.27 23 .15 ±0.03 23 .16 ±0.02 23 .05 ±0.06
+> GNN4TaskPlan 30 .00 ±0.14 40 .84 ±0.05 49 .53 ±0.05 17 .56 ±1.13 29 .52 ±1.69 34 .27 ±0.35
+> Tool-Planner Fail 45 .29 ±0.52 50 .34 ±0.19 Fail 35 .61 ±1.53 35 .67 ±1.77
+> AWM Fail 41 .14 ±1.51 50 .37 ±2.17 Fail 27 .73 ±2.24 30 .07 ±1.97
+> ACE 21 .89 ±0.47 45 .25 ±0.08 54 .07 ±0.17 11 .98 ±0.56 27 .64 ±2.55 31 .02 ±1.45
+> EAGLET 37 .61 ±0.10 45 .76 ±0.33 55 .05 ±0.44 14 .13 ±0.35 28 .36 ±0.46 26 .44 ±1.14
+> Shark 43 .94 ±0.29 52 .90 ±0.21 59 .43 ±0.21 27 .55 ±0.66 38 .93 ±1.36 38 .25 ±0.75
+
+Table 9: Complete numerical results for the main-paper Qwen3 scaling figure, in percent (mean ± population standard deviation over three seeds). At 1.7B, AWM exhausted the completion budget or produced inactive tools, while Tool-Planner emitted unparsable toolset keys; these protocol-final failures are marked Fail. terministically from the mean pretrained subword embedding of the canonical tool name, with underscores rendered as spaces. The plan-start and plan-end embeddings use the de-scriptors action plan and end pipeline . All model parameters remain frozen after this initialization. For task x, visible schemas Tk, and action prefix a<ℓ , the feature input is 
+
+Φ( x, Tk, a <ℓ ) = Chat( x, Tk) ∥ τstart ∥ a1 · · · aℓ−1, (15) where Chat is the model’s native function-calling serializa-tion of the user task and all visible tool schemas. Fitting and inference use the same template. The final-layer state at the last non-padding prefix token is ℓ2-normalized and augmented with a scalar bias feature. Let ea be the normalized frozen embedding of action to-ken a. The semantic-prior column is w0,a = α[ea; 0] , with a zero bias entry. The plan-end column follows the same con-struction from its initialized token embedding. New actions use this rule when their columns are appended. Static experi-ments use α = 0 .1; BFCL fixes α = 0 from Startup onward, as listed in Table 10. The static BP-Linear and BP-MLP controls use the same frozen features, targets, semantic prior, vocabulary, renderer, and executor as the analytic head. Both optimize squared error with AdamW for 500 epochs at learning rate 10 −3 and weight decay 10 −4; BP-MLP has one 256-unit hidden layer. In the BFCL frequency control, AdamW state persists across updates, while validation-fixed learning rate, regularization, and cumulative step budget are shared across schedules; steps are apportioned by newly released positive prefixes. 
+
+Roadmap Rendering, KV-Cache Reuse, and Runtime Adapters 
+
+The planning head emits identifiers only. A benchmark adapter maps them back to tool names and appends one Adaptive, non-binding roadmap to the task. ToolSandbox, ToolHop, and BFCL use the same guidance policy: preserve the predicted global order as a prior, execute the next applica-ble tool, permit observation-grounded skipping, repetition, or reordering, and stop when the task is complete. Benchmark adapters change tool-name mapping and native input serial-ization without changing this policy. The canonical renderer is: 
+
+Likely tool pipeline: t1 → · · · → tL. Treat this as a non-binding global plan, not a script. Ground every call in the task and latest observation. Execute only the next applicable tool; skip, repeat, or reorder steps when the observed state requires it, and stop as soon as the task is complete. Omit ungrounded optional arguments and never invent null values or placeholders. 
+
+Tool calls and stopping remain under the executor’s native policy. The task and visible tool schemas form the shared prefix for both branches. Cache-aware serving stores its KV state before appending the plan-start token. The planning branch extends this state with predicted action tokens until END . Ex-ecution restores the stored prefix state, appends the rendered roadmap, and continues with the native LM head. Environ-ment observations extend the execution branch through the model’s ordinary chat serialization. For the engineering-runtime study, Qwen3-4B is placed behind LangChain Agent, AutoGen Assistant, or smolagents tool calling (LangChain, Inc. 2026; Wu et al. 2024a; Roucher et al. 2025). Each runtime’s native loop is compared with the same loop after the Adaptive roadmap is appended to the user task. Tools, completion budget, evaluator, task order, and decoding seed are synchronized. Runtime exceptions and malformed calls remain zero-score tasks. 
+
+Baselines, Adaptation Budgets, and Statistics 
+
+All comparisons preserve the released planning or adapta-tion core and replace only the executor/environment bound-ary needed to run the common benchmark. Before static scoring, methods that learn cross-task state receive one com-plete, method-native adaptation pass over the same trans-ductive population. AWM retains workflows selected from its collected trajectories; GNN4TaskPlan-SGC constructs its schema- and task-conditioned tool graph; Tool-Planner builds its released clustering and ordering state; ACE re-fines its textual playbook from the feedback consumed by its released update rule; EAGLET uses the released super-vised global-planner variant, EAGLET-SFT; and Shark fits its planning head from positive target-executor outcomes. Each method constructs its released native adaptation state within this pass. The protocol matches the adaptation popu-Setting Static ToolSandbox/ToolHop BFCL continual Ridge λ 10 −3 10 −3                   
+
+> Semantic-prior scale 0.10from Startup onward Maximum actions 812 Routing feature Last layer, last token Last layer, last token ( d= 2561 )Target source Positive target-executor outcomes Positive target-executor outcomes Planning structure Prefix-conditioned Sequential head Prefix-conditioned Sequential head Roadmap renderer Adaptive Adaptive RLS-specific discount γ–0.9per main-stream increment Protocol seeds Seed 0, Seed 1, Seed 2
+
+Table 10: Action-head settings. The RLS discount applies to the analytic updater. The main-stream discount was selected on validation from {1.0, 0.9, 0.5}.lation, executor, active registry, evaluator, task denominator, and one-pass opportunity, then freezes every cross-task ar-tifact before scoring. At each BFCL release, adaptive base-lines process the newly available training conversations once and retain their prior cross-task state for cumulative held-out scoring. EAGLET updates its planner from the newly released training conversations. ReWOO uses its released Planner–Worker–Solver structure: the Planner emits a fixed 
+
+Plan/#E evidence program, Workers execute its bound tools, and the Solver consumes the resulting evidence log. ReAct receives the task and active tool schemas and performs native interleaved reasoning, actions, and observations. Nei-ther ReWOO nor ReAct learns cross-task state before scor-ing. In the matched-family study, AWM on Llama ToolHop exhausted its completion budget and emitted inactive tools; this protocol-final failure is reported as Fail. “Native” de-notes the unaugmented tool-use loop of the corresponding runtime. For seed scores s1, s 2, s 3, tables report ¯s = 13
+
+P 
+
+> i
+
+si
+
+and population standard deviation 
+
+q 13
+
+P
+
+> i
+
+(si − ¯s)2. BFCL checkpoint scores are cumulative over all released held-out conversations. With checkpoint score sj and active-tool count mj , normalized AULC is 
+
+AULC = 1
+
+mK − m0
+
+> K−1
+
+X
+
+> j=0
+
+sj + sj+1 
+
+2 (mj+1 − mj ). (16) 
+
+# B Ablation Implementation Details 
+
+All ablations follow the corresponding main-paper setting. Unless stated otherwise, they keep the task set, frozen execu-tor, action vocabulary, feature extractor, evaluator, decoding seeds, and completion budget fixed, and alter only the com-ponent named by the ablation. 
+
+Teacher and Target Construction 
+
+The teacher ablation uses Qwen3-4B as the executor on the same 91 ToolSandbox scenarios. It substitutes only the pro-posal model among Qwen3-30B-A3B, Mistral-Small-3.1-24B, and Qwen3-32B. Every teacher receives the same vis-ible schemas and produces one candidate in each of three rounds. Candidates are canonicalized, executed by the tar-get model, scored by ToolSandbox similarity, and passed     
+
+> Teacher ToolSandbox similarity Qwen3-30B-A3B 31 .40 ±2.22
+> Mistral-Small-3.1-24B 36 .92 ±1.05
+> Qwen3-32B 38 .93 ±1.36
+
+Table 11: Proposal-source ablation for Qwen3-4B. Values are percentages reported as mean ± population standard de-viation over three seeds.     
+
+> Training signal Target construction Single hard teacher Retain the first candidate in the deterministic order and assign unit weight to every prefix target. No execution outcome is used for se-lection. All unfiltered Retain every valid candidate and assign unit weight to every prefix target, irrespective of the candidate’s observed similarity. Positive-hard Among candidates with positive similarity, retain the highest-scoring tool plan. Ties fa-vor the earlier proposal round and then the fixed lexical key. A task with no positive can-didate contributes no fitted target and is han-dled only by the semantic prior.
+
+Table 12: Exact target-construction rules for the ToolSandbox supervision ablation. Each retained tool plan is expanded into empty, intermediate, and terminal prefix targets as defined in the main paper. through the same Positive-hard selector. The analytic head, Adaptive renderer, and three executor decoding seeds are unchanged, isolating proposal-source quality after matched outcome verification. For the target ablation, a valid candidate must have com-pleted collection successfully and contain a nonempty tool plan. Candidates are grouped by normalized task identifier and ordered deterministically by proposal round, within-round sample index, and canonical tool plan. The three target rules are: The three rules use the same collected candidate pool, frozen routing features, prior-centered ridge solver, and ren-derer. Positive-hard is the complete Shark configuration re-ported in the main results. Training signal ToolSandbox similarity Single hard teacher 34 .76 ±2.76   
+
+> All unfiltered 36 .30 ±1.17
+> Positive-hard 38 .93 ±1.36
+
+Table 13: Outcome-target ablation for Qwen3-4B. Values are percentages reported as mean ± population standard devia-tion over three seeds.           
+
+> Renderer Execution guidance Full-plan roadmap Present the complete plan as global context. Before each call, check the current state and argument availability; do not execute future tools early, repeat completed calls, or call a tool solely because it is listed. Guarded re-assess Add strict grounding, registered-tool, and valid-JSON constraints. After every observa-tion, reassess the next listed tool and skip it when it is no longer applicable. Guarded stop Treat order as a soft prior, but skip a listed step only when the latest observation establishes that it is unnecessary. Stop immediately once the task is complete. Guarded soft Treat the roadmap as non-binding. Fol-low its order when applicable, but permit observation-grounded skipping or reordering while retaining strict tool-name and JSON constraints. Adaptive Execute only the next applicable tool; per-mit skipping, repetition, or reordering as state changes; stop when complete; and omit un-grounded optional arguments, null values, and placeholders.
+
+Table 14: Renderer variants used in the ToolSandbox abla-tion. The predicted tool plan, executor, tools, and evaluator are identical across rows.       
+
+> Roadmap renderer ToolSandbox similarity Full-plan roadmap 34 .96 ±0.09
+> Guarded reassess 35 .95 ±1.03
+> Guarded stop 36 .15 ±1.56
+> Guarded soft 37 .33 ±0.45
+> Adaptive 38 .93 ±1.36
+
+Table 15: Roadmap-renderer ablation for Qwen3-4B. Values are percentages reported as mean ± population standard de-viation over three seeds. 
+
+Roadmap Renderer Variants 
+
+The renderer ablation holds the predicted ToolSandbox plan fixed across variants. Only the instruction that mediates be-tween the predicted identifiers and native function calling changes: 
+
+Sequential-Structure Controls 
+
+The ToolHop structure study starts from the Qwen3-4B Shark plans in the main table. For each task, every control       
+
+> Planning structure ToolHop accuracy Sequential planning head 52 .90 ±0.21
+> Unordered top-ktools 47 .21 ±0.24
+> Independent scores, no prefix 48 .08 ±0.41
+> Shuffled predicted tool plan 45 .08 ±0.19
+
+Table 16: Planning-structure ablation for Qwen3-4B. Values are accuracy percentages reported as mean ± population standard deviation over three seeds. preserves the source plan length. A single frozen-backbone feature is extracted from the empty action prefix, and the trained planning head scores all active non-END actions from that feature. 
+
+Independent scores, no prefix. Select the top-k active tools under the empty-prefix scores, where k is the source plan length. Emit them in descending score order, breaking ties by stable action index. 
+
+Unordered top-k tools. Use the same top-k tool multiset, sort tool names lexically, and render them explicitly as an unordered set rather than a route. 
+
+Shuffled predicted tool plan. Apply a fixed task-conditioned non-identity permutation to the source sequen-tial plan. If the permutation leaves the route unchanged, rotate it by one position. Length and tool multiset are preserved; routes shorter than two actions or containing only one re-peated action remain unchanged. All three controls use the same executor and evaluation protocol as the Sequential-head configuration. 
+
+Head Optimizer and Update Frequency 
+
+The static head ablation uses Qwen3-4B on ToolSandbox. Analytic/RLS, BP-Linear, and BP-MLP receive identical frozen features, Positive-hard prefix targets, semantic prior, action vocabulary, Adaptive renderer, and executor. BP-Linear optimizes the same prior-centered linear map as the analytic head. BP-MLP adds one 256-unit hidden layer. Both BP controls use squared error, AdamW, 500 epochs, learn-ing rate 10 −3, weight decay 10 −4, and a fixed optimizer initialization. The Analytic/RLS row uses the complete main configuration. The BFCL frequency study reuses a single Startup check-point per head and keeps the post-Startup training popula-tion and tool order fixed across 3, 16, and 76 scheduled re-leases. The reference implementation fits the merged Startup from training reference-prefix targets and updates on newly released training reference prefixes. Analytic/RLS applies 
+
+γ = 0 .9 to each nonempty continuation, without rescaling by granularity; a release with no training examples leaves the analytic matrices unchanged. BP heads retain AdamW state. None of the heads replays earlier training examples. We score free-running reference-plan exact match on re-leased heldout turns. The final denominator is 111 turns for every schedule. This head-level metric measures agreement with the reference plan, whereas the main continual table measures conversation-level execution success. Let at,c denote exact match on cohort c at checkpoint 
+
+t, beginning with the checkpoint tc at which that cohort becomes available and ending at T . Final Startup retention is aT, 0, and Startup drop is a0,0 − aT, 0. We compute average forgetting and backward transfer as 
+
+FGT = 1
+
+|C| 
+
+X
+
+> c∈C
+
+
+
+max  
+
+> tc≤t≤T
+
+at,c − aT,c 
+
+
+
+,
+
+BWT = 1
+
+|C| 
+
+X
+
+> c∈C
+
+(aT,c − atc,c ) ,
+
+(17) where C contains all acquired heldout cohorts. Negative Startup drop and positive BWT denote improvement after later updates. 
+
+Framework Composition and Llama-3.2 Diagnostic 
+
+The direct-executor Shark row in the framework study uses the complete Qwen3-4B ToolSandbox configuration. For LangChain, AutoGen, and smolagents, the native row and its 
+
++Shark counterpart share the same runtime, tool registry, model, task order, evaluator, completion budget, and decod-ing seed; the latter changes only by appending the Adaptive roadmap to the runtime’s native input. For the crossed roadmap-generator–executor intervention, each fitted head remains attached to its own compatible frozen backbone. The Qwen3-4B generator or Llama-3.2-3B generator produces the roadmap, which is then passed to either frozen executor. The fitted heads, 91 ToolSandbox tasks, active tool registry, Adaptive renderer, decoding seeds, completion budget, official evaluator, and task denominator remain fixed after crossing. The Llama-3.2 diagnostic replays the same 273 Qwen3-32B teacher proposals through Qwen3-4B, Granite-4.1-3B, and Llama-3.2-3B. Positive support counts tasks with at least one positive-similarity execution. Zero-call is the fraction of nonduplicate valid proposals for which the executor com-pletes no successful tool call. Action realization is the fraction of proposed actions that the executor successfully realizes. Reusing proposals isolates executor realization from teacher proposal quality. 
+
+# C Derivations and Analytic Update Details 
+
+Prior-Centered Ridge Solution 
+
+Suppressing the stage index k, let H ∈ Rn×d contain frozen prefix features, Y ∈ Rn×|A k | contain action targets, D ⪰ 0
+
+be diagonal example weights, and W 0 ∈ Rd×|A k | be the semantic prior. The objective is 
+
+L(W ) = D1/2(HW − Y ) 2
+
+> F
+
++λ ∥W − W 0∥2 
+
+> F
+
+. (18) Set ∆ = W − W 0 and eY = Y − HW 0. Differentiation gives 
+
+∇∆L = 2 H⊤D(H∆ − eY ) + 2 λ∆. (19) Equating the gradient to zero yields 
+
+(H⊤DH + λI)∆ = H⊤D eY , (20) and therefore 
+
+W ∗ = W 0+( H⊤DH +λI)−1H⊤D(Y −HW 0). (21) For Positive-hard, D = I. When n < d , define ¯H =
+
+D1/2H and ¯Y = D1/2 eY and use 
+
+∆ = ¯H⊤( ¯H ¯H⊤ + λIn)−1 ¯Y , (22) which replaces a d × d solve with an n × n solve. For the unweighted case, the inverse information matrix is 
+
+P = ( H⊤H + λId)−1 (23) 
+
+P = λ−1h
+
+Id − H⊤(HH ⊤ + λIn)−1H
+
+i
+
+. (24) 
+
+Recursive Least Squares from Sherman–Morrison 
+
+Following the main-paper notation, the continual analytic state is Sk = ( W , P ); stage subscripts are suppressed in the update equations below. The inverse information matrix is P = A−1. Adding one prefix pair (h, y) changes A to 
+
+A + hh ⊤. Sherman–Morrison gives 
+
+(A + hh ⊤)−1 = P − P hh ⊤P
+
+1 + h⊤P h . (25) Defining κ = P h /(1+ h⊤P h ) produces the standard multi-output update 
+
+W + = W + κ(y − h⊤W ), (26) 
+
+P + = P − κh ⊤P . (27) A weighted observation is handled by replacing (h, y) with 
+
+(√wh, √wy). With P 0 = λ−1I and W 0 as the initial weights, induction over observations with fixed features and action vocabulary recovers the joint ridge solution exactly when γ = 1 .For an update batch B = {(hj , yj )}nb
+
+> j=1
+
+, set P (0) =
+
+P /γ and W (0) = W , then apply the rank-one equations above in order for j = 1, . . . , n b. The retained state is 
+
+(W (nb), P (nb)), matching the batch-indexed recursion in the main paper. Thus γ < 1 favors recent prefixes, whereas 
+
+γ = 1 preserves exact joint-fitting equivalence. 
+
+Expanding the Action Vocabulary 
+
+When new tools arrive, their stable identifiers append columns to W without changing existing indices. New columns are initialized from the semantic prior, or from zero in the BFCL configuration. Because the shared inverse infor-mation matrix P operates on routing features rather than ac-tion indices, it requires no expansion. At stage k, the retained state costs O(d|A k| + d2) scalars: W ∈ Rd×|A k | stores the action map and P ∈ Rd×d stores second-order routing statis-tics. For BFCL, d = 2561 , so P contains 6,558,721 scalars. This state is the explicit sufficient-statistic cost of replay-free analytic updating; the learner retains no task text, tool plans, or historical feature vectors. Tool Retirement and Renaming 
+
+Available continual tool-use benchmarks specify additive re-leases but do not provide validated retirement or renaming episodes. We therefore evaluate expansion and give the cor-responding analytic operators for retirement and renaming rather than introduce a synthetic protocol. A retired tool can be removed from the active mask and its output column can be dropped from W . The feature-space statistic P is shared across output columns and requires no dimensional change. This operation removes the tool from future plans; the downdate below additionally supports exact historical removal. For fixed features and action vocabulary, historical batch removal reverses the addition of that batch’s sufficient statis-tics. The equations below use an undiscounted aggregate; with discounting, the removed terms must carry their effec-tive historical weights. For release batch b, define 
+
+Γb = H⊤ 
+
+> b
+
+DbHb, Cb = H⊤ 
+
+> b
+
+Db(Y b − HbW 0). (28) The aggregate normal matrix is Λ = λI + P 
+
+> b
+
+Γb, with 
+
+C = P 
+
+> b
+
+Cb and W = W 0 + Λ−1C. Removing batch r
+
+gives 
+
+Λ−r = Λ − Γr , C−r = C − Cr , (29) 
+
+W −r = W 0 + Λ−1 
+
+> −r
+
+C−r . (30) If Λ−r remains positive definite and Dr is invertible, Wood-bury gives the inverse information downdate: 
+
+P −r = P + P H ⊤
+
+> r
+
+
+
+D−1 
+
+> r
+
+− Hr P H ⊤
+
+> r
+
+−1
+
+Hr P . (31) Storing per-release (Γb, Cb) is sufficient for the normal-equation reconstruction and avoids retaining raw task text or trajectories. Storing the corresponding feature–target rows additionally permits the direct Woodbury downdate. This op-tional state is needed only when exact historical unlearning is requested. A name-only change preserves the persistent action iden-tifier and planning-head column. Updating the identifier-to-name map changes the rendered tool name without refitting the head. A schema change that alters tool semantics is rep-resented as a new action version. These operators specify how the analytic state can support addition, retirement, and renaming.
