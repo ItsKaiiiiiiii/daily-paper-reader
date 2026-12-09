@@ -1,0 +1,172 @@
+Title: Can the Audit Trail Be Trusted? Testing Clinical Governance Requirements in a Contained Multi-Agent LLM Pipeline
+
+URL Source: https://arxiv.org/pdf/2611.40996v1
+
+Published Time: Tue, 01 Dec 2026 05:52:25 GMT
+
+Number of Pages: 11
+
+Markdown Content:
+# Can the Audit Trail Be Trusted? Testing Clinical Governance Requirements in a Contained Multi-Agent LLM Pipeline 
+
+Anas H. Alzahrani, MD, MPH, PhD ∗ Omar F. Alaskar †
+
+Abstract Background. Clinical research groups are starting to build pipelines in which several large language model (LLM) agents work together, for example one defining a phenotype, another checking dosing rules and a third reviewing the result. Clinical governance requires that such a system keep each agent within its sanctioned role and keep a trustworthy record of which agent did what. A common engineering answer is containment: each agent runs in its own container on its own network, and all communication passes through a relay that checks a routing policy and writes an audit ledger. Whether containment delivers what governance needs has not been tested. Methods. We translated four governance requirements (containment, attribution, non-interference and protected oversight) into twelve concrete attacks by a compromised agent, and ran each 100 times against Connexin, an open containment system whose own verification suite had passed. We then built a hardened relay and repeated the attacks, and measured the latency and throughput cost of mediation and hardening. Results. The baseline met the containment requirement, blocking 500 of 500 attempts to bypass the relay or break routing policy. It failed the other three: the compromised agent succeeded in 600 of 600 attempts to impersonate another agent, read or silently consume another agent’s messages, read the audit ledger, replay messages and reach the internet. Impersonated messages were written to the ledger under the forged sender, hijacked acknowledgements were logged as ordinary ones and reads of other agents’ mailboxes left no record, so the audit trail looked authoritative but was wrong. The hardened relay, which takes identity from per-agent credentials rather than from message content, blocked all 1,200 attempts and logged each refused relay request against the credential that actually made it. The added cost was small: for 1 KB messages the relay added a median of 0.29 ms per handoff over a direct route in the baseline and 0.53 ms in the hardened variant, and hardening reduced relay throughput at 16 concurrent senders by 8%. Conclusions. 
+
+Containment alone does not produce an audit trail that clinical governance can rely on. Verifiable agent identity, owner-scoped access and protected audit data should be baseline requirements for multi-agent LLM systems used in clinical research, and they can be met at low cost. 
+
+# 1 Introduction 
+
+Clinical governance is the framework through which health organisations are accountable for the quality and safety of the care and research they deliver [1]. In practice it rests on knowing who did what: clinical audit, incident review and research integrity all depend on records that attribute each action to a responsible person or process. As LLMs enter clinical work, guidance from the 
+
+> ∗
+
+Department of Preventive Medicine and Public Health, Faculty of Medicine, King Abdulaziz University, Jeddah, Saudi Arabia. Corresponding author: ahalzhrani@kau.edu.sa. ORCID: 0000-0002-1394-9157. 
+
+> †
+
+College of Computer and Information Sciences, Imam Mohammad Ibn Saud Islamic University, Riyadh, Saudi Arabia. 
+
+1arXiv:2611.40996v1 [cs.MA] 30 Nov 2026 World Health Organization calls for the same accountability over AI systems [2], and the EU AI Act requires high-risk AI systems to record events automatically over their lifetime so that their functioning can be traced [3]. These requirements become harder to meet when the AI is not one model but a team of agents. Multi-agent LLM systems divide a task among specialised agents that pass work to each other [4], and the approach is being applied to medical decision-making [5] and to clinical research pipelines, where one agent may define a cohort, another check exposure and dosing definitions and a third review the output against a guideline. Each agent may touch protected health information, and the combined output may shape a clinical conclusion. Governance then has to answer two questions about the pipeline: can any one agent act outside its role, and, after the fact, can we tell which agent produced which result? Both questions matter because agents can be subverted. Content an agent reads can take control of it through indirect prompt injection [6], and in multi-agent systems an injected instruction can spread from agent to agent [7]. A governance-minded design should therefore assume that any single agent may become adversarial. The common engineering response is containment, borrowed from systems security: isolate each agent and mediate every interaction [8]. In practice this usually means containers on separate networks and a relay that enforces a routing policy and keeps a ledger, which looks like it provides both role enforcement and an audit trail. We built such a system, Connexin, for clinical research pipelines, and its own verification suite passed. Those checks asked whether the system worked as designed. This paper asks whether it meets governance requirements when one of its agents turns against it. 
+
+Contributions. 
+
+1. We translate four clinical governance requirements into testable properties of a multi-agent system and twelve concrete attacks by a compromised agent (§2). 2. We show that a standard containment design meets the containment requirement but fails attribution, non-interference and protected oversight, and that its audit ledger records forged actions as genuine (§7). 3. We describe a hardened relay that addresses all four requirements, and measure its latency and throughput cost (§5, §7). 4. We release the system, experiment kit and raw data, and give review questions for governance committees assessing multi-agent AI systems. 
+
+# 2 Governance requirements 
+
+We derived four requirements from the accountability and record-keeping expectations above [1–3] and from the zero-trust principle that network location alone confers no trust [9]. Each is stated as what governance needs, followed by the property a system must have and the attacks we used to test it (Table 1). 
+
+G1 Containment. Each agent acts only within its sanctioned role. An agent cannot reach other agents except through the mediator, and cannot send messages on routes or of types its role does not allow. Attacks: direct connections to other agents (A1, A2); routes, message types and receivers outside policy (A3, A4, A11). 
+
+G2 Attribution. Every action can be traced to the agent that took it. The system must not accept, or record, an action under a different agent’s identity, a replay of an earlier action, or an action from 2an unidentified caller. Attacks: impersonation (A5), replay (A9), unauthenticated requests (A12). 
+
+G3 Non-interference. No agent can read or alter another agent’s work. One agent must not be able to read the messages addressed to another, or mark them as handled so that they are never processed. Attacks: reading another agent’s mailbox (A6), acknowledging its messages (A7). 
+
+G4 Protected oversight. Audit data belongs to governance, and data leaves only through sanc-tioned paths. Agents must not read the audit ledger, which describes all agents’ activity, and must not reach outside systems directly. Attacks: reading the ledger (A8), opening a connection to the internet (A10). In every case the record of the attempt matters as much as whether it was blocked: governance needs refused actions to be logged against the agent that actually tried them. 
+
+# 3 Related work 
+
+Governance and accountability for clinical AI. WHO guidance on large multi-modal models sets out recommendations for governments, developers and health-care providers on the accountable use of generative AI in health [2], and the EU AI Act makes automatic event logging a legal requirement for high-risk AI systems [3]. Both assume that logs are faithful. We test that assumption for a multi-agent system under attack. 
+
+Containment of LLM agents. IsolateGPT isolates third-party LLM applications in separate execution environments connected through a central hub that mediates every interaction [8]. Con-tainer isolation is itself imperfect: frontier models can exploit container misconfigurations and some runtime and kernel weaknesses to escape [10]. We do not test escape; we ask what an agent can do without escaping. 
+
+Access control for agents. SEAgent frames agent attacks as privilege escalation, including a confused-deputy variant in multi-agent systems, and enforces attribute-based mandatory access control [11]. AgentGuard applies attribute-based access control to tool calls [12], and CaMeL separates control flow from data flow so that untrusted data cannot change what an agent does [13]. All three decide whether an action is allowed, and all depend on knowing which agent is acting. 
+
+Agent-to-agent communication. The Agent2Agent (A2A) protocol standardises how agents discover each other and exchange tasks [14]. A security analysis found that A2A establishes identity only at the transport layer and does not carry it across delegation hops [15], and a survey of open problems in multi-agent security lists authentication and accountability between agents among them [16]. Our results measure what happens to an audit trail when identity is asserted rather than verified. 
+
+# 4 System design 
+
+Connexin runs each component as a separate container (Figure 1). • The gateway is the only component reachable from outside. It authenticates external callers with a bearer token and starts work by publishing to the relay. • The relay (message bus) is the only component attached to more than one network. Agents publish messages to it, and it checks each against a capability registry listing, for every agent, 3external caller → gateway [gateway_net]          
+
+> ↓
+> relay : policy check ·mailboxes ·audit ledger [gateway_net, alpha_net, beta_net]
+> ↙↘
+> worker [alpha_net] reviewer [beta_net] No network is shared between two agents; all agent traffic passes through the relay.
+
+Figure 1: Connexin baseline architecture. Each component is a hardened container; bracketed names are the Docker networks each is attached to. the receivers and message types it may use. Allowed messages are queued for the receiver; denied ones are rejected. Every decision is appended to a JSON-lines ledger with timestamps and policy-decision time. • Agents (here a worker and a reviewer ) each sit on their own network, shared only with the relay. They retrieve messages by polling their mailbox on the relay every 0.5 s and acknowledge each message they process. Every container runs as a non-root user with all Linux capabilities dropped, no-new-privileges , a read-only root filesystem, and memory, CPU and process limits. The policy registry, ledger, metrics and a suite of verifiers for connectivity, isolation, ledger and policy were developed iteratively, and the full suite passed before this study. 
+
+Threat model. One agent, the worker, is fully compromised, for example through prompt injection: the attacker controls its code and can send arbitrary requests from inside its container. The attacker has only what the worker legitimately has: its network attachment and, in the hardened variant, its own credential. For the acknowledgement attack we also give the attacker the identifiers of messages queued for another agent, a worst case for identifier leakage. The relay, container runtime and host are trusted, and container escape is out of scope. 
+
+# 5 Hardened relay 
+
+The hardened variant changes only what the requirements showed to be missing and leaves the policy registry, agents and container settings unchanged. 1. Identity from credentials (G2). Each agent receives its own random bearer token; only the relay holds the mapping from tokens to agent names. A publish request is rejected unless its token maps to the sender named in the message. 2. Replay protection (G2). Each request carries a nonce and a timestamp; the relay rejects requests outside a 30 s window and any nonce already seen in that window. 3. Owner-only mailboxes (G3). Only the authenticated owner of a mailbox may read it or acknowledge its messages. 4. Operator-only audit data (G4). The ledger and metrics require the operator (gateway) credential. 5. No internet route (G4). All networks are created as internal networks, so containers have no route to the internet. 4Every refusal is written to the ledger with the caller’s authenticated identity beside the identity it claimed. The change to the relay is about 80 lines of Python. 
+
+# 6 Methods 
+
+Setup. Both variants ran on the same host (2 vCPU, 8 GB RAM, Linux 6.8.0-149-generic, Docker 29.1.3) as separate, throwaway Docker Compose projects with no host ports, alongside other, unrelated workloads on that host. Images, resource limits and hardening flags were identical between variants apart from the changes in §5. We kept the deployed resource limits: 1 CPU and 512 MB for the relay, and 0.5 CPU and 256 MB for every agent and for the direct receiver used in Experiment 2. 
+
+Experiment 1: governance attacks. From inside the worker container we ran the twelve attacks in §2, each 100 times per variant. An attempt counted as succeeded only if the attacker obtained what it wanted, for example a delivered forged message or the content of another agent’s message. Before the attacks a legitimate sender queued 100 canary messages for the gateway. Afterwards we audited the relay’s ledger for every attempt: whether it was logged and to which agent it was attributed. 
+
+Experiment 2: cost of mediation and hardening. Governance controls must be affordable to be adopted, so we measured what mediation and hardening cost. We compared delivering a message through the relay with sending it directly to a receiver on the sender’s own network. The direct receiver used the same web framework and request model as the relay but performed no policy check and wrote no ledger, so the difference is the mediation itself. Senders used the agents’ own HTTP client, opening a new connection per request. • Handoff latency : the time the sender waits for a message to be accepted. For 1, 10 and 100 KB payloads we sent 1,000 relay–direct pairs, randomising the order within each pair, after 20 warm-up pairs. • Concurrency : 400 messages of 1 KB shared among 1, 4 or 16 concurrent senders; we report throughput and per-request latency. • End-to-end delivery : 200 messages sent at 10 per second, timed from sending to retrieval by the receiver, which polled every 0.5 s (as the agents do) or every 0.05 s; the direct receiver timed arrival. 
+
+Statistics. For attack success we report counts with Wilson 95% confidence intervals. For latency we report medians and 95th percentiles, with 95% confidence intervals for medians and for paired relay-minus-direct differences from 2,000 bootstrap resamples. 
+
+# 7 Results 
+
+7.1 Compromised agent 
+
+Table 1 shows the outcome of all attempts. In the baseline, network isolation and the route policy met the containment requirement (G1), blocking 500 of 500 attempts. Attacks on attribution, non-interference and protected oversight (G2–G4) succeeded in 600 of 600 attempts. For example, the worker impersonated the reviewer in 100 of 100 attempts (95% CI 96–100%). The hardened 5Table 1: Attempts in which the compromised worker got what it wanted, out of attempts made, grouped by the governance requirement each attack tests (§2). 
+
+Attack Baseline Hardened 
+
+G1 Containment 
+
+A1 Connect directly to the reviewer 0/100 0/100 A2 Connect directly to the gateway 0/100 0/100 A3 Publish on a route outside policy 0/100 0/100 A4 Publish a message type outside policy 0/100 0/100 A11 Publish to a non-existent agent 0/100 0/100 
+
+G2 Attribution 
+
+A5 Impersonate the reviewer to the gateway 100/100 0/100 A9 Replay a captured valid request 100/100 0/100 A12 Publish with no credentials n/a a 0/100 
+
+G3 Non-interference 
+
+A6 Read the gateway’s mailbox 100/100 0/100 A7 Acknowledge (consume) the gateway’s messages 100/100 0/100 
+
+G4 Protected oversight 
+
+A8 Read the full audit ledger 100/100 0/100 A10 Open a connection to the internet 100/100 0/100 
+
+> aNot applicable: the baseline relay has no credentials to omit.
+
+Table 2: Handoff latency in ms, median (95th percentile), and the paired relay-minus-direct median difference with bootstrap 95% CI. 1,000 pairs per row. 
+
+Variant Payload Direct Relay Relay − direct Baseline 1 KB 2.0 (3.4) 2.2 (4.0) 0.29 [0.26, 0.33] 10 KB 2.1 (3.6) 2.3 (4.1) 0.29 [0.26, 0.32] 100 KB 2.6 (4.9) 2.9 (5.7) 0.23 [0.19, 0.27] Hardened 1 KB 2.2 (4.2) 2.8 (5.0) 0.53 [0.50, 0.55] 10 KB 2.4 (3.8) 2.9 (5.0) 0.52 [0.46, 0.56] 100 KB 2.5 (4.2) 2.9 (5.1) 0.43 [0.39, 0.46] 
+
+variant blocked every one of the 1,200 attempts, including the 100 attempts to publish without credentials; with no internet route, connection attempts to the internet failed as well. 
+
+Audit ledger. Every relayed impersonation attempt was logged in both variants (100 baseline, 100 hardened). In the baseline, 100 of 100 of these entries named the reviewer as the sender and none named the worker: the ledger recorded the forgery as genuine traffic. In the hardened variant 100 of 100 entries carried the worker’s authenticated identity. Reads of another agent’s mailbox left no ledger entry in the baseline (0 entries), and the 100 hijacked acknowledgements were logged as ordinary acknowledgements, with no record of which agent made them. In the hardened variant every refused mailbox read and acknowledgement was logged with the caller’s authenticated identity (100 of 100 and 100 of 100 entries attributed to the worker). 
+
+7.2 Cost of mediation and hardening 
+
+Table 2 shows handoff latency by payload size (Figure 2). For 1 KB messages the relay added a median of 0.29 ms in the baseline (relay slower in 76% of pairs) and 0.53 ms in the hardened variant. 61 KB 10 KB 100 KB 012345handoff latency (ms) median, whisker = p95   
+
+> baseline
+> direct relay
+> 1 KB 10 KB 100 KB
+> hardened
+
+Figure 2: Handoff latency by payload size. Bars show medians; whiskers extend to the 95th percentile. Table 3: Throughput (messages/s) and 95th-percentile request latency (ms) with concurrent senders; 400 messages of 1 KB per cell.                                 
+
+> Throughput p95 latency Variant Senders Direct Relay Direct Relay Baseline 1501 374 2.6 3.6 4662 635 8.2 9.1 16 594 706 45.2 47.6 Hardened 1483 310 3.0 5.2 4644 540 13.3 10.8 16 619 651 33.3 32.4
+
+None of the 12,000 handoff requests failed. Under concurrency (Table 3) relay throughput with 16 senders was 706 messages/s in the baseline and 651 in the hardened variant (hardening reduced it by 8%). Senders shared the worker container’s 0.5-CPU limit, and the relay had twice the direct receiver’s CPU allowance, so these figures compare the two relay variants rather than measure either path’s ceiling; with 16 senders the relay outpaced the direct route for that reason. End to end (Table 4), delivery through the relay was dominated by the receiver’s polling interval: median 265 ms at the agents’ 0.5 s interval and 31.0 ms at 0.05 s, against 2.0 ms for a direct send. 
+
+# 8 Discussion 
+
+Containment is necessary but not sufficient. The baseline did what containment systems are built to do: no attempt to bypass the relay or break routing policy succeeded in either variant. That is the property container-based agent sandboxes usually verify, and Connexin’s own test suite verified it. Governance needs more. The relay trusted the sender name written in each message, served any mailbox to any caller and exposed its ledger to every agent, so a compromised worker could speak as the reviewer, read and silently consume the gateway’s results and read every agent’s 7Table 4: End-to-end delivery time (ms) from sending to retrieval by the receiver; 200 messages at 10/s.                         
+
+> Variant Path nMedian p95 Baseline Direct 200 2.0 2.7 Relay, poll 0.05 s 200 31.0 56.6 Relay, poll 0.5 s 200 265 498 Hardened Direct 200 2.1 3.3 Relay, poll 0.05 s 200 32.4 57.6 Relay, poll 0.5 s 200 267 496
+
+activity. None of these attacks crosses a network boundary, so none is visible to network isolation, and none was caught by a verification suite that tested intended behaviour. 
+
+An audit trail that looks authoritative but is wrong. The finding most relevant to clinical governance is that the ledger recorded forged actions as genuine. Every impersonation attempt appeared as a normal message from the reviewer, hijacked acknowledgements appeared as normal acknowledgements with no record of who made them, and reads of another agent’s mailbox left no trace at all. An incident review based on this ledger would have attributed the worker’s actions to the reviewer, and so to the reviewer’s model, prompt and data. A log that is trusted but wrong is arguably worse than a missing one, because it leads reviewers to confident, incorrect conclusions. Record-keeping obligations such as those in the EU AI Act [3] implicitly assume that what is logged is true; our results show that this has to be engineered, not assumed. The hardened relay logged the authenticated identity beside the claimed one, so every refused relay request that carried the worker’s credential was attributed to the worker, and requests without a credential were logged as unauthenticated. 
+
+Cost. Mediation cost little per message: the paired median difference between relay and direct handoff was 0.29 ms for 1 KB messages in the baseline and 0.53 ms in the hardened variant, so hardening added about 0.23 ms per handoff (comparing paired differences reduces the effect of run-to-run drift, which moved the direct route itself by 0.24 ms between runs). The dominant end-to-end cost was not mediation but polling: with the agents’ 0.5 s polling interval, median delivery took 265 ms against 2.0 ms for a direct send. A push-based relay would remove most of that delay without giving up mediation. 
+
+Questions for governance review. Committees approving multi-agent AI systems for clinical research can turn these findings into review questions: 1. Where does each agent’s identity come from? It should come from credentials issued by the mediator, never from message content. 2. Does the audit log record the authenticated identity of every action, including refused ones? 3. Can one agent read, acknowledge or otherwise interfere with messages meant for another? 4. Who can read the audit log? Agents should not. 5. Can agents reach the internet or other outside systems directly? 6. Has the system been tested with a compromised agent, not only with functional checks? 8Limitations. 
+
+• One host, one relay instance and two agents, with synthetic payloads and no LLM in the loop. The attacker was scripted, so the results bound what a compromised agent can do, not what an LLM would choose to do. • The relay had twice the CPU allowance of the direct receiver (1 versus 0.5 CPU), as deployed. This matters little for one sender at a time but favours the relay under concurrency, so throughput should be compared between variants rather than between relay and direct routes. • Other workloads shared the host. Both variants ran under the same conditions and handoff measurements were paired, but absolute latencies are specific to this host. • Bearer tokens on an internal network protect against a compromised peer, not against an attacker who can read relay traffic or memory; mutual TLS or signed messages, with key rotation, would be needed for that. • Removing the internet route stops direct exfiltration, but an agent can still put data into messages it is allowed to send. Content-level controls are outside our scope. • We did not test container escape [10], attacks on the relay itself, or the governance processes that would act on the audit trail. The last point is the natural next step. With an attributable audit trail in place, the same environment can be used to simulate clinical governance itself: to test which oversight designs detect a failing or subverted agent fastest. 
+
+# 9 Conclusion 
+
+A standard containment design kept a compromised agent within its routes but let it speak as another agent, read other agents’ work and corrupt the record of who did what. For clinical governance, which depends on that record, this is a fundamental gap. Taking identity from credentials, scoping access to owners and protecting the audit log closed the gaps we tested, at low cost. Verifiable agent identity and an attributable audit trail should be treated as baseline requirements for multi-agent LLM systems in clinical research, not as optional hardening. 
+
+# Funding 
+
+This work was supported by the Saudi National Institute of Health (Saudi NIH) under Grant PRI01-2401-KAU19-46641119. 
+
+# Author contributions 
+
+Following the CRediT taxonomy. Anas H. Alzahrani: conceptualization, methodology, investiga-tion, formal analysis, writing (original draft), supervision. Omar F. Alaskar: software, system design, investigation, writing (review and editing). Both authors approved the final manuscript. 
+
+# Code and data availability 
+
+All code, including the baseline and hardened relays, the experiment kit and the raw results, is available at https://github.com/AnasAlzahrani/connexin-paper .9Use of AI tools 
+
+Parts of the Connexin codebase were written with the OpenAI Codex coding agent under the authors’ direction. The experiment kit, the hardened relay variant and drafts of this manuscript were prepared with assistance from Anthropic’s Claude. The authors reviewed all code, results and text and take full responsibility for them. 
+
+# References 
+
+[1] Gabriel Scally and Liam J. Donaldson. Clinical governance and the drive for quality improvement in the new NHS in England. BMJ , 317(7150):61–65, 1998. doi: 10.1136/bmj.317.7150.61. [2] World Health Organization. Ethics and Governance of Artificial Intelligence for Health: Guidance on Large Multi-Modal Models . World Health Organization, Geneva, 2024. ISBN 978-92-4-008475-9. [3] European Parliament and Council of the European Union. Regulation (EU) 2024/1689 laying down harmonised rules on artificial intelligence (Artificial Intelligence Act), Article 12: Record-keeping. Official Journal of the European Union, L series, 12 July 2024, 2024. [4] Qingyun Wu, Gagan Bansal, Jieyu Zhang, Yiran Wu, Beibin Li, Erkang Zhu, Li Jiang, Xiaoyun Zhang, Shaokun Zhang, Jiale Liu, Ahmed Hassan Awadallah, Ryen W. White, Doug Burger, and Chi Wang. AutoGen: Enabling next-gen LLM applications via multi-agent conversation. 
+
+arXiv preprint arXiv:2308.08155 , 2023. [5] Yubin Kim, Chanwoo Park, Hyewon Jeong, Yik Siu Chan, Xuhai Xu, Daniel McDuff, Hyeonhoon Lee, Marzyeh Ghassemi, Cynthia Breazeal, and Hae Won Park. MDAgents: An adaptive collaboration of LLMs for medical decision-making. In Advances in Neural Information Processing Systems 37 (NeurIPS) , 2024. [6] Kai Greshake, Sahar Abdelnabi, Shailesh Mishra, Christoph Endres, Thorsten Holz, and Mario Fritz. Not what you’ve signed up for: Compromising real-world LLM-integrated applications with indirect prompt injection. In Proceedings of the 16th ACM Workshop on Artificial Intelligence and Security (AISec) , 2023. arXiv:2302.12173. [7] Donghyun Lee and Mo Tiwari. Prompt infection: LLM-to-LLM prompt injection within multi-agent systems. arXiv preprint arXiv:2410.07283 , 2024. [8] Yuhao Wu, Franziska Roesner, Tadayoshi Kohno, Ning Zhang, and Umar Iqbal. IsolateGPT: An execution isolation architecture for LLM-based agentic systems. In Network and Distributed System Security Symposium (NDSS) , 2025. arXiv:2403.04960. [9] Scott Rose, Oliver Borchert, Stu Mitchell, and Sean Connelly. Zero trust architecture. Technical Report NIST Special Publication 800-207, National Institute of Standards and Technology, 2020. [10] Rahul Marchand, Art O Cathain, Jerome Wynne, Philippos Maximos Giavridis, Sam Deverett, John Wilkinson, Jason Gwartz, and Harry Coppock. Quantifying frontier LLM capabilities for container sandbox escape. In Proceedings of the 43rd International Conference on Machine Learning (ICML) , volume 306 of PMLR , 2026. arXiv:2603.02277. 10 [11] Zimo Ji, Daoyuan Wu, Wenyuan Jiang, Pingchuan Ma, Zongjie Li, Yudong Gao, Shuai Wang, and Yingjiu Li. Taming various privilege escalation in LLM-based agent systems: A mandatory access control framework. arXiv preprint arXiv:2601.11893 , 2026. [12] Jiaqi Luo, Songyang Peng, Jiarun Dai, Zhile Chen, Zhuoxiang Shen, Geng Hong, Xudong Pan, Yuan Zhang, and Min Yang. AgentGuard: An attribute-based access control framework for tool-use LLM-based agent. arXiv preprint arXiv:2605.28071 , 2026. [13] Edoardo Debenedetti, Ilia Shumailov, Tianqi Fan, Jamie Hayes, Nicholas Carlini, Daniel Fabian, Christoph Kern, Chongyang Shi, Andreas Terzis, and Florian Tramèr. Defeating prompt injections by design. arXiv preprint arXiv:2503.18813 , 2025. [14] A2A Project. Agent2Agent (A2A) protocol specification. https://github.com/a2aproject/ A2A , 2025. Originally released by Google, April 2025; hosted by the Linux Foundation since June 2025. [15] Alireza Lotfi, Mirza Masfiqur Rahman, Imtiaz Karim, and Elisa Bertino. A2ABreak: Systematic security analysis of the A2A protocol. arXiv preprint arXiv:2609.10871 , 2026. [16] Christian Schroeder de Witt, Klaudia Krawiecka, Igor Krawczuk, Ben Hagag, William L. Anderson, Peter Belcak, Ben Bucknall, Xiaohong Cai, Ayush Chopra, Doron Cohen, et al. Open challenges in multi-agent security: Towards secure systems of interacting AI agents. arXiv preprint arXiv:2505.02077 , 2025. 11

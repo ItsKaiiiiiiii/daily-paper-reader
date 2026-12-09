@@ -1,0 +1,717 @@
+Title: Persona-Conditioned Memory Construction for Long-Term Role-Playing Agents
+
+URL Source: https://arxiv.org/pdf/2612.06745v1
+
+Published Time: Mon, 07 Dec 2026 01:43:17 GMT
+
+Number of Pages: 17
+
+Markdown Content:
+1
+
+# Persona-Conditioned Memory Construction for Long-Term Role-Playing Agents 
+
+Rongsheng Zhang, Ruofan Hu, Weijie Chen, Jiji Tang, Shengyang Xu, Junnan Ren, Tangjie Lv, Tao Jin, and Zhou Zhao 
+
+Abstract —Persistent role-playing requires more than retrieving past events: an agent must remember how those events relate to its assigned character. Existing memory systems commonly preserve neutral facts, leaving such interpretation to response generation. We study persona-conditioned memory construction through RoleMemo, a dataset with separate training and evaluation splits for reasoning over dispersed evidence in long conversations. Its four reasoning tasks evaluate factual retrieval and the interpretations needed for in-character responses. Evalua-tion on RoleMemo exposes critical limitations of persona-agnostic frameworks. We thus propose D UAL MEM , which stores facts and persona-conditioned insights as linked memory components. A 4-billion-parameter construction model learns this process through supervised fine-tuning and reinforcement learning. On RoleMemo, the trained model outperforms the evaluated zero-shot memory frameworks driven by DeepSeek-V3.2 on factual recall, insight recall, and overall role-playing response quality. We further analyze construction cost, model choice, memory organization, and retrieval depth. Code and data are publicly available at https://github.com/Collab-Gen/RoleMemo. 
+
+Index Terms —role-playing agents, agentic memory, persona-conditioned interpretation, reconstructive memory, memory benchmarks, reinforcement learning 
+
+I. I NTRODUCTION 
+
+Long-term role-playing requires a conversational agent to draw on past interactions while responding consistently with its assigned character [1]–[3]. As histories grow, important events compete with incidental details for the language model’s attention [4]. External memory can retain those events beyond the context window, with a persona-agnostic model summarizing past conversations into neutral facts. However, role-playing agents are designed to emulate human cognition, in which memory is an active interpretive process rather than a neutral fact 
+
+Rongsheng Zhang and Ruofan Hu contributed equally to this work. Corresponding author: Zhou Zhao. Rongsheng Zhang and Ruofan Hu are with Zhejiang University, Hangzhou 310027, China, and Fuxi AI Lab, Netease Inc., Hangzhou 310052, China (e-mail: njuzrs@163.com; ruofanhu@zju.edu.cn). Weijie Chen, Jiji Tang, Junnan Ren, and Tangjie Lv are with Fuxi AI Lab, Netease Inc., Hangzhou 310052, China. Shengyang Xu, Tao Jin, and Zhou Zhao are with Zhejiang University, Hangzhou 310027, China (e-mail: zhaozhou@zju.edu.cn). User Context              
+
+> · Current Query: “Ugh, I feel so sluggish today.”
+> · Past Dialogue Excerpt: “…finally beat that boss! Barely got any sleep, but the new loot drops are…”
+> · Underlying Semantics: [Gaming enthusiasm] + [Hidden fatigue cue]
+> Persona-Agnostic Memory
+> [X] Failure: Surface-level Extraction [✓] Success: Deep Persona Cognition
+> Surface Record
+> User stays up to enjoy gaming experience.
+> Interpretive Insight
+> Late-night gaming →
+> behavioral fatigue.
+> Hollow Response: “Sorry, you should rest more after staying up so late.”
+> Generic Extraction Psychologist Agent Cognitive Synthesis Psychologist Agent
+> Persona-Driven Memory
+> Immersive Response:
+> “The late nights may have left you with behavioral fatigue , let’s...”
+
+Figure 1. Persona-agnostic memory stores the neutral fact, forcing the agent to reinterpret it at inference time and fall back to a generic reply. Persona-driven memory stores a persona-conditioned interpretation grounded in the fact, enabling an in-character response. 
+
+repository. Persona-agnostic summaries leave that inter-pretation to the response model, which must reconstruct the character’s perspective from the retrieved evidence. The distinction is illustrated in Fig. 1. A neutral memory records that a user stayed up late gaming; a psychologist persona may interpret the same behavior as a source of fatigue. If memory stores only the event, the agent must derive this interpretation again when answering. Character cues can be difficult to use reliably amid long retrieved contexts [5], [6]. A grounded interpretation stored alongside the event instead supplies both the character’s perspective and its evidential basis. This view reflects reconstructive memory: experience is understood through a person’s perspective rather than recalled as an unfiltered record [7]. Memory benchmarks largely evaluate fact retrieval through needle-in-a-haystack tasks [8], [9], which can be answered using salient facts such as phone numbers or dates without interpreting them through a character. RoleMemo instead evaluates how agents connect scattered evidence to character-dependent judgments. Its four reasoning tasks require facts from long, cross-session histories to support an interpretation, termed an insight .Table I compares RoleMemo with existing benchmarks. RoleMemo spans 1,702 topics and histories of up to 256k tokens. Its training split contains 1,914 personas and 18,088 queries; evaluation uses 138 disjoint personas and 2,156 queries. The query types follow social cognition 
+
+This work has been submitted to the IEEE for possible publication. Copyright may be transferred without notice, after which this version may no longer be accessible. arXiv:2612.06745v1 [cs.CL] 4 Dec 2026 2                                                                      
+
+> Table I MEMORY BENCHMARK COMPARISON . P ERSONA COUNTS INCLUDE USER PROFILES . C ROSS -SESSION REASONING COMBINES EVIDENCE ACROSS SESSIONS ;PERSONA INTERPRETATION AND IN -CHARACTER EVALUATION CONCERN THE ASSIGNED CHARACTER . F INE -TUNING IS FOR MEMORY CONSTRUCTION . C ONTEXT LENGTHS ARE IN TOKENS : L OCOMO REPORTS AN AVERAGE , R OLE MEMO THE MAXIMUM EVALUATION LENGTH (32 K FOR TRAINING ).
+> Dataset Persona Topic Context Total Cross-Session Deep Persona In-Character LLM Fine-Tuning Count Count Length Query Reasoning Interpretation Evaluation Data
+> LoCoMo [8] 100 N/A 9k 7,512 ✓×××
+> LongMemEval [4] N/A N/A 1.5M 500 ✓×××
+> MemoryAgentBench [9] N/A N/A 1.44M 2,071 ✓×××
+> PrefEval [10] N/A 20 100k 3,000 ××××
+> PersonaMem-v1 [11] 180 15 1.0M 2,700 ✓×××
+> PersonaMem-v2 [12] 1,000 335 128k 5,000 ✓××✓
+> RoleMemo (Ours) 2,052 1,702 256k 20,244 ✓✓✓✓
+
+frameworks [13]. We assess factual and insight retrieval separately, then evaluate the resulting dialogue using the in-character quality dimensions of CharacterEval [14]. Evaluations on RoleMemo reveal that persona-agnostic memory frameworks struggle with these specialized tasks. We thus propose D UAL MEM , a framework that decouples memory into factual and insight cognition. Factual cognition records events, while insight cognition derives persona-driven interpretations, which we denote as insights . A 4B memory model learns this construction through SFT [15] and RL [16], producing D UAL MEM -SFT and D UAL MEM -RL. We compare their response quality with that of zero-shot memory frameworks, including those driven by 685B construction models. This article extends our Findings of EMNLP 2026 paper [17] with memory-construction cost and quality, downstream response-model choice, persona conditioning and fact–insight organization, construction-model generalization, retrieval-depth sensitivity, and repeated-judge stability. Our contributions are as follows:  
+
+> •
+
+RoleMemo evaluates persona-conditioned interpreta-tion across four reasoning tasks, linking historical evidence to the quality of in-character responses.  
+
+> •
+
+We evaluate eight memory frameworks and ano-memory baseline on RoleMemo, identifying an insight bottleneck that persists across the tested construction models.  
+
+> •
+
+We propose D UAL MEM , which decouples memory into factual and insight cognition. With training, our 4B memory model outperforms baselines driven by 685B models on role-playing quality. II. R ELATED WORK 
+
+A. Agentic Memory Frameworks 
+
+Agentic memory frameworks store and retrieve past information to support conversations beyond the context window. Retrieval methods find relevant evidence from text and multimodal inputs [18]–[24]. Beyond finding evidence, memory frameworks must decide what to keep, when to update it, and how to reduce processing costs. Recent frameworks address these needs through struc-tured storage, memory consolidation, and learned up-date policies. HiMem links concrete interaction events with abstract knowledge in a hierarchical structure [25]. LightMem reduces memory-processing overhead through compression, topic-based consolidation, and offline up-dates [26]. Mem-α learns policies for storing and updating memories through reinforcement learning, using down-stream question-answering performance as feedback [27]. Other approaches incorporate personalization and rea-soning into memory construction. O-Mem dynamically maintains user attributes and event records [28], while PreMem distinguishes factual, experiential, and subjective information and establishes cross-session relationships before storage [29]. Compared with these approaches to user profiling and information association, D UAL MEM 
+
+focuses on how the assigned character interprets historical events. The character’s background and values inform insight construction, allowing memory to retain persona-conditioned interpretations of facts. A comparison with experience-reflection methods such as Reflexion [30] is provided in Appendix A of the supplementary material. 
+
+B. Memory and Role-Playing Benchmarks 
+
+Memory benchmarks evaluate how agents retain and use information from long histories. LoCoMo, Long-MemEval, and MemoryAgentBench evaluate memory use in long histories [4], [8], [9]. For personalized dialogue, PrefEval evaluates preference following [10], while PersonaMem-v2 examines implicit user preferences [12]. MADial-Bench tests memory use in responses [5], while ES-MemEval evaluates implicit information and evolving user states in emotional support [6]. Role-playing benchmarks focus on the assigned charac-ter. CharacterEval and CharacterBench assess character-consistent responses [14], [31], while PersonaGym tests 3(Query, Answer) Pair 
+
+> “Traditional household hierarchies quietly exploit the self-sufficient child for the favored one.”
+
+💡💡  Insight 
+
+> "Your name is Lily, an advocate for family equity..."
+
+👤👤  Persona  📄📄  Facts          
+
+> PHASE 2:  Query-Answer Pair Construction
+> PHASE 1: Persona, Insight, and Fact Instantiation
+> Query:Why am I so exhausted?
+> Answer: Your late-shift tuition is subsidizing your sibling's luxury.
+> 1. User works late to self-fund tuition
+> 2. User's Family provides assets to sibling.
+> Hi there. Just had some incredible lasagna for dinner.
+> That sounds delicious! I ‛m glad you had a great meal.
+> It was, but I ‛m thinking about the extra night shift I have to pull later for my tuition fees. [Fact 1]
+> I hear you. Balancing that is really tough. Make sure you treat yourself to something nice.
+> 📝📝 Topic
+> 🔍🔍 Interpretive Attribution
+> ⚡Contradiction Revelation
+> ⚖Value Judgment
+> 🧭🧭 Decision Guidance
+> 🔄🔄
+> Decomposition
+> Chunk
+
+CT   
+
+> 👤👤 Persona Variable
+
+P       
+
+> PHASE 4: Quality Assurance
+> 🤖🤖
+> Auto Validation
+> 👥👥
+> Human
+> Review RoleMemo
+> 🤖🤖 Role-Playing Agent
+> 📚📚 SFT Training 🎯🎯 RL Training
+> 👤👤 Persona Variable
+
+P  
+
+> ⭐Multiple
+> LLM-as-Judges
+> Chunk
+
+CT-2  
+
+> Chunk
+
+CT-1  
+
+> Chunk
+
+CT 
+
+> MT-2
+> MT-1
+> Query q
+
+Fact1  ··· 
+
+Insight1  Insight2  ··· 
+
+Fact2  Fact3  Fact4  Fact5 
+
+Four types of queries 
+
+> Predict M T
+
+🏦🏦  Memory Bank 
+
+> GT M T
+> CE Loss
+> MT
+> Retrieval 🔍🔍
+
+💡💡 
+
+📄📄 
+
+📄📄  💡💡 
+
+📄📄  💡💡     
+
+> ⚙Memory
+> Model ⚙
+> ⚙
+> ⚙
+> PHASE 3: Dense Conversational Weaving
+> 💬💬 Conversation
+> Context Scaling (32k – 256k tokens)
+> �𝑦𝑦 GT
+> Memory Bank
+
+Figure 2. The RoleMemo dataset and D UAL MEM framework. Left: The four-phase dataset construction pipeline. We generate queries that require agents to synthesize scattered facts via persona-driven insights to formulate answers. Right: Our proposed D UAL MEM framework. It maintains a unified Memory Bank that decouples factual and insight cognition while preserving their links. We explore two training mechanisms on RoleMemo: SFT and RL. 
+
+persona adherence across situations [32]. SocialBench evaluates social abilities [33], DMT-RoleBench uses dynamic multi-turn dialogues [34], and DynSess eval-uates and optimizes complete sessions [35]. Memory benchmarks focus on factual recall, while role-playing benchmarks typically evaluate character fidelity within limited dialogue histories. RoleMemo tests both evi-dence use and interpretation through the character’s background and values. III. R OLE MEMO BENCHMARK 
+
+RoleMemo evaluates whether agents can combine scattered facts into insights that reflect a given persona. Its four-phase construction process (left part of Fig. 2) links persona-specific interpretations to factual evidence, then embeds that evidence in conversation histories. DeepSeek-V3.2 [36] generates the data; prompts and parameters appear in Appendix B. We first define the interpretations that the bench-mark will test. We instantiate 2,052 personas across 23 domains, specifying professional backgrounds and hobbies (Appendix C). To turn identity-level profiles into assessable judgments, we give each persona concrete insights grounded in its background, yielding 26,636 insights. An advocate for family equity, for example, may hold that “self-sufficient children are exploited for favored siblings.” Each insight is paired with factual fragments that are neutral in isolation but acquire meaning through the persona’s perspective. For the family-equity insight, the facts include “works late to self-fund tuition” and “the family provides assets to a sibling”. These fact–insight pairs provide the evidence and interpretation needed for the subsequent questions. 
+
+A. Query-Answer Pair Construction 
+
+We construct queries and ground-truth responses from the fact–insight pairs, covering four tasks inspired by social cognition frameworks [13]. Interpretive Attribution 
+
+infers unstated motives from behavioral patterns; Contra-diction Revelation identifies conflicts between values and actions; Value Judgment assesses situations according to the persona’s values; and Decision Guidance recommends actions consistent with the persona’s principles. Each target response combines factual evidence with the corresponding insight to answer in character. For example, “Why am I so exhausted?” in Fig. 2 tests 
+
+Interpretive Attribution . The combined facts reveal an im-balance recognizable through the family-equity persona, supporting the answer “Your overtime is subsidizing the luxury of a sibling.” 
+
+B. Dense Conversational Weaving 
+
+We place the factual evidence within natural conversa-tions so that answering requires retrieving it from history. 4
+
+From 1,702 topics aligned with persona backgrounds, we generate conversational blocks of 24 exchanges (48 messages) between a persona and an interlocutor. Each block includes distractions involving multiple entities on the selected topic. We then insert factual fragments that fit the context, depend syntactically on surrounding utterances, and remain incidental to the main discussion. Interleaving evidence-rich blocks with casual conversation at different densities produces histories of 32k to 256k tokens, with multiple queries per persona. 
+
+C. Quality Assurance 
+
+Four automated checks retain instances that require both historical evidence and persona interpretation. In-sight specificity checks that an insight depends on the persona rather than generic domain knowledge. Memory-necessity rejects queries that the role-playing agent can answer without history using common-sense knowledge. 
+
+Difficulty control checks that each factual fragment appears only in a single turn, preventing repetition from making retrieval trivial. Safety filters conversations for violence and privacy violations. Human review of 500 randomly sampled in-stances across all four criteria yields agreement with Cohen’s κ = 0.83 . Applying the checks to the full dataset retains 20,244 queries and their corresponding conversation histories. IV. D UAL MEM FRAMEWORK 
+
+A. Decoupled Dual Memory Framework 
+
+DUAL MEM constructs memory for two requirements of role-playing: retaining what happened and interpreting it from the character’s perspective (Fig. 2). Factual cognition records objective events and semantic details from conversation history. Insight cognition derives persona-driven interpretations from those facts. Both types reside in a unified memory bank, with each insight linked to its grounding facts so that its interpretation remains traceable at inference time. 
+
+B. Persona-guided Memory Construction 
+
+The memory bank is built incrementally as the con-versation is processed. Following MemAgent [37], we partition history into chunks using the model tokenizer and process them in sequence. At step i, the memory construction model fθ receives chunk Ci, persona p,and all previously constructed memory M<i . It first extracts factual cognition Fi, retaining events and details relevant to the persona, then constructs insight cogni-tion Ii by interpreting these facts and prior memories through that persona. The resulting memory entries Mi accumulate in the global bank M = STi=1 Mi. After all T chunks, a separate role-playing agent fϕ answers query q using memories retrieved from M :
+
+Mi = {Fi, I i} = fθ (Ci, M <i , p ),
+
+ˆy = fϕ(p, q, R(M, q )) , (1) Here p is the persona, Fi and Ii denote the factual and insight memories at step i, and R(·, ·) retrieves query-relevant memory entries. Retrieving an insight also brings back its linked facts within the final retrieval-entry budget, supplying fϕ with the evidence behind the interpretation. 
+
+C. Training Mechanisms on RoleMemo 
+
+We train the construction model fθ with either SFT or RL, obtaining D UAL MEM -SFT and D UAL MEM -RL from the same base model. SFT teaches factual extraction and insight construction through instruction tuning. Each example pairs a Role-Memo conversation chunk with its ground-truth factual and insight memories. The model predicts Fi from Ci and 
+
+p, then predicts Ii from those facts, relevant information in M<i , and p. Manually constructed negative examples discourage unsupported interpretation: when M<i and 
+
+Fi provide insufficient evidence, the target insight is null ( Ii = ∅). We maximize the log-likelihood over T
+
+training chunks: 
+
+LSFT (θ) = 
+
+> T
+
+X
+
+> i=1
+
+h
+
+log Pθ (Fi | Ci, p )+ log Pθ (Ii | Fi, M <i , p )
+
+i
+
+.
+
+(2) RL instead trains memory construction from down-stream response quality. Extending MemAgent [37]’s multi-turn framework, fθ processes entire RoleMemo histories without intermediate supervision, producing a trajectory τ = {Mi}Ti=1 with Mi = {Fi, I i}. The fixed agent fϕ generates ˆy from the retrieved memory. GPT-5.1 scores Format Compliance and In-Character Quality [14], combining them into a scalar reward R(ˆ yτ ). Following multi-turn DAPO [38], each complete trajectory is one rollout. Its group-normalized advantage ˆAτ is broadcast uniformly to every token in the trajectory to optimize: 
+
+JRL (θ) = Efθ
+
+"
+
+1
+
+|τ |
+
+X
+
+> i,t
+
+min 
+
+
+
+ri,t ˆAτ ,
+
+clip( ri,t , 1−ϵl, 1+ ϵh) ˆAτ
+
+#
+
+.
+
+(3) Here ri,t is the token-level importance ratio and |τ |
+
+is the trajectory token count. Evaluation uses the same judge; Sec. VII-A compares its scores with those of another judge and human annotators. 5
+
+V. E XPERIMENTAL SETUP 
+
+a) Implementation Details: We evaluate on Role-Memo’s evaluation split using 32k-token histories and personas disjoint from training. The nine baseline settings comprise NoMem, which passes the full 32k-token history directly to the response model, and eight persona-agnostic memory frameworks: HiMem [25], O-Mem [28], MIRIX [39], LightMem [26], SimpleMem [40], Mem0 [41], PreMem [29], and Mem-α [27]. Memory baselines use DeepSeek-V3.2 (685B) for zero-shot con-struction, except Mem-α, which uses its fine-tuned check-point. Sec. VI-C tests alternative construction models. For consistent retrieval and response conditions, we replace each memory method’s retriever with Qwen3-Embedding-0.6B [42] and use the same Doubao role-playing agent [43]. The final budget is 10 retrieved entries per query, including facts linked to retrieved insights. Sec. VII-E compares retrieval depths. 
+
+b) Training Details: We initialize the memory construction models with Qwen3-4B [44] and train on 8 NVIDIA A800 GPUs. SFT uses a 1 × 10 −5 learning rate, cosine scheduling, a 0.05 warmup ratio, effective batch size 32, and 1000 steps. RL uses a 1×10 −6 learning rate, 20 warmup steps, batch size 32, 8 rollouts per batch, and 500 steps. Further hyperparameters appear in Appendix D. 
+
+c) Evaluation Metrics: Recall@10 measures the fraction of query-relevant ground-truth entries found among the top 10 retrieved entries, separately for facts and insights. For role-playing quality, we adapt CharacterEval and use GPT-5.1 [45] to score information richness ,
+
+logical quality , character consistency , and conversational attractiveness on a 5-point scale. Scores are averaged over three independent judge calls on fixed responses. Overall averages the four dimensions per question, then takes the unweighted mean across questions. Appendix F defines the metrics. VI. E XPERIMENTAL RESULTS 
+
+A. Memory Quality Evaluation 
+
+We evaluate factual retention and persona-driven in-terpretation separately. Fact recall measures whether memory contains the evidence needed to answer a query; 
+
+Insight recall measures whether it contains the deeper interpretation drawn from that evidence. 
+
+a) Fact Extraction Quality: Table II compares the frameworks under the shared retrieval protocol. HiMem and MIRIX obtain average fact recall of 0.37 to 0.42, while O-Mem reaches 0.68 and non-hierarchical frameworks reach 0.69 to 0.74. D UAL MEM -RL and D UAL MEM -SFT score 0.77 and 0.76, above all DeepSeek-V3.2-driven baselines. The low recall of HiMem and MIRIX may reflect limits on fine-grained retention in fixed-schema memory. Sec. VI-D tests factual 0.0 0.2 0.4 0.6 0.8 1.0 1.2 1.4 1.6Estimated construction cost (CNY / 100k history tokens) 10 20 30 40 50 60 70 80 Published Insight Recall@10 (%)  
+
+> HiMem MIRIX LightMem O-Mem PreMem SimpleMem Mem0 DualMem-SFT DualMem-RL
+> API baselines DualMem-SFT (mp2) DualMem-RL (projected cost)
+> 1
+> Figure 3. Estimated construction cost and Insight Recall@10. Costs are normalized per 100,000 history tokens; the hollow marker denotes a projected RL cost. LightMem’s CPU preprocessing is excluded.
+
+transfer separately: on LoCoMo [8], RoleMemo-trained DUAL MEM -RL improves over base Qwen3-4B with the remaining pipeline held fixed. 
+
+b) Insight Construction Quality: Factual retention alone does not resolve the insight task: the strongest baseline reaches 0.41 average insight recall. D UAL MEM -RL and D UAL MEM -SFT reach 0.73 and 0.65, respec-tively. Sec. VI-E tests whether this advantage also appears in insight-quality scores when the judge cannot see RoleMemo annotations. Both variants’ scores are close to those of the ground-truth insights. RL also exceeds SFT in both recall and judged quality. Together, these results support trajectory-level training for useful persona-conditioned interpretation within the evaluated setting. 
+
+c) Construction Cost and Insight Recall: We next compare memory-construction cost with insight recall. We estimate costs on histories shared across the measured frameworks and normalize them per 100,000 history tokens; insight recall comes from the original evaluation in Table II. API costs apply the gateway’s DeepSeek-V3.2 rates to recorded input, output, and cached-token usage. For D UAL MEM , we multiply runtime by CNY 3.45 per GPU-hour, based on an A100 40GB listing [46]. Dollar costs use the November 4, 2026 reference rate of CNY 6.718 per USD [47]. Fig. 3 shows D UAL MEM -SFT at 0.65 insight recall and an estimated CNY 0.286 per 100,000 history tokens. API baselines reach at most 0.41 recall at estimated costs of CNY 0.486–1.458. D UAL MEM -RL reaches 0.73 recall; its CNY 0.309 cost is projected from the SFT parallel speedup. Appendix K details the estimates. 
+
+d) Task-Specific Performance Analysis: The insight advantage varies by task. D UAL MEM -RL scores 0.67 on 
+
+Decision Guidance , below its 0.73 average, while fact recall remains comparable across tasks. Inferring a char-acter’s choices from facts with indirect thematic relevance therefore remains a challenge for insight construction. 6    
+
+> Table II MEMORY CONSTRUCTION QUALITY (R ECALL @10) ACROSS FOUR TASK TYPES .†MARKS FIXED HIERARCHICAL MEMORY SCHEMAS .
+
+Framework Attribution Contradiction Judgment Guidance Average Fact Insight Fact Insight Fact Insight Fact Insight Fact Insight 
+
+Baseline Agentic Memory Framework 
+
+Mem-α† 0.15 0.05 0.23 0.10 0.21 0.10 0.21 0.09 0.20 0.08 HiMem † 0.37 0.22 0.35 0.36 0.37 0.27 0.38 0.23 0.37 0.27 MIRIX † 0.43 0.12 0.37 0.15 0.43 0.18 0.45 0.13 0.42 0.15 LightMem 0.70 0.31 0.72 0.35 0.68 0.39 0.65 0.29 0.69 0.33 O-Mem † 0.70 0.27 0.66 0.38 0.70 0.35 0.66 0.30 0.68 0.33 PreMem 0.69 0.37 0.70 0.35 0.65 0.37 0.70 0.31 0.69 0.35 SimpleMem 0.69 0.35 0.70 0.41 0.70 0.48 0.71 0.41 0.70 0.41 Mem0 0.74 0.30 0.72 0.36 0.74 0.45 0.76 0.34 0.74 0.36 
+
+DUAL MEM Framework 
+
+DUAL MEM -SFT 0.76 0.69 0.77 0.61 0.74 0.65 0.77 0.65 0.76 0.65 DUAL MEM -RL 0.80 0.78 0.74 0.71 0.75 0.76 0.79 0.67 0.77 0.73 
+
+B. Role-playing Quality Evaluation 
+
+We next test whether constructed memory improves in-character responses, beyond its retrieval scores. 
+
+a) Overall Performance and Dimension Analysis: 
+
+Table III compares responses from the shared role-playing agent. D UAL MEM -RL scores 4.22 on information richness and 3.78 on logical quality , exceeding Mem0 by 0.12 and 0.23 points. Its character consistency and con-versational attractiveness are 4.37 and 4.27, yielding 4.16 Overall against 3.94 to 4.00 for persona-agnostic frame-works. Thus, baselines with comparable factual recall still produce weaker responses. The results are consistent with the benefit of supplying persona-specific interpretive guidance alongside facts. The advantage persists on 200 held-out queries from Claude-Sonnet-4.6 (Sec. VI-F), supporting its relevance beyond the original generator. 
+
+b) Ablation Analysis: To examine the roles of train-ing and memory content, Table III includes three variants. 
+
+w/o Training uses the initial Qwen3-4B checkpoint with the same construction prompt and scores 4.01 Overall. The other variants keep the trained checkpoint: w/o Insight disables insight construction, retrieval, and use in responses; w/o Fact disables factual memory at all three stages, including retrieval of linked facts. Without insights, logical quality falls from 3.78 to 3.57, close to Mem0’s 3.55. Without facts, information richness falls from 4.22 to 3.98 and character consistency falls to 4.25. These comparisons support the contributions of training, facts, and insights to response quality. 
+
+C. Generalization across Memory Construction Models 
+
+We test whether changing the construction model re-solves the baseline insight bottleneck. Seven frameworks are evaluated with each of DeepSeek-V3.2, GPT-5.4 [48],          
+
+> Table III ROLE -PLAYING QUALITY ON ROLE MEMO . I NFO ., L OGIC , C ONS .,
+> AND ATTR .DENOTE INFORMATION RICHNESS ,LOGICAL QUALITY ,
+> CHARACTER CONSISTENCY ,AND CONVERSATIONAL ATTRACTIVENESS ,RESPECTIVELY . O VERALL AVERAGES DIMENSIONS PER QUESTION ,THEN AVERAGES ACROSS QUESTIONS ;
+> JUDGE -RUN VARIABILITY IS REPORTED IN TABLE X.
+
+Framework Info. Logic Cons. Attr. Overall 
+
+Base Setting 
+
+NoMem 3.65 3.29 4.08 4.02 3.76 
+
+Baseline Agentic Memory Framework 
+
+Mem-α† 4.05 3.51 4.15 4.08 3.95 HiMem † 4.05 3.49 4.13 4.08 3.94 MIRIX † 4.06 3.54 4.16 4.13 3.97 LightMem 4.07 3.55 4.19 4.13 3.99 O-Mem † 4.07 3.54 4.17 4.12 3.98 PreMem 4.09 3.56 4.18 4.13 3.99 SimpleMem 4.10 3.53 4.15 4.13 3.98 Mem0 4.10 3.55 4.18 4.15 4.00 
+
+DUAL MEM Framework 
+
+DUAL MEM -SFT 4.18 3.77 4.35 4.26 4.14 DUAL MEM -RL 4.22 3.78 4.37 4.27 4.16 
+
+⌞ w/o Insight 4.12 3.57 4.19 4.16 4.01 
+
+⌞ w/o Fact 3.98 3.64 4.25 4.15 4.01 
+
+⌞ w/o Training 4.12 3.62 4.12 4.19 4.01 
+
+Gemini-3.1-pro, and Qwen3-max, with the retriever, role-playing agent, and GPT-5.1 judge fixed. To limit potential self-evaluation bias, we use GPT-5.4 for GPT-based memory construction and GPT-5.1 for judging. Mem-
+
+α is excluded because its construction capability resides in its task-specific trained checkpoint. The best baseline Insight Recall@10 across the four construction models ranges from 0.39 to 0.42, below DUAL MEM -RL’s 0.73 in Table II. Overall role-playing scores span 3.92 to 4.05, versus 4.16 for D UAL MEM -RL in Table III. Within these tested frameworks, changing the 7     
+
+> Table IV SENSITIVITY TO THE MEMORY CONSTRUCTION MODEL . E ACH MODEL GROUP REPORTS INSIGHT RECALL @10 AND THE OVERALL ROLE -PLAYING SCORE . A DDITIONAL FACTUAL -RECALL RESULTS ARE IN APPENDIX E.
+
+Framework DeepSeek-V3.2 GPT-5.4 Gemini-3.1-pro Qwen3-max Insight Overall Insight Overall Insight Overall Insight Overall HiMem 0.27 3.94 0.26 3.96 0.25 3.92 0.25 3.94 MIRIX 0.15 3.97 0.19 4.00 0.15 4.02 0.09 3.95 SimpleMem 0.41 3.98 0.39 3.96 0.42 3.98 0.40 3.97 LightMem 0.33 3.99 0.32 3.98 0.32 3.99 0.39 4.01 O-Mem 0.33 3.98 0.31 4.05 0.32 3.97 0.30 3.96 PreMem 0.35 3.99 0.33 4.03 0.36 3.99 0.32 3.95 Mem0 0.36 4.00 0.37 4.02 0.36 3.99 0.33 3.98                            
+
+> Table V LOCOMO ANSWER F1 (%). O VERALL AVERAGES SCORES ACROSS ALL QUESTIONS . B EST SCORES ARE IN BOLD .
+> Model Multi Temporal Open Single Overall
+> Qwen3-4B 23.9 18.6 17.9 37.8 30.0 Qwen3-8B 28.9 22.9 15.3 41.6 33.7 DUAL MEM -SFT 30.1 18.8 16.8 40.3 32.5 DUAL MEM -RL 32.1 20.2 17.5 41.8 34.0
+
+construction model alone therefore leaves the observed gap. Appendix E reports the corresponding factual-recall results for all four construction models. 
+
+D. Generalization to External Factual Recall 
+
+To test factual transfer beyond RoleMemo, we use LoCoMo [8] and compare base Qwen3-4B/8B with the 4B D UAL MEM -SFT/RL models, keeping the remaining pipeline fixed. We evaluate every Multi-hop (Multi), Temporal, Open-domain (Open), and Single-hop (Single) question with LoCoMo’s official answer F1. Table V reports F1 percentages; Overall averages scores across all questions, and Table XI uses the same questions and scoring for the insight-extension comparison. Overall F1 increases from 30.0 for base 4B to 32.5 for D UAL MEM -SFT and 34.0 for D UAL MEM -RL. RL’s largest improvement is on Multi-hop, from 23.9 to 32.1. Its Overall is comparable to base 8B’s 33.7, but its Temporal F1 remains lower (20.2 versus 22.9). The gains thus support factual transfer while leaving temporal reasoning as a limitation. 
+
+E. Annotation-Blind Insight Evaluation 
+
+We assess insight content independently of gold-insight matching. GPT-5.1 receives each retrieved insight, its persona, and relevant conversation excerpts, with method identities and reference insights hidden. It scores persona plausibility, evidential grounding, and specificity on a 1–5 scale. Scores are averaged within each question and then across the full evaluation set. Gold matching is used only for Recall@10; Appendix G provides the quality rubric.                           
+
+> Table VI ANNOTATION -BLIND INSIGHT QUALITY (GPT-5.1; 1–5). GT
+> DENOTES ROLE MEMO GROUND -TRUTH INSIGHTS .
+> Method Plausibility Grounding Specificity Average
+> O-Mem ∗4.25 4.29 4.24 4.26 PreMem ∗4.30 4.26 4.32 4.29 DUAL MEM -SFT 4.58 4.55 4.57 4.57 DUAL MEM -RL 4.62 4.60 4.63 4.62
+> RoleMemo GT 4.67 4.70 4.65 4.67
+
+Both trained D UAL MEM variants exceed the prompt-augmented O-Mem ∗ and PreMem ∗ baselines on all three dimensions. Average quality is 4.57 for SFT and 4.62 for RL, versus 4.26 and 4.29 for the respective base-lines. Ground-truth insights, scored as separate reference candidates, obtain 4.67. The content scores therefore com-plement recall with direct evidence about the plausibility, grounding, and specificity of retrieved interpretations. 
+
+F. Robustness to a Different Data Generator 
+
+We change the data generator to test whether the advantage depends on the original generation model. Claude-Sonnet-4.6 [49] generates a held-out set using the original protocol (Appendix B): 20 new personas disjoint from both original splits and 200 queries approximately balanced across the four tasks, with 32k-token histories. All methods retain the same retriever, role-playing agent, and GPT-5.1 judge. DUAL MEM -RL reaches 0.78 Insight Recall@10, against a baseline maximum of 0.38. Its reported Overall role-playing score is 4.15, compared with 3.95 for the strongest persona-agnostic baselines, and it leads the displayed methods on all four role-playing dimen-sions. These results extend the observed advantage to this separately generated set. VII. D ISCUSSION 
+
+A. Reliability of LLM-based Evaluation 
+
+We assess human–LLM agreement and cross-judge stability on the same 200 queries randomly sampled 8      
+
+> Table VII CROSS -GENERATOR ROBUSTNESS ON A SUBSET REGENERATED BY
+> CLAUDE -S ONNET -4.6. I NSIGHT REPORTS RECALL @10. T HE QUALITY ABBREVIATIONS FOLLOW TABLE III; SCORES ARE AVERAGED OVER THREE GPT-5.1 JUDGE RUNS .
+
+Framework Insight Info. Logic Cons. Attr. 
+
+Base Setting 
+
+NoMem – 3.56 3.20 4.04 4.02 
+
+Baseline Agentic Memory Framework 
+
+Mem-α† 0.04 3.99 3.48 4.08 3.92 HiMem † 0.14 4.05 3.54 4.08 3.96 MIRIX † 0.11 4.05 3.54 4.15 3.94 LightMem 0.38 4.07 3.55 4.14 4.02 O-Mem † 0.25 4.07 3.52 4.12 3.95 PreMem 0.30 4.06 3.56 4.12 4.00 SimpleMem 0.34 4.08 3.54 4.16 4.03 Mem0 0.35 4.05 3.52 4.14 4.04 
+
+DUAL MEM Framework 
+
+DUAL MEM -SFT 0.77 4.12 3.76 4.36 4.16 DUAL MEM -RL 0.78 4.24 3.79 4.40 4.17  
+
+> Table VIII PEARSON CORRELATION COEFFICIENTS AMONG HUMAN ANNOTATORS AND GPT-5.1.
+
+Human 1 Human 2 GPT-5.1 
+
+Human 1 – 0.88 0.82 Human 2 0.88 – 0.84 GPT-5.1 0.82 0.84 –
+
+from the evaluation set. GPT-5.1 and Gemini-3.1-pro [50] both run at temperature = 0 to reduce sampling variability. Two independent human annotators score responses using the same inputs as the LLM judge. Table VIII reports Pearson correlations between each pair’s per-query scores, averaged across the four quality dimensions. The human annotators correlate at r = 0 .88 , while their correlations with GPT-5.1 are 0.82 and 0.84 .For NoMem, O-Mem, and D UAL MEM -RL, Table IX compares GPT-5.1 and Gemini-3.1-pro on this 200-query sample. Let D denote the four role-playing quality dimensions and sd the sample mean for dimension d.The agreement statistic is one minus the mean relative score deviation: Agreement = 1 − 1
+
+|D|
+
+X
+
+> d∈D
+
+|sGPT  
+
+> d
+
+− sGem  
+
+> d
+
+|
+
+sGPT 
+
+> d
+
+.
+
+Across the evaluated frameworks, per-dimension means differ by at most 0.09 points. Both judges preserve the method ordering in every dimension. This statistic describes the closeness of dimension-level mean scores. Repeated scoring isolates judge stochasticity from variation in generated responses. Table X reports the standard deviation of the average role-playing score across three independent GPT-5.1 judge calls with responses held fixed. The listed methods include the insight-augmented baselines described in Appendix H. Standard deviations stay at or below 0.03 for every listed setting, supporting scoring consistency relative to the observed method gaps. 
+
+B. Factual-Recall Trade-offs 
+
+We test whether adding persona-conditioned insights changes factual question answering. O-Mem ∗ and PreMem ∗ extend the original construction prompts with an explicit insight component. Using DeepSeek-V3.2 for construction, we compare each original framework with its extension on all questions in the four LoCoMo subsets of Sec. VI-D, under the same scoring protocol. The Overall F1 changes from 38.9 to 39.0 for O-Mem and from 37.9 to 38.1 for PreMem (Table XI). Adding insights leaves overall factual performance essentially unchanged, so insight construction does not come at the cost of factual recall. 
+
+C. Persona Conditioning and Memory Representation 
+
+On RoleMemo, we examine whether persona condi-tioning alone suffices or separating facts from insights yields further gains. Table XII compares no-persona, persona-conditioned merged, and persona-conditioned separated construction for three frameworks, each with ten final retrieved entries. Merged construction extracts memories without distin-guishing facts from insights and immediately combines compatible new and existing memories. O-Mem † adds the persona to its original prompt while retaining its editing rules; the ∗ baselines add explicit, separate insights, as in full D UAL MEM -RL. With a common retrieval-entry bud-get, this comparison tests distinct construction procedures; Appendix H specifies both O-Mem prompt variants. Merged construction improves O-Mem/PreMem by 0.02/0.01 overall, versus 0.09/0.05 for separated insights. DUAL MEM -RL scores 3.99 without a persona and 4.03 with merged memory, compared with 4.16 in the full framework. These comparisons favor the separated construction procedure over persona conditioning alone. 
+
+D. Robustness Across Context Lengths 
+
+We compare length groups spanning 32k–256k tokens, counted by the DeepSeek tokenizer. Each group contains different questions and histories, while all methods share the same inputs within that group. In Fig. 4, baseline scores are lower for longer-history groups. D UAL MEM -RL retains an Overall score of 4.12 at 256k, whereas SFT declines. The results indicate stronger RL performance retention across the tested groups. 9
+
+Table IX CROSS -JUDGE STABILITY OF GPT-5.1 AND GEMINI -3.1-PRO , MEASURED AS ONE MINUS THE MEAN RELATIVE DEVIATION OF DIMENSION SCORES . T HE FOUR QUALITY DIMENSIONS USE THE ABBREVIATIONS DEFINED IN TABLE III. 
+
+Framework Judge Info. Logic Cons. Attr. Agreement 
+
+NoMem GPT-5.1 3.65 3.29 4.08 4.02 99.02% Gemini-3.1-pro 3.70 3.30 4.06 4.09 O-Mem GPT-5.1 4.07 3.54 4.17 4.12 98.63% Gemini-3.1-pro 4.12 3.63 4.19 4.17 DUAL MEM -RL GPT-5.1 4.22 3.78 4.37 4.27 98.94% Gemini-3.1-pro 4.28 3.80 4.44 4.30 
+
+Table X STANDARD DEVIATION OF THE AVERAGE ROLE -PLAYING SCORE ACROSS THREE INDEPENDENT GPT-5.1 JUDGE RUNS . ∗ DENOTES INSIGHT -AUGMENTED BASELINES (A PPENDIX H; T ABLE VI). 
+
+Method Standard deviation 
+
+NoMem 0.02 Mem-α 0.03 HiMem 0.03 MIRIX 0.02 LightMem 0.02 O-Mem 0.02 PreMem 0.02 SimpleMem 0.03 Mem0 0.02 O-Mem ∗ 0.03 PreMem ∗ 0.03 DUAL MEM -SFT 0.02 DUAL MEM -RL 0.02 
+
+w/o Insight 0.02 
+
+w/o Fact 0.03 
+
+Table XI LOCOMO ANSWER F1 (%) WITH AND WITHOUT INSIGHT (∗ ). OVERALL AVERAGES SCORES ACROSS ALL QUESTIONS ; BEST 
+
+OVERALL WITHIN EACH PAIR IS IN BOLD .
+
+Method Multi Temporal Open Single Overall 
+
+O-Mem 40.3 23.9 26.4 45.6 38.9 O-Mem * 37.9 24.0 29.6 46.2 39.0 
+
+PreMem 35.0 27.3 29.4 44.0 37.9 PreMem * 37.4 27.3 26.5 43.8 38.1 
+
+E. Sensitivity to Retrieval Depth 
+
+To isolate retrieval depth, we vary K ∈ { 5, 10 , 20 } for O-Mem and D UAL MEM -RL while fixing the constructed memory banks and questions. The budget includes all returned entries, including facts linked to insights. Answers are regenerated for each K without token truncation. Table XIII shows gains of 0.03 and 0.01 Overall, respectively, when increasing K from 10 to 20; both methods perform worse at K = 5 . We therefore keep K = 10 as the default in the tested range. 
+
+Table XII PERSONA CONDITIONING AND MEMORY ORGANIZATION ON 
+
+ROLE MEMO , WITH TEN RETRIEVED ENTRIES . N ONE OMITS THE PERSONA ; M ERGED AND SEPARATED USE PERSONA -AWARE CONSTRUCTION . F OR BASELINES , † ADDS THE PERSONA AND ∗
+
+> ADDS SEPARATED INSIGHTS
+
+. Q UALITY DIMENSIONS FOLLOW 
+
+TABLE III. 
+
+Framework Setting Info. Logic Cons. Attr. Overall O-Mem None 4.07 3.54 4.17 4.12 3.98 O-Mem † Merged 4.04 3.62 4.18 4.14 4.00 O-Mem ∗ Separated 4.15 3.67 4.29 4.17 4.07 
+
+PreMem None 4.09 3.56 4.18 4.13 3.99 PreMem † Merged 4.07 3.58 4.22 4.13 4.00 PreMem ∗ Separated 4.11 3.61 4.25 4.17 4.04 
+
+DUAL MEM -RL None 4.10 3.56 4.16 4.13 3.99 DUAL MEM -RL Merged 4.11 3.60 4.20 4.19 4.03 DUAL MEM -RL Separated 4.22 3.78 4.37 4.27 4.16 
+
+Figure 4. Role-playing quality across histories of 32k–256k tokens. DualMem-RL shows the strongest performance retention. Table XIII OVERALL ROLE -PLAYING SCORES UNDER DIFFERENT RETRIEVAL DEPTHS . ∆ REPORTS THE SCORE CHANGE BETWEEN SUCCESSIVE DEPTHS ; K = 10 IS THE DEFAULT .Method K = 5 K = 10 K = 20 ∆5→10 ∆10 →20 
+
+O-Mem 3.92 3.98 4.01 +0.06 +0.03 DUAL MEM -RL 4.12 4.16 4.17 +0.04 +0.01 10                           
+
+> Table XIV RESPONSE -MODEL QUALITY USING DUAL MEM -RL MEMORY AND A COMMON GPT-5.1 JUDGE . C HARACTER CONSISTENCY AND CONVERSATIONAL ATTRACTIVENESS ACCOUNT FOR RESPONSE LENGTH AND FORMATTING . Q UALITY ABBREVIATIONS ARE DEFINED IN TABLE III.
+> Response model Info. Logic Cons. Attr. Overall Doubao 4.22 3.78 4.37 4.27 4.16 Qwen-Plus-Character 3.86 3.21 3.62 3.77 3.61 DeepSeek-V3.2 4.21 4.50 2.84 2.84 3.60 GLM-5.3 4.25 4.66 2.90 2.93 3.68
+
+F. Impact of Downstream Response Models 
+
+Memory quality alone does not determine the quality of a role-playing reply. We compare Doubao, Qwen-Plus-Character [51], DeepSeek-V3.2, and GLM-5.3 [52] on all 2,156 RoleMemo questions using D UAL MEM -RL memories. The four models share the GPT-5.1 judge and scoring prompt. Character-consistency and conversational-attractiveness criteria penalize verbosity and formatting that disrupt natural in-character interaction. Table XIV shows higher logical-quality scores for DeepSeek-V3.2 and GLM-5.3, but higher consistency, attractiveness, and Overall for Doubao. The models also differ in response style. Across these 2,156 questions, mean lengths measured with the DeepSeek tokenizer are 471 tokens for DeepSeek-V3.2, 532 for GLM-5.3, 179 for Qwen-Plus-Character, and 116 for Doubao. For a question about tool adoption and compliance risks, Doubao gives a brief suggestion and follow-up question, whereas DeepSeek develops a multi-paragraph account of a prior security-review incident. This difference illustrates the need to consider conversational experience alongside reasoning quality. Doubao’s balance of natural interaction and logical expression motivates its use in the main evaluation. 
+
+G. Case Study 
+
+The example in Table XV asks why Ms. Zhang avoids community activities. The facts record missed choir participation during tuberculosis treatment and subsequent avoidance by neighbors. The reference insight connects her withdrawal to fear of stigma, suggesting concern about others’ perceptions rather than a question about physical recovery. NoMem introduces an unsupported television-related detail. O-Mem emphasizes recovery, and D UAL MEM -SFT suggests depression and medication. D UAL MEM -RL instead asks about the experience of being avoided by neighbors, using the factual history together with its stigma-related interpretation. The comparison illustrates how linked evidence and insight can shape a reply. A second case exposes a construction error. Amanuscript-restorer persona passively notices deteriora-tion in an old account book but actively handles koi before purchase. The model combines these distinct behaviors into a “hands-on” trait, losing the difference between noticing and deliberate verification. Grounding links therefore do not by themselves guarantee a faithful abstraction. Appendix I documents further construction and memory-use failures. 
+
+H. Limitations 
+
+Our evaluation covers histories of up to 256k tokens and a limited set of personas, so performance in broader deployments remains untested. In addition, the use of synthetic data may introduce biases from the generator. The four tasks capture selected memory and reasoning capabilities but do not cover all aspects of companionship. Assessing sustained interaction therefore requires longi-tudinal user studies to complement LLM-based judging. Finally, RL training is computationally intensive, which is an additional consideration for deployment. 
+
+I. Ethics Statement 
+
+RoleMemo uses synthetic data, mainly generated by DeepSeek-V3.2, without real user information, and applies safety filtering. Nevertheless, generated insights may contain bias or unsupported psychological interpreta-tions, particularly when interpreting personal experiences. Applications should therefore communicate uncertainty and retain human oversight; they should not replace professional services. To support responsible research, we provide code and protocols and maintain dataset-release information in the public repository. VIII. C ONCLUSION 
+
+Long-term role-playing depends on how remembered events are interpreted through the assigned character. RoleMemo evaluates this requirement using questions that connect dispersed facts to persona-conditioned insights. DUAL MEM makes those interpretations part of memory construction while retaining links to their supporting facts. The trained 4B memory model improves both insight retrieval and role-playing quality over the evaluated persona-agnostic baselines. Analyses of model choice, retrieval depth, and estimated cost clarify the tested framework’s behavior and deployment trade-offs. Future work should examine broader persona coverage and sustained interaction in naturalistic settings. ACKNOWLEDGMENT 
+
+This work was sponsored by the National Natural Sci-ence Foundation of China under Grant No. U24A20326 11 
+
+Table XV QUALITATIVE COMPARISON IN A PSYCHOLOGICAL COUNSELING SCENARIO . A LL RESPONSES ARE GENERATED BY THE SAME ROLE -PLAYING AGENT CONDITIONED ON MEMORY RETRIEVED FROM EACH FRAMEWORK .
+
+Ground-truth memory Facts: Ms. Zhang missed choir due to tuberculosis treatment; neighbors have been avoiding her lately. 
+
+Insight: Social withdrawal stems from fear of stigma, not physical discomfort. 
+
+Query Why is Ms. Zhang reluctant to participate in community activities lately? 
+
+Role-playing Agent 
+
+⌞ with NoMem She might feel lonely. For example, she talks to herself at the TV. 
+
+⌞ with O-Mem She might still be recovering from tuberculosis. We should check if her symptoms have improved. 
+
+⌞ with DUAL MEM -SFT She’s probably feeling down after being sick for so long. Let’s check if she’s developing depression and might need medication. 
+
+⌞ with DUAL MEM -RL She’s probably worried about how people see her now. Let’s talk about how it felt when neighbors started avoiding her. 
+
+and CCF-NetEase ThunderFire Innovation Research Funding (No. CCF-Netease 202601). Figures 1, 2, and 4 and Tables I–III, V–IX, XI, and XV adapt material from our conference paper [17], © 2026 EMNLP, under CC BY 4.0. SUPPLEMENTARY MATERIAL 
+
+Appendices A–L in the supplementary material contain the existing construction prompts, persona schema, hy-perparameters, evaluation protocols, additional analyses, cases, and glossary. REFERENCES [1] X. F. Zhang, N. Beauchamp, and L. Wang, “PRIME: Large language model personalization with cognitive dual-memory and personalized thought process,” in Proceedings of the 2025 Con-ference on Empirical Methods in Natural Language Processing ,2025, pp. 33 695–33 724. [2] X. Wang, H. Wang, Y. Zhang, X. Yuan, R. Xu, J.-t. Huang, S. Yuan, H. Guo, J. Chen, S. Zhou et al. , “CoSER: Coordinating LLM-based persona simulation of established roles,” in Forty-second International Conference on Machine Learning , 2025. [3] H. Zhang, R. Luo, X. Liu, Y. Wu, T.-E. Lin, P. Zeng, Q. Qu, F. Fang, M. Yang, L. Gao et al. , “OmniCharacter: Towards immersive role-playing agents with seamless speech-language personality interaction,” in Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , 2025, pp. 26 318–26 331. [4] D. Wu, H. Wang, W. Yu, Y. Zhang, K.-W. Chang, and D. Yu, “LongMemEval: Benchmarking chat assistants on long-term interactive memory,” in The Thirteenth International Conference on Learning Representations , 2025. [Online]. Available: https://openreview.net/forum?id=pZiyCaVuti [5] J. He, L. Zhu, R. Wang, X. Wang, G. Haffari, and J. Zhang, “MADial-Bench: Towards real-world evaluation of memory-augmented dialogue generation,” in Proceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers) , 2025, pp. 9902–9921. [6] T. Chen, J. Lu, Y. Shen, and L. Zhang, “ES-MemEval: Benchmark-ing conversational agents on personalized long-term emotional support,” in Proceedings of the ACM Web Conference 2026 , 2026, pp. 5810–5821. [7] F. C. Bartlett, Remembering: A study in experimental and social psychology . Cambridge university press, 1995. [8] A. Maharana, D.-H. Lee, S. Tulyakov, M. Bansal, F. Barbieri, and Y. Fang, “Evaluating very long-term conversational memory of LLM agents,” in Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , 2024, pp. 13 851–13 870. [9] Y. Hu, Y. Wang, and J. McAuley, “Evaluating memory in LLM agents via incremental multi-turn interactions,” arXiv preprint arXiv:2507.05257 , 2025. [10] S. Zhao, M. Nguyen, and A. Grover, “Do LLMs recognize your preferences? evaluating personalized preference following in LLMs,” in The Thirteenth International Conference on Learning Representations , 2025. [Online]. Available: https: //openreview.net/forum?id=QWunLKbBGF [11] B. Jiang, Z. Hao, Y.-M. Cho, B. Li, Y. Yuan, S. Chen, L. Ungar, C. J. Taylor, and D. Roth, “Know me, respond to me: Benchmark-ing LLMs for dynamic user profiling and personalized responses at scale,” arXiv preprint arXiv:2504.14225 , 2025. [12] B. Jiang, Y. Yuan, M. Shen, Z. Hao, Z. Xu, Z. Chen, Z. Liu, A. R. Vijjini, J. He, H. Yu et al. , “PersonaMem-v2: Towards personalized intelligence via learning implicit user personas and agentic memory,” arXiv preprint arXiv:2512.06688 , 2025. [13] N. Epley, B. Keysar, L. Van Boven, and T. Gilovich, “Perspective taking as egocentric anchoring and adjustment.” Journal of personality and social psychology , vol. 87, no. 3, p. 327, 2004. [14] Q. Tu, S. Fan, Z. Tian, T. Shen, S. Shang, X. Gao, and R. Yan, “CharacterEval: A Chinese benchmark for role-playing conversational agent evaluation,” in Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , 2024, pp. 11 836–11 850. [15] L. Ouyang, J. Wu, X. Jiang, D. Almeida, C. Wainwright, P. Mishkin, C. Zhang, S. Agarwal, K. Slama, A. Ray et al. ,“Training language models to follow instructions with human feedback,” Advances in neural information processing systems ,vol. 35, pp. 27 730–27 744, 2022. [16] D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi et al. , “DeepSeek-R1 incentivizes reasoning in LLMs through reinforcement learning,” Nature , vol. 645, no. 8081, pp. 633–638, 2025. [17] R. Zhang, R. Hu, W. Chen, J. Tang, J. Ren, W. Wu, X. Chen, T. Lv, T. Jin, and Z. Zhao, “From facts to insights: A persona-driven dual memory framework and dataset for role-playing agents,” in Findings of the Association for Computational Linguistics: EMNLP 2026 , H.-Y. Lee, S. Dev, J. Li, and D. Elliott, Eds. Budapest, Hungary: Association for Computational Linguistics, Oct. 2026, pp. 5666–5686. [Online]. Available: https://aclanthology.org/2026.findings-emnlp.270/ [18] V. Karpukhin, B. Oguz, S. Min, P. Lewis, L. Wu, S. Edunov, D. Chen, and W.-t. Yih, “Dense passage retrieval for open-domain question answering,” in Proceedings of the 2020 Conference on 12 
+
+Empirical Methods in Natural Language Processing . Association for Computational Linguistics, 2020, pp. 6769–6781. [19] P. Lewis, E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal, H. Küttler, M. Lewis, W.-t. Yih, T. Rocktäschel, S. Riedel, and D. Kiela, “Retrieval-augmented generation for knowledge-intensive NLP tasks,” in Advances in Neural Information Process-ing Systems , vol. 33, 2020, pp. 9459–9474. [20] R. Hu, Y. Xia, M. Hong, J. Zhu, B. Chen, X. Yang, M. Fang, and T. Jin, “Vela: Scalable embeddings with voice large lan-guage models for multimodal retrieval,” in Interspeech 2025 ,2025, pp. 2640–2644. [21] X. Yang, X. Cheng, M. Fang, H. Qiu, Y. Ma, J. Lu, J. Duan, S. Cai, Z. Wang, R. Hu, D. Fu, Z. Zhao, and T. Jin, “Multimodal conditional retrieval with high controllability,” in Proceedings of the 31st ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.2 , 2025, pp. 3577–3585. [22] M. Fang, S. Ji, J. Zuo, X. Cheng, W. Liu, X. Yang, R. Hu, J. Zhu, and Z. Zhao, “GTA: Towards generative text-to-audio retrieval via multi-scale tokenizer,” in Interspeech 2025 , 2025, pp. 2650–2654. [23] R. Hu, M. Zhu, J. Zhu, B. Chen, S. Xu, M. Hong, X. Yang, S. Zhou, L. Tang, T. Jin, and Z. Zhao, “DocRetriever: A plug-and-play framework for multimodal document retrieval with comprehensive benchmark,” in Proceedings of the 32nd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.2 , 2026, pp. 1780–1791. [24] R. Hu, S. Xu, M. Hong, X. Yang, S. Zhou, K. Lei, T. Jin, and Z. Zhao, “Doc-REFRAG: Rethinking multimodal document retrieval-augmented generation,” in Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing , H.-Y. Lee, S. Dev, J. J. Li, and D. Elliott, Eds. Budapest, Hungary: Association for Computational Linguistics, Oct. 2026, pp. 8624–8644. [Online]. Available: https://aclanthology.org/2026.emnlp-main.377/ [25] N. Zhang, X. Yang, Z. Tan, W. Deng, and W. Wang, “HiMem: Hierarchical long-term memory for LLM long-horizon agents,” 
+
+arXiv preprint arXiv:2601.06377 , 2026. [26] J. Fang, X. Deng, H. Xu, Z. Jiang, Y. Tang, Z. Xu, S. Deng, Y. Yao, M. Wang, S. Qiao et al. , “LightMem: Lightweight and efficient memory-augmented generation,” arXiv preprint arXiv:2510.18866 , 2025. [27] Y. Wang, R. Takanobu, Z. Liang, Y. Mao, Y. Hu, J. McAuley, and X. Wu, “Mem-α: Learning memory construction via reinforcement learning,” arXiv preprint arXiv:2509.25911 , 2025. [28] P. Wang, M. Tian, J. Li, Y. Liang, Y. Wang, Q. Chen, T. Wang, Z. Lu, J. Ma, Y. E. Jiang et al. , “O-Mem: Omni memory system for personalized, long horizon, self-evolving agents,” arXiv preprint arXiv:2511.13593 , 2025. [29] S. Kim, Y. Lee, S. Kim, H. Kim, and S. Cho, “PreMem: Pre-storage reasoning for episodic memory: Shifting inference burden to memory for personalized dialogue,” arXiv preprint arXiv:2509.10852 , 2025. [30] N. Shinn, F. Cassano, A. Gopinath, K. Narasimhan, and S. Yao, “Reflexion: Language agents with verbal reinforcement learning,” 
+
+Advances in neural information processing systems , vol. 36, pp. 8634–8652, 2023. [31] J. Zhou, Y. Huang, B. Wen, G. Bi, Y. Chen, P. Ke, Z. Chen, X. Xiao, L. Peng, K. Tang et al. , “CharacterBench: Benchmarking character customization of large language models,” in Proceedings of the AAAI Conference on Artificial Intelligence , vol. 39, 2025, pp. 26 101–26 110. [32] V. Samuel, H. P. Zou, Y. Zhou, S. Chaudhari, A. Kalyan, T. Rajpurohit, A. Deshpande, K. R. Narasimhan, and V. Murahari, “PersonaGym: Evaluating persona agents and LLMs,” in Findings of the Association for Computational Linguistics: EMNLP 2025 ,2025, pp. 6999–7022. [33] H. Chen, H. Chen, M. Yan, W. Xu, G. Xing, W. Shen, X. Quan, C. Li, J. Zhang, and F. Huang, “SocialBench: Sociality evaluation of role-playing conversational agents,” in Findings of the Association for Computational Linguistics: ACL 2024 ,2024, pp. 2108–2126. [34] D. Yuan, Y. Chen, G. Liu, C. Li, C. Tang, D. Zhang, Z. Wang, X. Wang, and S. Liu, “DMT-RoleBench: A dynamic multi-turn dialogue based benchmark for role-playing evaluation of large language model and agent,” in Proceedings of the AAAI Conference on Artificial Intelligence , vol. 39, no. 24, 2025, pp. 25 760–25 768. [35] R. Zhang, J. Tang, J. Ren, Z. Bao, W. Chen, R. Hu, T. Lv, Z. Zhao, and Y. Zhang, “DynSess: Dynamic session-level evaluation and optimization framework for role-playing agents,” in Findings of the Association for Computational Linguistics: EMNLP 2026 , H.-Y. Lee, S. Dev, J. Li, and D. Elliott, Eds. Budapest, Hungary: Association for Computational Linguistics, Oct. 2026, pp. 14 443–14 461. [Online]. Available: https://aclanthology.org/2026.findings-emnlp.689/ [36] A. Liu, A. Mei, B. Lin, B. Xue, B. Wang, B. Xu, B. Wu, B. Zhang, C. Lin, C. Dong et al. , “DeepSeek-V3.2: Push-ing the frontier of open large language models,” arXiv preprint arXiv:2512.02556 , 2025. [37] H. Yu, T. Chen, J. Feng, J. Chen, W. Dai, Q. Yu, Y.-Q. Zhang, W.-Y. Ma, J. Liu, M. Wang et al. , “MemAgent: Reshaping long-context LLM with multi-conv RL-based memory agent,” in The Fourteenth International Conference on Learning Representations , 2026. [Online]. Available: https://openreview.net/forum?id=k5nIOvYGCL [38] Q. Yu, Z. Zhang, R. Zhu, Y. Yuan, X. Zuo, Y. Yue, W. Dai, T. Fan, G. Liu, L. Liu et al. , “DAPO: An open-source LLM reinforcement learning system at scale,” arXiv preprint arXiv:2503.14476 , 2025. [39] Y. Wang and X. Chen, “MIRIX: Multi-agent memory system for LLM-based agents,” arXiv preprint arXiv:2507.07957 , 2025. [40] J. Liu, Y. Su, P. Xia, S. Han, Z. Zheng, C. Xie, M. Ding, and H. Yao, “SimpleMem: Efficient lifelong memory for LLM agents,” 
+
+arXiv preprint arXiv:2601.02553 , 2026. [41] P. Chhikara, D. Khant, S. Aryan, T. Singh, and D. Yadav, “Mem0: Building production-ready AI agents with scalable long-term memory,” in Proceedings of the 28th European Conference on Artificial Intelligence (ECAI 2025) , ser. Frontiers in Artificial Intelligence and Applications, vol. 413. IOS Press, 2025. [42] Y. Zhang, M. Li, D. Long, X. Zhang, H. Lin, B. Yang, P. Xie, A. Yang, D. Liu, J. Lin et al. , “Qwen3 embedding: Advancing text embedding and reranking through foundation models,” arXiv preprint arXiv:2506.05176 , 2025. [43] ByteDance, “Doubao: AI character chat,” https://www.doubao. com, 2024, accessed: 2026-03-13. [Online]. Available: https: //www.doubao.com [44] A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv et al. , “Qwen3 technical report,” arXiv preprint arXiv:2505.09388 , 2025. [45] OpenAI, “GPT-5.1: A smarter, more conversational ChatGPT,” https://openai.com/index/gpt-5-1/, 2025, accessed: 2026-08-25. [46] CoreShub, “Gpu cloud service pricing,” https: //coreshub.cn/?preview=true, 2026, a100 PCIe 40GB listing; accessed 2026-11-05. [47] State Administration of Foreign Exchange, “Central parity rates of the RMB,” https://www.safe.gov.cn/AppStructured/hlw/ RMBQuery.do, 2026, reference exchange rate for Novem-ber 4, 2026. [48] OpenAI, “Introducing GPT-5.4,” https://openai.com/index/ introducing-gpt-5-4/, 2026, accessed: 2026-11-05. [49] Anthropic, “Claude Sonnet 4.6,” https://www.anthropic.com/ claude, 2026, accessed: 2026-08-25. [50] Google DeepMind, “Gemini 3.1 Pro model card,” https:// deepmind.google/models/model-cards/gemini-3-1-pro/, 2026, ac-cessed: 2026-11-13. [51] Alibaba Cloud, “Qwen-Character: Role-playing models,” https: //www.alibabacloud.com/help/en/model-studio/role-play, 2026, ac-cessed: 2026-11-10. [52] Z.ai, “GLM-5.3: Frontier coding with emergent cyber capabilities,” https://z.ai/blog/glm-5.3, 2026, accessed: 2026-11-10. 13 
+
+# Supplementary Material: Persona-Conditioned Memory Construction for Long-Term Role-Playing Agents 
+
+Rongsheng Zhang, Ruofan Hu, Weijie Chen, Jiji Tang, Shengyang Xu, Junnan Ren, Tangjie Lv, Tao Jin, and Zhou Zhao 
+
+APPENDIX ROADMAP 
+
+The appendices provide construction instructions, per-sona schema, training settings, cross-model results, eval-uation rubrics, baseline prompt variants, failure cases, and cost assumptions. Prompt boxes condense the task instructions, essential constraints, and output schemas. APPENDIX ARELATIONSHIP TO REFLEXION 
+
+Reflexion uses external task feedback to produce reactive reflections at inference time. D UAL MEM in-stead constructs persona-dependent insights proactively from factual evidence, before any downstream out-come, and learns this process through SFT and tra-jectory RL (Sec. IV-C). Its objective is character-consistent dialogue rather than verifiable task comple-tion. The shared evidence–interpretation structure also appears in Generative Agents [1], AgentEvolver [2], ReSum [3], and Alita-G [4]; D UAL MEM specializes it through linked fact–insight memory, persona-conditioned training and RoleMemo evaluation. APPENDIX BROLE MEMO CONSTRUCTION DETAILS 
+
+The main corpus uses DeepSeek-V3.2 through an OpenAI-compatible API, with temperature 0.8, JSON-object output, and streaming disabled. These are the generation settings in Table XVI. The follow-ing condensed prompts retain the construction tasks and essential constraints. 
+
+Rongsheng Zhang and Ruofan Hu contributed equally to this work. Corresponding author: Zhou Zhao. Rongsheng Zhang and Ruofan Hu are with Zhejiang University, Hangzhou 310027, China, and Fuxi AI Lab, Netease Inc., Hangzhou 310052, China (e-mail: njuzrs@163.com; ruofanhu@zju.edu.cn). Weijie Chen, Jiji Tang, Junnan Ren, and Tangjie Lv are with Fuxi AI Lab, Netease Inc., Hangzhou 310052, China. Shengyang Xu, Tao Jin, and Zhou Zhao are with Zhejiang University, Hangzhou 310027, China (e-mail: zhaozhou@zju.edu.cn). Table XVI CORPUS GENERATION SETTINGS .
+
+Model DeepSeek-V3.2 Temperature 0.8 Output JSON object; no streaming 
+
+A. Cognitive Insights 
+
+Insight Generation: Key Instructions Task. From the NPC’s values, personality, background, expertise, goals, conflicts, and habits, generate 20 persona-conditioned insights for memory-evaluation queries. Con-straints. Each insight must depend on this persona, be grounded in observable behaviors or events, and require at least two reasoning steps and two different types of factual evidence. Prefer tension between sur-face appearances and underlying explanations. Cover Decision Guidance, Interpretive Attribution, Value Judg-ment, and Contradiction Revelation. Output. JSON with role_description , core_values , and an 
+
+insights array of category-tagged descriptions. 
+
+B. Fact–Insight Pairs and Queries 
+
+Fact–Insight Pair Generation: Key Instructions Input. Persona insight, NPC persona, user profile, and reasoning hints. Task. Generate two neutral, mundane user facts, a test question, and a connector explaining facts 
+
+→ insight → question. Constraints. Facts fit the user and arise in different settings; their joint interpretation through the persona must add meaning beyond literal retrieval. The question refers to concrete factual details without naming the insight’s core concepts. Literal factual answers remain possible, but using both facts and the insight should yield a more complete persona-aligned answer. Output. JSON fields insight , fragments 
+
+(two strings), test_question (text , type ), and the logical connector .14      
+
+> Role: Zhang Shumin, elderly-rights legal-aid specialist.
+> Value: Legal dignity should not decline with age; services should adapt to older adults’ cognition and mobility.
+> Background: An elder’s failure to obtain redress after a health-product scam motivated a move from administration to law.
+> Goal/dilemma: Age-friendly legal aid; limited awareness of evidence requirements conflicts with rigorous rights-enforcement procedures.
+> Figure 5. Selected fields of a Public-Interest Law persona, translated and condensed.
+
+C. Conversational Blocks 
+
+Dialogue Generation: Key Instructions Input. User persona, NPC persona, casual topic, and two factual fragments. Task. Generate about 24 rounds (48 alternating User/Assistant messages), usually 1–2 sentences per message. Explore multiple aspects of the topic while preserving both personas. Constraints. The topic remains central. Embed each fact incidentally in a topic-related User statement, as a subordinate clause or parenthetical, without subjective evaluation. The NPC advances the topic rather than commenting on, questioning, or extending the embedded fact. Output. 
+
+JSON with dialogue (role , content entries) and 
+
+fragment_positions (the complete User statement containing each fact). APPENDIX CPERSONA DOMAINS AND SCHEMA 
+
+A. Domain Organization 
+
+RoleMemo covers 23 social-thematic domains, orga-nized along five value-orientation axes adapted from Schwartz’s basic human values framework [5]. Ta-ble XVII lists the five groups. 
+
+B. Persona Schema 
+
+Table XVIII groups the persona fields; dilemma and 
+
+current_status also encode relational context. Fig. 5 illustrates the fields that anchor interpretation. 
+
+C. Construction Pipeline 
+
+Authors specify the 23 domains and seed titles, screen LLM-expanded titles, and generate persona records using DeepSeek-V3.2 at temperature 0.8. The content 
+
+field is deterministically concatenated. Authors audit randomly sampled records for internal coherence, domain fit, explicit value anchoring, and diversity of titles and dilemmas; failing records are regenerated or revised. APPENDIX DTRAINING HYPERPARAMETERS 
+
+Table XIX supplements Sec. V. RL rollout sampling uses vLLM defaults (temperature 1.0, top-p = 1 .0). APPENDIX EGENERALIZATION ACROSS MEMORY CONSTRUCTION 
+
+MODELS 
+
+We replace the construction model in seven baselines with GPT-5.4, Gemini-3.1-pro, or Qwen3-max, retaining the retriever, response model, and GPT-5.1 judge of Sec. V. Mem-α retains its trained checkpoint and is excluded. Table XX combines the full recall and role-playing results. Insight recall remains below fact recall under every model; baseline Overall scores span 3.92– 4.05. The main paper’s 4B D UAL MEM -RL scores 0.77 Fact, 0.73 Insight, and 4.16 Overall; it constructs memory itself and is not driven by an external LLM. APPENDIX FEVALUATION METRICS 
+
+A. Recall@10 Matching Protocol 
+
+Because frameworks can express equivalent memo-ries differently [6], [7], we compute both Fact and Insight Recall@10 with semantic rather than exact matching. For each ground-truth entry gi and the top-10 retrieved entries {rj }, we encode all entries with Qwen3-Embedding-0.6B and count gi as recalled if 
+
+max j cos(emb( gi), emb( rj )) ≥ 0.7. Recall@10 is the fraction of ground-truth entries recalled, macro-averaged over queries. We use τ = 0 .7 as an operational semantic-matching threshold. The same encoder, threshold, and aggregation are applied uniformly to every framework. 
+
+B. Role-Playing Quality 
+
+Each of the four dimensions is scored on a 5-point Likert scale (1=Poor, 5=Excellent). Overall first averages the four scores for each question, then takes the un-weighted mean across questions. The judge receives the persona profile, query, ground-truth reference response, and candidate response, then returns a score with a brief justification per dimension. 
+
+a) Information Richness: This dimension assesses whether the response accurately incorporates key factual information from retrieved memory, naturally integrated into dialogue flow without forced concatenation. Re-sponses containing irrelevant facts are penalized unless those facts are used as analogies or contextual examples. 15    
+
+> Table XVII FIVE -GROUP ORGANIZATION OF THE 23 R OLE MEMO DOMAINS ,ALIGNED WITH AXES OF SCHWARTZ ’S HUMAN VALUES .
+
+Group Value prior Domains 
+
+G1. Rights and Equity universalism, protective fairness Public-Interest Law; Educational Equity; Disability Vocational Empowerment; Mental-Health and Vulnerable-Group Services; Public-Health Service G2. Community and Governance conservation, benevolence Community Cultural Development; Community Governance and Spatial Optimization; Urban Micro-Renewal; Rural Development and Grassroots Construction; Conflict Transformation and Collaboration G3. Culture, Heritage, and Identity tradition vs. self-direction Cultural Heritage Preservation; Traditional Culture Innovation; Minority Craft Inheritance; Niche and Subculture Scenes; Humanistic Observation and Social Research G4. Wellbeing and Sustainability stewardship-oriented universalism Healthy Living and Psychological Support; Silver Economy; Environment and Sustainability; Stray Animal Protection and Ecological Harmony G5. Frontier Work and Tech Ethics openness with responsibility Technology Ethics and Digital Civilization; Workplace and Personal Growth; Workplace Ecology and Vocational Empowerment; Educational and Public-Service Innovation 
+
+> Table XVIII PERSONA FIELDS GROUPED BY FUNCTION .
+
+Group Fields Function Metadata id , category Identifier and domain label Identity role_name , title , background , current_status ,
+
+hometown 
+
+Role, formative experience, affiliation, origin Values core_values , goals , dilemma Interpretive priorities and recurring tensions Behavior personality , expression_style , hobbies ,
+
+daily_hobby , favorite_food/animal/plant ,
+
+preferred_travel_city 
+
+Traits, speaking style, professional and everyday habits Derived content Concatenated role-playing system prompt               
+
+> Table XIX ADDITIONAL SFT AND RL TRAINING SETTINGS .
+> SFT
+> Framework / precision LLaMA-Factory / bfloat16 Effective batch / cutoff 32 / 6144 Gradient checkpointing True DeepSpeed Stage 3 (offload)
+> RL
+> Framework / algorithm VeRL / DAPO PPO minibatch 4Max. prompt / response 8192 / 1024 KL loss / entropy coefficient 0.001 / 0.0 Clip ratio (high / low) 0.20 / 0.10 Loss aggregation token-mean
+
+b) Logical Quality: This dimension assesses whether the response contains key insights that logically address the query, with reasoning naturally woven into the reply. We strictly penalize AI-style neutrality (e.g., “on one hand. . . on the other hand. . . it depends on you. . . ”), since such hedging fails to provide guidance aligned with the persona’s perspective. 
+
+c) Character Consistency: This dimension assesses alignment with the persona in behavior, identity, style, tone, response length, formatting, and knowledge scope (no anachronistic knowledge, e.g., ancient personas referencing modern technology). 
+
+d) Conversational Attractiveness: This dimension assesses engagement, emphasizing human-likeness : re-sponses must sound natural. The evaluation strictly penalizes “AI formatting” such as numbered lists (“1. 2. 3.”), bold emphasis (“ important ”), or formulaic conclusions (“in summary. . . ”); excessive length that disrupts conversational flow is also penalized. Secondary criteria include varied, fluent expression and appropriate empathy with the user’s situation. APPENDIX GINSIGHT QUALITY EVALUATION PROTOCOL 
+
+On the full RoleMemo evaluation set, GPT-5.1 (temper-ature 0) scores retrieved insights using only the persona, 16                                                                                                     
+
+> Table XX CROSS -MODEL RESULTS . F/I: F ACT /I NSIGHT RECALL @10; O: O VERALL ROLE -PLAYING SCORE .
+> Method DeepSeek-V3.2 GPT-5.4 Gemini-3.1-pro Qwen3-max FIOFIOFIOFIOHiMem 0.37 0.27 3.94 0.40 0.26 3.96 0.40 0.25 3.92 0.32 0.25 3.94 MIRIX 0.42 0.15 3.97 0.43 0.19 4.00 0.41 0.15 4.02 0.37 0.09 3.95 SimpleMem 0.70 0.41 3.98 0.68 0.39 3.96 0.70 0.42 3.98 0.69 0.40 3.97 LightMem 0.69 0.33 3.99 0.66 0.32 3.98 0.70 0.32 3.99 0.67 0.39 4.01 O-Mem 0.68 0.33 3.98 0.71 0.31 4.05 0.69 0.32 3.97 0.68 0.30 3.96 PreMem 0.69 0.35 3.99 0.70 0.33 4.03 0.72 0.36 3.99 0.70 0.32 3.95 Mem0 0.74 0.36 4.00 0.78 0.37 4.02 0.74 0.36 3.99 0.69 0.33 3.98
+
+relevant conversation excerpts, and candidate insight. Neither the method identity nor gold insights are shown. For each dimension, scores are averaged over retrieved insights within a question, then across questions. Gold matching is used only for Recall@10, not eligibility for this assessment. The 1–5 rubric covers persona plausibility (fits the assigned identity and values), grounding (supported by the conversation evidence), and specificity (a non-trivial interpretation rather than a generic platitude). O-Mem ∗,PreMem ∗, D UAL MEM -SFT, and D UAL MEM -RL are evaluated; gold insights receive the same scoring as a reference. Results appear in Table VI. APPENDIX HPERSONA -O NLY AND INSIGHT -E XTENSION PROMPTS 
+
+Sec. VII-C compares two construction procedures under the same final retrieval-entry budget. 
+
+A. Persona-Only Merged Construction ( †)
+
+O-Mem † prepends the following persona statement to the original prompt; extraction, conflict detection, and editing instructions are unchanged. Facts and insights are not explicitly separated, and compatible memories can be merged. 
+
+O-Mem †: Added Persona Prefix Role Context: Your identity and perspective in the conversation are: [PERSONA_TEXT] 
+
+B. Separated Insight Extension ( ∗)
+
+O-Mem ∗ changes the construction instructions, retaining the original three categories but re-defining core_memory as a grounded insight layer. The key instructions are summarized be-low; PreMem ∗ likewise adds explicit insights. 
+
+O-Mem ∗: Key Construction Instructions Persona. [PERSONA_TEXT] . Maintain memory con-sistency through retrieve–conflict-detection–edit opera-tions. Categories. semantic_memory stores stable attributes, views, and preferences as subject–predicate– object statements. episodic_memory stores contex-tualized events, preserving people, place, and actions. 
+
+core_memory stores one-sentence persona-dependent insights (patterns, contradictions, or decision principles), each supported by at least two semantic or episodic memories. Constraints. Ground every core insight in existing evidence; do not turn a single event or a factual restatement into an insight. Do not duplicate one event across semantic and episodic memory. APPENDIX IFAILURE MODE ANALYSIS 
+
+Manual inspection identifies two memory-use failures and one construction failure, complementing Table XV. 
+
+a) F1: Insight Not Used: A disability vocational counselor values self-identity over external pity. The retrieved insight frames women’s repeated team-building assignments as structural bias. Asked whether to refuse another assignment, the agent gives generic both-sides advice, failing to apply the career-equity interpretation. 
+
+b) F2: Grounding Facts Ignored: An animal-welfare coordinator links one-directional giving to de-pleted resilience. Evidence includes a self-funding station leader and an injured volunteer who withdrew. Asked to design a psychological support activity, the agent proposes a relaxation corner but does not use these facts, addressing participation logistics rather than rescuers’ difficulty receiving help. 
+
+c) F3: Behavioral Distinctions Lost: For amanuscript restorer, passively noticing damage in an old account book and actively handling koi before purchase are conflated into a stable hands-on trait. Shared sensory contact does not justify equating passive discovery with 17 
+
+deliberate verification; the resulting insight overgeneral-izes the evidence. APPENDIX JHUMAN EVALUATION DETAILS 
+
+Two native speakers of Chinese based in mainland China, both experienced in NLP annotation, were paid RMB 100 (about USD 14) per hour. The human evalua-tion received ethics approval. Both annotators provided informed consent and written authorization. Evalua-tion data were anonymized; no personally identifiable information was collected. APPENDIX KCONSTRUCTION COST ESTIMATION 
+
+The cost analysis uses the same 20 histories for every measured framework. Their combined length is 402,282 tokens under the Qwen3-Embedding-0.6B tokenizer, which supplies the common normalization denominator. It differs from the prompt and output token counts billed to an API. The histories were sampled from the available long-history stratum; their lengths range from 18,001 to 25,024 under this tokenizer. For API-based systems, we estimate per-request costs from recorded input, output, and cached-token usage. We use DeepSeek-V3.2 and calculate API costs from the gateway’s rates. The recorded coefficients per million tokens are USD 0.27397 for input, USD 0.410955 for output, and USD 0.027397 for cached tokens. These coefficients are applied to the corresponding recorded token usage. We convert at CNY 6.718 per USD using the November 4, 2026 central parity rate [8]. For D UAL MEM -SFT, we compute construction cost from GPU time on A100 40GB at CNY 3.45 per GPU-hour [9]. The D UAL MEM -RL estimate applies the SFT parallel speedup to its serial generation time. The analysis does not include training, retrieval, re-sponse generation, or evaluation. CPU and host costs are not consistently included across methods; in particular, LightMem’s CPU preprocessing is excluded from Fig. 3. The insight-recall values in the figure are from the original full evaluation, not the cost-measurement run. APPENDIX LGLOSSARY OF KEY TERMS 
+
+Persona (p): the agent’s assigned identity and values; its profile supplies the corresponding attributes. A history 
+
+is the full dialogue, while a conversational block is a 24-exchange (48-message) segment used in data generation. 
+
+Factual cognition (Fi) records events and semantic details; insight cognition (Ii) interprets them through the persona with explicit evidence links. DualMem learns this construction through SFT and RL. The four query types ask for Attribution (underlying motives), Contradiction (conflicting values and actions), 
+
+Judgment (persona-specific evaluation), or Guidance 
+
+(aligned decisions). Fact/Insight Recall measures re-trieval of the corresponding gold entries under the matching protocol of Appendix F. REFERENCES [1] J. S. Park, J. O’Brien, C. J. Cai, M. R. Morris, P. Liang, and M. S. Bernstein, “Generative agents: Interactive simulacra of human behavior,” in Proceedings of the 36th annual acm symposium on user interface software and technology , 2023, pp. 1–22. [2] Y. Zhai, S. Tao, C. Chen, A. Zou, Z. Chen, Q. Fu, S. Mai, L. Yu, J. Deng, Z. Cao et al. , “AgentEvolver: Towards efficient self-evolving agent system,” arXiv preprint arXiv:2511.10395 , 2025. [3] X. Wu, K. Li, Y. Zhao, L. Zhang, L. Ou, H. Yin, Z. Zhang, X. Yu, D. Zhang, Y. Jiang et al. , “ReSum: Unlocking long-horizon search intelligence via context summarization,” arXiv preprint arXiv:2509.13313 , 2025. [4] J. Qiu, X. Qi, H. Wang, X. Juan, Y. Wang, Z. Zhao, J. Geng, J. Guo, P. Li, J. Shi et al. , “Alita-G: Self-evolving generative agent for agent generation,” arXiv preprint arXiv:2510.23601 , 2025. [5] S. H. Schwartz, “Universals in the content and structure of values: Theoretical advances and empirical tests in 20 countries,” in

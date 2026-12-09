@@ -1,0 +1,287 @@
+Title: Early Adoption, Use, and Maintenance of the Agent Package Manager in Open-Source Software
+
+URL Source: https://arxiv.org/pdf/2611.40659v1
+
+Published Time: Tue, 01 Dec 2026 05:18:37 GMT
+
+Number of Pages: 5
+
+Markdown Content:
+# Early Adoption, Use, and Maintenance of the Agent Package Manager in Open-Source Software 
+
+Napasorn Lapprakobkit ∗† , Haruka Tokumasu ∗‡ , Tao Xiao ‡, Masanari Kondo ‡,Morakot Choetkiertikul †, Chaiyong Ragkhitwetsagul §, Yasutaka Kamei ‡†Faculty of Information and Communication Technology, Mahidol University , Nakhon Pathom, Thailand napasorn.lar@student.mahidol.ac.th, morakot.cho@mahidol.ac.th 
+
+‡Kyushu University , Fukuoka, Japan tokumasu@posl.ait.kyushu-u.ac.jp, {xiao, kondo, kamei }@ait.kyushu-u.ac.jp 
+
+§Chulalongkorn University , Bangkok, Thailand, chaiyong@cp.eng.chula.ac.th 
+
+Abstract —The Agent Package Manager (APM) is an emerging dependency management system for AI agent resources, enabling developers to package, distribute, and reuse agent configura-tions through declarative manifests. Despite growing interest in reusable agent resources, little is known about how package-based management of these resources is adopted in practice. We present the first empirical study of APM, analyzing 126 GitHub repositories. We examine how developers configure APM, how it is introduced into existing projects, and how it interacts with manually maintained agent resources. Our findings suggest that APM primarily complements rather than replaces existing configurations, resulting in hybrid ecosystems where package-managed and manually maintained resources evolve together. These early observations provide the first empirical characteri-zation of package-based management for AI agent resources and establish a foundation for future research on emerging agent software ecosystems. 
+
+Index Terms —Agent Package Manager, empirical study, pack-age management 
+
+I. I NTRODUCTION 
+
+AI agents have become an important part of software development [1], [2], as they can automate various software engineering tasks, including code generation [3], software test-ing [4], and code review [5]. To fully leverage the capabilities of AI agents, developers must configure them appropriately, for example, by constructing suitable agent harnesses and selecting the skills required for the target tasks [6], [7]. In team-based software development, these configurations must also be shared among developers and continuously maintained as the project evolves. To support the team-level sharing and maintenance of AI agent configurations, Microsoft introduced the Agent Package Manager (APM) [8]. APM allows developers to configure AI agent resources (e.g., declare dependencies, select skills, and specify MCP server targets) in an apm.yml manifest. It automatically resolves and installs these dependencies, while recording the resolved versions in an apm.lock.yaml file. This mirrors conventional package managers such as npm. In this paper, we present the first empirical study of the adoption, usage, and maintenance of APM in open-source software. We investigate how developers adopt package-based 
+
+∗These authors contributed equally to this work. 
+
+management for AI agent resources and how APM use shapes the boundary between package-managed and manually main-tained resources. Our analyses provide insights into the early adoption and usage patterns of APM. These insights can inform both the design of future agentic development tools and recommendations for using APM to manage AI agent resources. We analyze 126 GitHub repositories that use APM to answer the following three research questions:  
+
+> •
+
+RQ1 : (Configuration) How do developers configure APM to manage agent resources? Configuring AI agent resources is a new software engineering task. This RQ aims to understand how developers use the APM manifest to express their configuration choices.  
+
+> •
+
+RQ2 : (Lifecycle) What characterizes the lifecycle of APM in software repositories? APM can be introduced into a repository in two ways: by migrating existing local agent files into APM packages or by bundling APM alongside existing AI agent resources. Also, APM evolves over time as developers add, remove, and update config-urations. This RQ investigates how APM is introduced and how it evolves over time.  
+
+> •
+
+RQ3 : (APM Support) To what extent does APM auto-mate agent-resource management? The primary goal of APM is to manage the AI agent resources to support developers in sharing and maintaining them. This RQ investigates how much APM manages the agent resource ecosystem compared to manually maintained files. II. B ACKGROUND 
+
+A. Package and AI Skills Management 
+
+Package management is a crucial mechanism for manag-ing dependencies and ensuring reproducibility, supported by mature tools such as npm for JavaScript, pip for Python, and Maven for Java. Prior studies examined established ecosystems to clarify their adoption, use, and dependency management: Decan et al. [9] studied the evolution of seven package ecosystems, and Kula et al. [10] showed how npm depen-dency structures can become complex. These studies focus on traditional software libraries, whereas APM manages AI-agent resources such as skills and configurations. 
+
+> Accepted for publication in the Proceedings of the 33rd Asia-Pacific Software Engineering Conference (APSEC 2026), Early Research Achievements Track. © 2026 IEEE. Personal use of this material is permitted. Permission from IEEE must be obtained for all other uses, in any current or future media, including reprinting/republishing this material for advertising or promotional purposes, creating new collective works, for resale or redistribution to servers or lists, or reuse of any copyrighted component of this work in other works. arXiv:2611.40659v1 [cs.SE] 30 Nov 2026
+
+name: apm-test-project
+version: 1.0.0
+description: Project for testing how apm works
+author: user
+targets:
+- claude
+dependencies:
+apm:
+- microsoft/apm-sample-package#v1.0.0
+- ./packages/my-apm-yml-test
+mcp: []
+includes: auto
+scripts: {}  Other Advanced Features    
+
+> APM Dependencies
+> Targeted Agents
+> MCP Servers
+> Metadata
+
+(a) apm.yml structure example lockfile_version: '1'
+generated_at: '2026-07-29T06:30:02.490224+00:00'
+apm_version: 0.16.1
+dependencies:
+- repo_url: _local/my-apm-yml-test
+package_type: skill_bundle
+deployed_files:
+- .claude/skills/my-test
+source: local
+local_path: ./packages/my-apm-yml-test
+- repo_url: microsoft/apm-sample-package
+host: github.com
+resolved_commit: xxxxx
+resolved_ref: v1.0.0
+package_type: apm_package
+deployed_files:
+- .claude/agents/design-reviewer.md
+. . .
+deployed_file_hashes:
+.claude/agents/design-reviewer.md: sha256:xxxxx
+. . .
+content_hash: sha256:xxxxx
+- repo_url: github/awesome-copilot
+host: github.com
+resolved_commit: xxxxx
+virtual_path: skills/review-and-refactor
+is_virtual: true
+depth: 2
+resolved_by: microsoft/apm-sample-package
+package_type: claude_skill
+deployed_files:
+- .claude/skills/review-and-refactor
+content_hash: sha256:xxxxx   
+
+> Metadata
+> local dependency
+> remote
+> dependency
+> resolved
+> dependency
+> (from remote)
+
+(b) apm.lock.yaml structure example 
+
+Fig. 1: APM manifest files structure. To manage AI agent skills, developers can use tools such as npx skills [11] and gh skill [12]. However, these tools do not provide a unified package management mecha-nism for different types of agent resources, and they primarily target local development, offering limited support for sharing and maintaining agent configurations across team members. APM addresses these limitations by providing a structured mechanism for declaring dependencies on reusable agent re-sources and managing their configurations at the project level. We thus present an initial study of APM adoption and use. 
+
+B. Agent Package Manager (APM) 
+
+APM supports project-level management and sharing of agent configurations. Once a developer creates a manifest file ( apm.yml ), they can run apm install to resolve the declared dependencies and deploy the required resources to agent-specific directories, such as .github/skills/ .The corresponding lockfile ( apm.lock.yaml ) records the resolved package versions and the resources deployed from each package. Figure 1 illustrates an example manifest and its lockfile. The manifest contains several sections: the metadata block pro-vides descriptive information, while APM dependencies 
+
+and MCP servers list the dependencies to be fetched and distributed to the agents. Other fields (e.g., targets) Data Collection   
+
+> Candidate
+> Repositories
+> (n =196)
+
+GitHub
+Repository discovery                           
+
+> Manual
+> Inspection
+> Included
+> Repositories
+> (n =126)
+> GitHub API
+> Commit Collection
+> GitHub API
+> Additional Data
+> Collection
+> Data Extraction apm.yml content construct &parsing
+> RQ1 RQ2 RQ3
+> parsed apm.yml
+> &apm.lock.yaml
+> Adoption context parsed
+> apm.yml GitHub
+> issues latest lock file &file tree
+> Agent file content
+> content
+> analysis
+> migration
+> analysis Agent-
+> related file analysis
+> churn
+> analysis Open Coding
+> of issues
+> Current-
+> state
+> analysis
+> Compile
+> pathway
+> detection
+
+Fig. 2: Overview of the study methodology. are optional and often resolved automatically. For each de-pendency, the lockfile records the deployment destination (deployed_files ), the version pin, and, when possible, the content integrity hash. Note that APM need not manage all agent resources in a repository. Alongside APM-managed files, developers can still maintain agent configuration files manually, such as agent context files (e.g., AGENTS.md ) and local skills. III. D ATA COLLECTION 
+
+Figure 2 illustrates the overview of our study methodology. We explain each step below. 
+
+A. Data Collection Pipeline 
+
+Our pipeline comprises four sequential stages. 
+
+Stage 1: Repository discovery: We used the GitHub Code Search API to find all public files named apm.yml 
+
+and apm.lock.yaml , de-duplicating the results by 
+
+owner/repo:filepath . We retained only repositories containing both files, to distinguish genuine APM users from repositories that happen to have an apm.yml for an unrelated purpose (e.g., Elastic APM monitoring config). 
+
+Stage 2: Manual inspection: For the candidate repositories, the first and second authors manually determined whether APM was actually used rather than merely used as a template or example. To measure inter-rater reliability, two authors independently reviewed a random sample of 20 repositories (Cohen’s κ = 0 .898 [13], above the 0.80 threshold for “almost perfect agreement” [14]); the first author then inspected the remaining repositories, with ambiguous cases resolved through discussion between two authors. This yielded a final dataset of 126 included repositories, frozen on 3 June 2026; all sub-sequent data collection was performed on these repositories. 
+
+Stage 3: Commit collection: For each repository, we fetched all commits touching apm.yml or apm.lock.yaml using the GitHub Commits API, and retrieved the full diff of each from the Commit Details API to capture co-changed files. If API retrieval failed, we cloned the repository locally. 
+
+Stage 4: Additional collection: For all repositories, we addi-tionally collected: (a) the file tree at the commit immediately before the first apm.yml commit, (b) GitHub issues created after APM adoption, and (c) the current apm.lock.yaml 
+
+and complete file tree for each repository. 
+
+B. Data Extraction 
+
+For each repository, we collected the commit history of 
+
+apm.yml and extracted the manifest content from each file revision to identify the final manifest state. Each extracted manifest was parsed as a YAML document and processed using a schema-based field extraction approach. Specifically, we extracted values from predefined YAML keys representing major components of an APM manifest, including package metadata ( name , version , and type ), dependency dec-larations ( dependencies.apm ), deployment configuration (target /targets ), and optional capabilities such as MCP servers and scripts ( dependencies.mcp and scripts ). The selected fields were based on their roles within the manifest and their relevance to our research questions. IV. RQ1: (C ONFIGURATION ) H OW DO DEVELOPERS CONFIGURE APM TO MANAGE AGENT RESOURCES ?
+
+A. Approach 
+
+The content analysis operates on the 192 parsed apm.yml 
+
+manifest files from all 126 repositories. We also analyze the corresponding apm.lock.yaml files and compare them with the manifests. We extract deployment paths from the lockfile to identify the agents recorded by APM. 
+
+B. Results 
+
+Observation 1: apm.yml manifests primarily serve as sim-ple dependency declarations. Table I.a shows the manifest features adopted in the 126 repositories. APM dependencies appear in 116 repositories (92.1%), while the next most common feature, target agents, appears in only 51 (40.5%). These results indicate that dependency declarations are the central component of APM configurations, while other features are less commonly used. Table I.b shows the distribution of the number of APM dependencies per manifest. Among the 127 of 192 manifest files that declared at least one APM dependency, 82 (64.6%) declare only one to three dependencies. These results suggest that dependency declarations are typically small in scale. The lockfile analysis further shows that declared targets do not always reflect actual deployments. Table II compares targets specified in the manifest with agents identified from the lockfile. For example, Claude is declared as a target in 33 repositories but appears in the deployment paths of 61 repositories. These results show that APM manifests can re-main simple even when packages are deployed across multiple agents. 
+
+Summary (RQ1). Repositories primarily adopt APM for de-pendency management. Their apm.yml manifests generally contain only a small number of dependencies, while other manifest features are less commonly used. The lockfile also shows that actual deployments often involve more agents than explicitly declared in the manifest. TABLE I: Configuration of apm.yml manifests 
+
+(a) Feature adoption         
+
+> Feature Repos.(%)
+> APM dependencies 116 (92.1%) Target agent 51 (40.5%) MCP servers 14 (11.1%) Compilation key 4 (3.2%) devDependencies 3 (2.4%) Scripts 7 (5.6%) Primitives key 1 (0.8%) Marketplace key 1 (0.8%)
+
+(b) Dep. per manifest         
+
+> Dependencies Instances (%)
+> 065 (33.9%) 151 (26.6%) 220 (10.4%) 311 (5.7%) 49 (4.7%) 57 (3.6%) 66 (3.1%) 7 or more 23 (12.0%)
+
+TABLE II: Comparison of target declarations in apm.yml 
+
+and deployed agents identified from apm.lock.yaml .            
+
+> Target Declared Deployed Claude 33 61 Copilot 25 57 Codex 11 9Cursor 56Gemini 44
+
+V. RQ2: (L IFECYCLE ) W HAT CHARACTERIZES THE LIFECYCLE OF APM IN SOFTWARE REPOSITORIES ?
+
+A. Approach 
+
+The analysis combines three views of the APM lifecycle across all 126 repositories. First, we analyze the repository state before and after APM adoption using the file tree before the first apm.yml commit, and the adoption commit itself. We identify agent-related files and use apm.lock.yaml to distinguish files managed by APM from files added manu-ally alongside APM. Changes to these files are tracked to distinguish migration from bundling. Second, we analyze the lifecycle of agent-related files across three repository states: the file tree before APM adoption, the adoption commit, and the current file tree. These snapshots are used to examine changes in the presence and number of agent-related files before and after APM adoption. Finally, manifest maintenance is measured using commit churn. Files with ≤3 commits are classified as low-churn , others as high-churn . High-churn manifests are then analysed by their change types. To complement the quantitative findings, we also performed an open coding of GitHub issues to identify their discussion topics and determine whether they are related to manifest files. We coded 48 APM-mentioning issues along two independent dimensions (Issue Type and APM Role) using an open coding procedure [15]. Codes were developed through repeated exam-ination and discussion rather than being defined in advance. Two researchers jointly open-coded a random sample of 20 issues to develop and stabilise the codebook. A further 10 issues were then coded independently by both researchers to measure inter-rater reliability; Cohen’s κ = 0 .846 for Issue Type and κ = 0 .853 for APM Role [13], both above the 0.80 threshold for “almost perfect agreement” [14]. The first author then applied the finalised codes to all remaining issues. Two issues were excluded as irrelevant, leaving N = 46 coded issues. B. Results 
+
+Observation 2: APM adoption is predominantly a bundling decision, not a migration. Among all 126 repositories, 99 repositories (78.6%) did not modify any local agent files. Thus, more than half of the repositories adopted APM without replacing existing local agent files. In contrast, 11 reposito-ries (8.7%) removed existing local agent files and replaced them with APM packages. When migration does occur, three strategies are observed: (1) moving files into a personal APM package, (2) replacing per-agent config files with cross-agent APM instruction packages, and (3) migrating from project-specific instruction files to APM-managed resources. These patterns indicate that APM supports migrating both reusable and project-specific agent content, although such migrations were observed in only a small proportion of repositories. 
+
+Observation 3: Companion agent files are introduced with APM and persist after adoption. Table III reports the number of repositories in which each companion agent file appeared before APM adoption, in the APM creation commit, and in the current file tree. SKILL.md showed the largest increase, from 24 repositories before adoption to 86 at the time of creation. For each tracked file, the Ongoing count exceeded the Creation count, indicating that repositories generally continued to contain these agent-related files after APM adoption. 
+
+Observation 4: APM manifests are rarely modified after creation, and later changes primarily add dependen-cies rather than revise versions or structure. 83.9% of 
+
+apm.yml instances had at most 3 commits. This limited churn contrasts with the expectation that configuration-as-code files evolve alongside the codebase. Among the 31 high-churn manifests with more than three commits, 87.1% included dependency additions, whereas 51.6% included version or reference changes. This indicates that apm.yml is primarily used to declare dependencies rather than maintained as a continuously evolving specification. The results of the open coding are consistent with this pat-tern. Of 46 issues, 14 (30.43%) focus on source files (e.g., local dependency files) rather than the manifest itself. Additionally, although 4 out of 8 bug reports attribute problems to APM, fixes suggest workarounds rather than changes to the manifest. This is consistent with the low observed churn of apm.yml .
+
+Summary (RQ2). APM is usually introduced by adding package management alongside existing agent files rather than replacing them. The agent-related files created during adoption remain in use throughout later development, while the manifest itself changes little, mainly by adding depen-dencies instead of updating versions. VI. RQ3: (APM S UPPORT ) T O WHAT EXTENT DOES APM 
+
+> AUTOMATE AGENT
+
+-RESOURCE MANAGEMENT ?
+
+A. Approach 
+
+The analysis consists of two complementary parts. Current-state analysis examines the coexistence of APM-managed and TABLE III: Agent companion files across the APM lifecycle.                      
+
+> Basename Before Creation Ongoing
+> SKILL.md 24 86 102
+> AGENTS.md 28 45 66
+> CLAUDE.md 32 41 42
+> copilot-instructions.md 22 26 30
+> GEMINI.md 210 14
+> .mcp.json 513 21
+
+manually maintained agent files. The analysis uses the current lockfile and the complete file tree of all 126 repositories. Files listed under paths in the file deployment fields of the lockfile are classified as APM-managed, while all remaining agent-related files are classified as manually maintained. 
+
+Automated-resource detection examines the two mecha-nisms through which APM introduces agent resources. The 
+
+apm install command deploys resources from declared APM packages into a repository, including skill files. The apm compile command generates agent-specific configuration files (such as AGENTS.md , etc.), from resources managed by APM. Installed files are identified from apm.lock.yaml ,while compiled files are identified using content markers such as Generated by APM CLI .
+
+B. Results 
+
+Observation 5: APM-managed and manually maintained agent files coexist in most repositories. Of the 126 reposito-ries, 78 (61.9%) contained both APM-managed and manually maintained agent files. In comparison, 14 repositories (11.1%) contained only APM-managed files, 25 (19.8%) contained only manually maintained files, and 9 (7.1%) contained nei-ther. The median number of files per repository was 13 for APM-managed files and 3 for manually maintained files. This indicates that manual maintenance of agent-related files remains common after APM adoption. 
+
+Observation 6: APM automation is concentrated on skill deployment, while automated generation of agent config-urations is less common. The apm install command automatically deployed skill files in 84 of the 126 reposi-tories (66.7%). Automated generation of agent configuration files through apm compile was identified in 18 reposito-ries (14.3%). The compiled outputs included AGENTS.md ,
+
+CLAUDE.md , and GEMINI.md . Among the 249 tracked files, 58 (23.3%) were generated by APM, while 191 (76.7%) were authored manually. The results indicate that APM automates skill deployment more widely than the generation of configu-rations for different agents. 
+
+Summary (RQ3). APM automates selected parts of agent-resource management by deploying skills and generating agent configuration files. However, APM-managed and man-ually maintained files commonly coexist. VII. D ISCUSSION 
+
+In this section, we discuss the implications (see ¬ icon) of our findings. Broader use of APM capabilities requires clearer on-boarding and communication of their practical value. Ob-servation 1 shows that APM usage is largely limited to depen-dency management, while other capabilities are rarely adopted. This result indicates that APM capabilities are used unevenly across repositories. The limited use of broader capabilities may reflect unclear use cases or insufficient communication of their practical benefits. 
+
+¬ For APM developers, clearer use cases, practical ex-amples, and guided setup should be provided to help users understand when and how each capability can be used. 
+
+Manifest declarations should be distinguished from the actual management state of agent-related files. APM is designed to manage agent-related resources specified through the manifest rather than the entire agent environment. Obser-vation 1 shows that target agents are often unspecified, limiting the ability of the manifest to reveal where agent-related files are deployed. Observations 2 and 5 show that APM-managed files coexist with manually maintained files after adoption; 76.7% of the tracked agent-configuration files were manually maintained. This suggests that the manifest alone may give an incomplete picture, and that the lockfile is a more reliable record of which files APM manages and deploys. 
+
+¬ For APM users, the lockfile should be inspected after installation and updates to confirm that the intended files are managed and deployed to the expected locations. Comparing the lockfile with the repository file tree can also reveal unin-tended changes. 
+
+¬ For researchers, the management status of agent-related files should not be inferred solely from manifest contents or file paths. The lockfile should be combined with repository file trees and change histories to identify APM-managed files, measure the actual scope of APM management, and examine how management responsibility changes over time. 
+
+VIII. T HREATS TO VALIDITY 
+
+Construct Validity. Manual repository selection in our data collection may introduce human bias or errors. We mitigate this threat by applying consistent inclusion criteria and resolv-ing ambiguous cases through discussion between two authors. 
+
+Internal Validity. Our experimental script may include errors that could affect the accuracy of our results. Hence, we disclosed our scripts to enable replication and verification of our results. 
+
+External Validity. Our dataset consists of 126 public GitHub repositories. Since APM is still in its early stages of adoption, the number of repositories using it was limited. Hence, our findings might be an early characterization of APM adoption and usage. IX. C ONCLUSION 
+
+We presented an early empirical study of APM use in 126 open-source repositories. Our findings suggest that APM is currently used primarily for lightweight dependency declara-tion and skill deployment, and it usually complements rather than replaces existing agent resources. Consequently, most studied repositories retain a hybrid management model in which APM-managed and manually maintained files coexist. Specifically, APM primarily manages skill deployment, while agent configuration files are still maintained manually. 
+
+Future work. To improve the generalizability of our find-ings, we plan to extend our dataset to include a larger number of repositories. Since APM is still a relatively new tool, we also plan to conduct longitudinal studies to examine how its adoption and management practices evolve over time. In addition, to investigate the impact of APM adoption on developer productivity and development activities, we plan to examine whether adopting APM is associated with changes in the frequency and characteristics of commits, pull requests, and issues. DATA AVAILABILITY STATEMENT 
+
+Our replication package is available online [16]. ACKNOWLEDGMENTS 
+
+We gratefully acknowledge the financial support of: (1) JSPS for the KAKENHI grants (JP24K02921, JP25K03100, JP25K22845, JP26H02500); (2) Japan Science and Technol-ogy Agency (JST) as part of Adopting Sustainable Partner-ships for Innovative Research Ecosystem (ASPIRE), Grant Number JPMJAP2415, and (3) the Inamori Research Institute for Science for supporting Yasutaka Kamei via the InaRIS Fellowship. REFERENCES [1] J. Liu et al. , “Large language model-based agents for software engineer-ing: A survey,” ACM Trans. Softw. Eng. Methodol. , 2026. [2] Y. Wang et al. , “Agents in software engineering: Survey, landscape, and vision,” Autom. Softw. Eng. , vol. 32, no. 2, 2025. [3] J. Yang et al. , “SWE-agent: Agent-computer interfaces enable automated software engineering,” in Proc. NeurIPS , 2024. [4] N. M¨ undler et al. , “SWT-Bench: Testing and validating real-world bug-fixes with code agents,” in Proc. NeurIPS , 2024. [5] X. Tang et al. , “CodeAgent: Autonomous communicative agents for code review,” in Proc. EMNLP , 2024. [6] M. Galster et al. , “Harness engineering for agentic AI coding tools: An exploratory study,” arXiv preprint arXiv:2602.14690 , 2026. [7] B. Xia et al. , “Harnessing agent skills: Architectural patterns and a reference architecture for skill-mediated LLM agents,” 2026, SSRN preprint. [8] Microsoft, “Agent package manager (APM),” https://github.com/ microsoft/apm, 2025. [9] A. Decan et al. , “An empirical comparison of dependency network evolution in seven software packaging ecosystems,” Empir. Softw. Eng. ,vol. 24, no. 1, pp. 381–416, 2019. [10] R. G. Kula et al. , “On the impact of micro-packages: An empirical study of the npm JavaScript ecosystem,” arXiv preprint arXiv:1709.04638 ,2017. [11] Vercel Labs, “skills: The CLI for the open agent skills ecosystem,” https: //www.npmjs.com/package/skills, 2026. [12] GitHub, “GitHub CLI: gh skill,” https://cli.github.com/manual/gh skill, 2026. [13] J. Cohen, “A coefficient of agreement for nominal scales,” Educ. Psychol. Meas. , vol. 20, no. 1, pp. 37–46, 1960. [14] J. R. Landis et al. , “The measurement of observer agreement for categorical data,” Biometrics , vol. 33, no. 1, pp. 159–174, 1977. [15] D. Wang et al. , “When conversations turn into work: A taxonomy of converted discussions and issues in GitHub,” Empir. Softw. Eng. , vol. 28, no. 6, 2023. [16] N. Lapprakobkit et al. , “Replication package,” https://doi.org/10.5281/ zenodo.21833769, 2026.

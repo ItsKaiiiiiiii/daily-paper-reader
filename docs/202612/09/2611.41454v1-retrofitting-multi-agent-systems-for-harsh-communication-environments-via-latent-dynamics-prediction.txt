@@ -1,0 +1,1222 @@
+Title: Retrofitting Multi-Agent Systems for Harsh Communication Environments via Latent Dynamics Prediction
+
+URL Source: https://arxiv.org/pdf/2611.41454v1
+
+Published Time: Tue, 01 Dec 2026 06:34:38 GMT
+
+Number of Pages: 13
+
+Markdown Content:
+> 1
+
+# Retrofitting Multi-Agent Systems for Harsh Communication Environments via Latent Dynamics Prediction 
+
+Jingzhi Hu, Member, IEEE, Xinyuanmeng Yao, Yuntao Wang, Member, IEEE, Yiliang Liu, Zhou Su, Senior Member, IEEE, and Jun Luo, Fellow, IEEE 
+
+Abstract —Mobile multi-agent systems (MAS) overcome the partial observability of individual agents by communicating their local states through data packets over wireless links. Under severe interference and mobility-induced intermittent connectivity in harsh environments, communication may suffer extreme packet loss or even adversarial manipulation, cutting agents off from timely teammate information, misleading their decisions, and breaking down collaboration. We propose Herald , a lightweight neural module deployed at each agent, which retrofits a MAS pretrained under ideal communication with resilience to harsh environments through latent dynamics prediction. To reconstruct lost packets, Herald leverages the sequence-modeling capability of the Mamba-3 state-space model to capture the latent dynamics behind each agent’s state, thereby predicting how it evolves across long and irregular gaps. As for each packet received from another agent, Herald checks the state information it carries against the learned dynamics and the packets received from other teammates, screening out manipulated ones before they distort the tracker. Moreover, Herald incurs no additional communication overhead and requires no parameter change to the underlying MAS. Extensive experiments on the StarCraft multi-agent challenge demonstrate that Herald sustains 92.1% of the ideal cooperative performance under a severe packet-loss rate of 90%, and remains robust to multiple types of adversarial message manipulation. 
+
+Index Terms —Mobile multi-agent systems, agent communications, harsh communication environments, intermittent connectivity, extreme packet loss, adversarial attacks. 
+
+✦
+
+1 INTRODUCTION 
+
+# COOPERATIVE mobile multi-agent systems (MAS) are emerging as a key foundation for large-scale intel-ligent autonomy, with multi-agent reinforcement learning (MARL) providing a framework for learning their coop-erative policies. By integrating distributed perception, rea-soning and control, multiple agents can accomplish tasks that are difficult or impossible for a single agent [1]. Rep-resentative applications include warehouse robot fleets [2], autonomous delivery robots [3], and UAV-based search-and-rescue teams. Given that each mobile agent has access only to local and partial observations, communication is essential for sharing complementary information and co-ordinating decentralized decision-making. This gives rise to communicative MAS, in which each agent encodes its local observation history into a compact latent message, broadcasts it to teammates, and conditions its own decision on the messages received in return. Nevertheless, in challenging environments such as underwater and underground deployments, communication links suffer from severe attenuation and interference, and become highly unreliable [4], [5]. Agent mobility further aggravates the situation: as agents move, the distances, obstructions, and topology among them keep changing, causing fast-varying fading, blockage, and intermittent connectivity. Extreme packet loss may deprive agents of timely teammate information, disrupting 
+
+• J. Hu, Y. Wang, Y. Liu, and Z. Su are with the School of Cyber Science and Engineering, Xi’an Jiaotong University, Xi’an, China (e-mail: 
+
+{jingzhi.hu, yuntao.wang, liuyiliang }@xjtu.edu.cn, zhousu@ieee.org). 
+
+• X. Yao is with the School of Cyber Science and Engineering, Ningbo University of Technology, Ningbo, China (e-mail: yaoxym@nbut.edu.cn). 
+
+• J. Luo is with the College of Computing and Data Science, Nanyang Technological University, Singapore (e-mail: junluo@ntu.edu.sg). 
+
+coordination and even causing collaboration to fail. This problem is particularly acute in real-time decision-making, where communication is coupled to time-critical action selection and retransmission is often infeasible within the limited bandwidth and latency budget. For example, in [6], the authors proposed asynchronous advantage actor-critic with communication (A3C2) and evaluated its performance under message loss, Gaussian noise, and message jumbling. Such evaluations highlight the sensitivity of MAS to communication impairments. Beyond packet loss, the open wireless medium further exposes this communication to adversaries: an adversary may intercept in-flight messages and replace them with manipulated ones [7], [8], or hijack teammates to broadcast forged ones under their legitimate identities [9]. Unlike a lost message that merely withholds information, a manipu-lated one actively misleads the receiver’s decision and, once accepted, distorts its communication history and hence its interpretation of future messages. Worse still, latent mes-sages are opaque learned embeddings consumed directly by the policy, leaving the receiver little basis on which to distinguish manipulated ones from authentic ones. Existing approaches to communication impairments in MAS can be broadly grouped into four categories. Buffering and stale-message reuse methods retain the latest successfully received message when a fresh packet is unavailable. Tem-poral message control, for example, transmits only suffi-ciently novel messages and reuses buffered ones during packet loss [10]. Although effective over short outages, this strategy becomes less reliable as the buffered infor-mation grows stale. A separate line of work addresses 
+
+delay compensation by learning when to wait for delayed messages, weighting information according to its timeliness, 
+
+This work has been submitted to the IEEE for possible publication. Copyright may be transferred without notice, after which this version may no longer be accessible. arXiv:2611.41454v1 [cs.MA] 30 Nov 2026 2
+
+or estimating delay-free information from communication histories [11], [12], [13]. These methods primarily target latency and outdated information rather than prolonged and irregular packet-loss gaps. On the other hand, loss-aware robust training methods inject communication impairments or lossy-link priors during MARL, enabling policies to rely more on reliable messages and suppress impaired ones [14]. 
+
+Missing-information prediction methods recover unavailable peer observations, local states, or global representations through temporal, spatiotemporal, or model-based predic-tion [15], [16], [17]. These methods generally require the agent policy and the information predictor to be trained under the anticipated channel conditions. All four categories implicitly presuppose that every successfully delivered message is authentic, and hence offer no defense once adversaries manipulate the delivered content. Adversarial communication in MAS has been studied in isolation: attacks on the exchanged messages have been demonstrated [7], and existing defenses either train policies certifiably robust to such perturbations [8] or build robustness to Byzantine teammates into the MARL formulation [9]. However, these defenses are each tied to the threat model assumed during training, so that a new adversarial environment calls for retraining the MAS from scratch. The challenge is further aggravated under extreme packet loss, where authentic messages are usually missing and the receiver is left with little evidence to identify manipulated ones, making a stable attack-resistant policy even harder to learn. Moreover, the conventional approach to train a MAS to be robust to communication impairments is often prohibitively costly. In the first place, MARL training is highly sensitive to the experimental setup, reward assignment, and hyper-parameters. This makes identifying a suitable configuration and successfully obtaining an effective cooperative policy for MAS expensive in itself. Even with the recent advancement of world-model-based MARL [18], [19], such cost is still pronounced: although imagined exploration substantially reduces the real sample requirement, jointly optimizing the world model and the action policies is more delicate and more prone to collapse [19], [20], [21]. Introducing extreme packet-loss conditions and adversarial attacks into this learning loop would further perturb the inputs and rollout distribution of the learned world model, and may therefore aggravate these optimization difficulties. Consequently, an alternative research direction becomes more attractive and of practical importance, namely how to efficiently retrofit a MAS trained under an ideal communication environment with resilience to severe communication environments. To address this, we propose Herald , a lightweight neural module that retrofits harsh communication environment 
+
+resilience into agents through latent dynamics prediction. Herald exploits the fact that latent states in an MAS are constrained by its implicit latent dynamics, which is shaped by both the shared global environment and the common cooperative policy. To capture the latent dynamics, Herald builds a latent-dynamics tracker based on the Mamba-3 architecture [22], which can capture the latent dynamics in a computationally efficient manner while remaining accurate over the long gaps caused by extreme packet loss. Guided by the captured latent dynamics, we develop a predictor, which combines the latent states of the agent itself and those received from its teammates to predict any lost messages. Along with each prediction, the predictor also outputs a confidence estimate that regulates how much the prediction can be relied upon. Moreover, leveraging the same latent dynamics, we design a verifier, which first assesses individ-ually the trustworthiness of each received message, i.e., the likelihood that it is authentic. The verifier further refines the assessment by jointly considering all received messages with awareness of their individual trustworthiness, enabling Herald to effectively detect and reject adversarial messages. We develop a two-stage distillation algorithm to train Herald efficiently. Stage 1 is off-policy, in which clean tra-jectories are collected without Herald in the loop, after which synthetic impairments are applied offline to train Herald and its verifier against packet loss and message manipulation, respectively. Stage 2 is on-policy, in which trajectories are collected with Herald active under online packet loss and adversarial attack, so that its own re-constructions and screening decisions feed back into the trajectories. These trajectories are then mixed with the off-policy ones and distilled under the same objective, thereby reducing deployment-time covariate shift while mitigating catastrophic forgetting. Importantly, Herald only verifies and reconstructs mes-sages, without changing the agents’ original policies or the parameters of the underlying MAS. It introduces no additional inter-agent communications and thus no commu-nication overhead. When the channel is free of packet loss and adversarial attacks, Herald forwards every message un-changed, so the MAS behaves the same as originally trained. The main contributions are summarized as follows:  
+
+> •
+
+We investigate the practical problem of retrofitting acommunicative MAS trained under ideal communication with resilience to extreme packet loss and adversarial attacks, and propose Herald, a lightweight receiver-side module to enable it without any costly and unstable MARL retraining.  
+
+> •
+
+We build Herald around a Mamba-3-based latent-dynamics tracker, which keeps reconstruction accurate over long outages, equip it with a verifier that screens adversarially manipulated messages, and propose atwo-stage distillation algorithm to train them efficiently without joint optimization with the MAS.  
+
+> •
+
+Extensive simulations on the StarCraft Multi-Agent Challenge (SMAC) [23] demonstrate that Herald recovers 
+
+92 .1% of the ideal win rate under 90% packet loss, significantly outperforms multiple benchmarks and baselines, generalizes to unseen packet loss rates and bursty channels, and remains robust under multiple types of adversarial attacks. The rest of the paper is organized as follows. Sec. 2 presents the preliminaries, Sec. 3 details Herald, Sec. 4 describes the experiment setup, Sec. 5 reports the evaluation results, and Sec. 6 concludes the paper. 
+
+2 PRELIMINARIES 
+
+In this section, we first formulate the cooperative MAS as a partially observable Markov game (POMG). Based on that, 3
+
+we review world-model-based communicative MARL [24] as the paradigm through which a cooperative MAS is obtained, and detail the execution pipeline of the resulting system. Finally, we model the harsh communication environment in which such a system is deployed, i.e., the packet-loss channel over which its messages are exchanged. Herald will be designed to retrofit such a system with resilience to extreme packet loss. 
+
+2.1 Cooperative MAS as POMG 
+
+Consider an MAS consisting of a set of N cooperative agents, indexed by N = {1, · · · , N }. Their interaction with the environment is modeled as a POMG, defined as 
+
+G =
+
+
+
+N , S, {A i}i∈N , {O i}i∈N , W, {Ωi}i∈N , R, ρ 0, γ 
+
+
+
+.
+
+Before explaining the elements in G, we first define some short-hand notations: ∆( X ) denotes the set of probability distributions over a set X , and boldface symbols represent joint variables across all agents; for example, A = A1 ×· · ·× AN denotes the joint action space, and at = ( a1 
+
+> t
+
+, . . . , a Nt ) ∈
+
+A denotes the joint action taken at time step t. Then, S
+
+denotes the global state space, while Ai and Oi denote the action and observation spaces of agent i, respectively. The state-transition kernel W : S × A → ∆( S) governs the evolution of the environment, i.e., st+1 ∼ W (· | st, at). The observation kernel Ωi : S → ∆( Oi) determines the local observation of agent i, i.e., oit ∼ Ωi(· | st). Moreover, R :
+
+S × A → R is the team reward function shared by all agents, 
+
+ρ0 ∈ ∆( S) is the initial-state distribution, and γ ∈ [0 , 1) is the discount factor. Due to partial observability, no agent can condition its action on the global state st, and must instead act on the information locally available to it, namely its own observa-tion history and whatever it receives from its teammates. Denoting this local information of agent i at time step t by 
+
+τ it , the policy of agent i reads ait ∼ πi(· | τ it ). In the fully cooperative setting considered in this work, all agents seek to maximize the same expected discounted return 
+
+J(π) = Eρ0,W, π
+
+" ∞X
+
+> t=0
+
+γtR(st, at)
+
+#
+
+,
+
+where π = ( π1, . . . , π N ) denotes the joint policy; R and γ
+
+are defined above in the POMG tuple G. We note that the concrete form of R(st, at) depends on the task of the MAS. 
+
+2.2 World-Model-Based Communicative MARL 
+
+Obtaining a joint policy that maximizes J(π) in the POMG of Sec. 2.1 is the task of MARL, which can be broadly divided into model-free and model-based approaches. The model-based ones improve sample efficiency by letting each agent learn a world model that predicts how its state evolves, and then training the policy on rollouts imagined by this model instead of on costly environment interactions. However, a world model driven by the local information oit
+
+alone cannot anticipate the behaviors of the teammates, on which cooperation depends. This motivates world-model-based communicative MARL, where the agents exchange messages so that every world model is also informed by its teammates. A representative framework of this kind [24] integrates a communication module into the world model, enabling each agent to maintain a hidden world state from its local observations and the exchanged messages. This hidden world state is a compact and fixed-size summary of the locally accessible information τ it , on which the policy of agent i acts in place of oit itself. Built on the recurrent state-space model (RSSM) of DreamerV2 [25], it consists of a world model, representation model, and actor with parameters Φ ≜ {ϕ, φ, ψ }. These parameters are shared across agents. The execution pipeline of this framework can be briefly summarized below. At time step t − 1, each agent i maintains a determin-istic recurrent hidden state hit−1. At the beginning of t,every agent broadcasts its latent state zit−1 together with its executed action ait−1. Under ideal communication, the collections of latent states and actions, denoted by zt−1 and 
+
+at−1, are therefore available to every agent. At every agent from 1 to N , a Transformer-based communication module aggregates the received messages and produces a team-state embedding for each agent at time step t, i.e., 
+
+ e1 
+
+> t
+
+, . . . , e Nt
+
+ = Transformer  zt−1, at−1
+
+. (1) More specifically, in this module, the message 
+
+(zjt−1, a jt−1) of each agent j is embedded as a single token in the Transformer. When agent i forms its team-state embed-ding eit, it weights the token of every sender j by a softmax over per-sender attention scores. The i-th embedding eit is then used to update the recur-rent hidden state of agent i as 
+
+hit = fϕ
+
+ hit−1, e it
+
+ . (2) Given the updated hidden state hit and the current local observation oit, the representation model can infer a latent state 
+
+zit ∼ qφ
+
+ zit hit, o it
+
+ . (3) Here, zit is a discrete latent variable as in [24], [25], repre-sented by κ categorical factors that are sampled indepen-dently given (hit, o it). Finally, the actor selects the action by 
+
+ait ∼ πψ
+
+ ait | hit, z it
+
+ , (4) after which the newly generated pair (zit , a it) is broadcast to the other agents and used for communication at the next time step t + 1 , as formalized in Sec. 2.3. Executing (1)–(4) requires training the communication module, the recurrent model fϕ, the representation model 
+
+qφ, and the actor πψ , which are optimized jointly by the world-model-based MARL. Notably, world-model-based MARL is characterized by its use of imagined rollouts for policy training, which are generated by the world model itself rather than by interacting with the environment. No real observation is therefore available along such a rollout, and the latent state can no longer be inferred from (3). The framework therefore additionally learns a transition model 
+
+ˆzit ∼ pϕ
+
+ · | hit
+
+, which predicts the latent state from the hidden state alone. We refer readers to [24] for the complete training procedure. Overall, this framework follows the centralized-training decentralized-execution (CTDE) paradigm: the parameters 4
+
+Φ are optimized jointly during training, whereas at execu-tion each agent runs (1)–(4) on board using only its own observation and the messages received from its teammates, without access to the global state st. The broadcast messages are therefore the only path through which teammates influ-ence one another at execution time, which is exactly what packet loss disrupts and what Herald is designed to restore. 
+
+2.3 Packet-Loss Channel in Harsh Environments 
+
+The execution pipeline in Sec. 2.2 is derived under the implicit assumption that every broadcast message reaches every teammate. This assumption is untenable in harsh environments, such as underwater, underground, and post-disaster deployments, where severe attenuation, multipath, blockage, and interference make each link unreliable, and agent mobility further renders the connectivity intermittent. To facilitate presentation, we adopt a general channel model that is agnostic to the physical cause of the impair-ment. Such a model is coherent with how messages are delivered in practical digital communication systems, where messages are carried in packets and every packet has an error-detecting code, e.g., a cyclic redundancy check [26], [27]. A packet whose check fails is discarded rather than passed to the upper layer. Consequently, whatever the un-derlying cause of the impairment, a message is affected at the granularity of a packet: the receiver either obtains the message intact or obtains no message. Specifically, we consider a time-slotted communication system, in which time is divided into slots of equal duration synchronized across agents by their local clocks. Following the causal update schedule of Sec. 2.2, at the beginning of time step t agent j packetizes the latent state and the action it produced at the preceding step into the message 
+
+mjt ≜
+
+
+
+zjt−1, a jt−1
+
+
+
+, (5) and broadcasts it to the other agents. Since the latent state 
+
+zjt−1 and the action ajt−1 are categorical variables, which are kept low-dimensional to facilitate the MARL [24], [25], we assume that each message mjt is carried by a single packet, so that a packet loss removes the latent state and the action of that agent jointly rather than degrading them partially. For each directed teammate link j → i, we define the 
+
+delivery indicator as 
+
+δj→it =
+
+(
+
+1, if mjt is received ,
+
+0, if mjt is lost . (6) Since the self-message is always available to each agent i,we have δi→it = 1 , ∀i, t .As a typical instance of packet-loss channel, we take packet delivery on different directed teammate links to be independently distributed as 
+
+δj→it ∼ Bernoulli(1 − p), j̸ = i, (7) where p ∈ [0 , 1] is the packet-loss rate. 1 We note that p
+
+corresponds to the residual packet loss rate after whatever link-layer error-correction and retransmission the underly-ing protocol provides. 
+
+> 1. Temporally correlated bursty losses, typical of mobility-induced blockage and shadowing, are also evaluated in Sec. 5.
+
+It is worthwhile mentioning that the messages in (5) are consumed by a real-time decision loop, which bounds the number of attempts that fit within one control step and renders the loss unrecoverable once that budget is exhausted. Therefore, p can remain substantial even in the presence of link-layer retransmission. Moreover, in this pa-per, we focus on the harsh environment with potentially extreme packet loss due to severe interference, considering 
+
+p ≥ 0.6 reaching above 0.9. Under such conditions, an agent is usually deprived of a teammate’s message over a long sequence of steps: Based on (7), a nonempty burst of consecutive losses has mean length 1/(1 −p) steps for p < 1,and communication vanishes as p → 1. Buffering the last received message or waiting for a delayed one is of little use across such prolonged outages, which is precisely the gap that Herald is designed to fill. 
+
+3 DESIGN AND TRAINING OF HERALD 
+
+In this section, we present Herald, a lightweight receiver-side module that retrofits a trained communicative MAS with resilience to extreme packet loss and adversarial messages. Metaphorically, this module works like an intelligent herald employed by each agent to facilitate the collaboration with other teammates over a lossy channel. It relays every accepted message faithfully and, whenever a message is lost or seems adversarial, completes it by prediction from its record of past communication and from the messages it has accepted. It further reports candidly how much confidence it places in each prediction, so that its agent can weigh the completed message accordingly, thereby facilitating collaboration within the agent team under unreliable communication. Below, we first elaborate the module design of Herald in Sec. 3.1, and then present its training algorithm in Sec. 3.2, which distills Herald from the frozen backbone MAS in two stages. Throughout, all quantities are indexed by the step in which the corresponding message is transmitted and consumed, following Sec. 2.3. 
+
+3.1 Module Design of Herald 
+
+Herald operates independently at each receiver and consists of four main components: a message encoder, a verifier, a tracker, and a predictor. We first describe the message encoder, tracker, and predictor, which together form the message reconstruction pipeline. We then introduce the verifier for adversarial environments. It assesses the trust-worthiness of received messages and determines whether to accept them. Rejected messages are treated as missing and recovered through the same reconstruction pipeline. The in-terconnection among the components is illustrated in Fig. 1. 
+
+3.1.1 Message Encoder 
+
+To facilitate description, we first consider the non-adversarial setting, where messages are subject only to packet loss and every received message is authentic. For ev-ery teammate transmitter (Tx) agent j, the message encoder encodes the message observed on link j → i, together with its delivery status, the identity of that teammate, and how 5Mobile Agent   
+
+> 𝒊
+> Communication Module Latent Encoder Actor
+> 𝒉 𝒕"𝟏 𝒊
+> 𝒆 𝒕 𝒊
+> 𝒛 𝒕 𝒊
+> 𝒂 𝒕 𝒊
+> Mobile Agent
+> 𝒋 𝟏
+> 𝒛 𝒕"𝟏 𝒋 𝟏
+> 𝒂 𝒕"𝟏 𝒋 𝟏
+> 𝒐 𝒕"𝟏 𝒋 𝟏
+> 𝒎 𝒕 𝒋 𝟏 Predicted Message
+> 𝒎 )𝒕 𝒋 𝟏 →𝒊
+> Accepted Message
+> 𝒎 𝒕 𝒋 𝟐 →𝒊
+> o𝒕 𝒊
+
+# Herald 🔥   
+
+> Mobile Agent
+> 𝒋 𝟐
+> 𝒛 𝒕"𝟏 𝒋 𝟐
+> 𝒂 𝒕"𝟏 𝒋 𝟐
+> 𝒎 𝒕 𝒋 𝟐
+> Environment
+> 𝒐 𝒕"𝟏 𝒋 𝟐
+> Environment
+> 𝒎 +𝒕 𝒋 𝟏 →𝒊
+> 𝒎 +𝒕 𝒋 𝟐 →𝒊
+> Message Encoder
+> Projection Mamba3 Mamba3
+> 𝒓 𝒕 𝒊
+> 𝓒 𝒕 𝒊 [𝟏] 𝓒 𝒕 𝒊 [𝟐]
+> Predictor
+> 𝒎 𝒕 𝒊→𝒊
+> Self Message
+
+Tracker 
+
+> Extreme Packet Loss Channel
+> Latent Encoder &Actor Latent Encoder &Actor
+
+Verifier  
+
+> Individual Assessment Teammate Refinement
+> 𝒘
+> Screening
+> 𝒘 ≥ 𝝉 !"#
+> 𝒖 $%& 𝒊
+> Self-message Adversary
+> 𝒎 +𝒕 𝒋 𝟑 →𝒊
+> Message
+> 𝑬 𝒕 𝒌→𝒊 𝒌
+> Lost Received
+> 𝒘 𝐢𝐧𝐝
+> Messages Confidence score
+> Trusted message Team-level state
+
+Fig. 1. Processing pipeline of Herald at one step. 
+
+long it has been lost, into a single message embedding. For each incoming link, the gap is expressed as 
+
+gj→it =
+
+(
+
+0, δj→it = 1 ,gj→it−1 + 1 , δj→it = 0 , (8) which counts the consecutive steps elapsed since the last successful reception from sender j, with gj→i 
+
+> 0
+
+= 0 and 
+
+gi→it = 0 . For each communication link j → i, Herald constructs a message embedding by 
+
+Ej→it = MsgEnc θ
+
+emj→it , δ j→it , g j→it , d j
+
+
+
+, (9) where MsgEnc θ is the encoding function parameterized by parameters θ, dj denotes a learnable sender-identity embedding, and emj→it denotes the observed message content on link j → i, defined as 
+
+emj→it ≜
+
+(
+
+mjt , δj→it = 1 ,m∅ = ( z∅, a ∅) , δj→it = 0 . (10) Here mjt is the transmitted message in (5), whose latent-state and action fields are passed to the message encoder verbatim whenever the packet is delivered. Otherwise, both fields are replaced by the placeholder m∅, whose compo-nents z∅ and a∅ are learnable missing-message embeddings optimized jointly with the remaining Herald parameters. 
+
+3.1.2 Tracker 
+
+The tracker is responsible for capturing the latent dynamics, maintaining them as a temporally evolving summary of the team-level state observed by each receiver. For Rx agent i,the complete set of message embeddings is first concate-nated in a fixed sender order and projected into a receiver-level representation: rit = Wr
+
+E1→it ; . . . ; EN →it
+
+ + bproj ,where Wr and bproj are a learned projection matrix and bias. Representation rit is then handled by the tracker. Although the parameters of the trackers are shared across agents, each agent maintains an independent internal recurrent state, which is calculated by 
+
+ uit, Cit
+
+ = Tracker θ
+
+ rit; Cit−1
+
+ , (11) where uit denotes the team-level state produced at step t,and Cit denotes the internal recurrent state of the tracker. We design the tracker with Mamba-3 blocks [22] for three reasons. First, it compresses the past into a fixed-size state, so its per-step cost stays constant. Second, its input-dependent retention factor preserves evidence over many steps, which the reconstruction relies on at high packet-loss rates. Finally, its complex-valued state transitions and exponential-trapezoidal recurrence model the latent dynamics more faithfully than conventional recurrent neural networks. We next describe one Mamba-3 block, omitting the re-ceiver and block indices for clarity. Each block carries a memory matrix Mt and maps its input xin  
+
+> t
+
+to 
+
+xout  
+
+> t
+
+= xin  
+
+> t
+
++ Wout [( MtQt + DV t) ⊙ SiLU (Γ t)] , (12) where ⊙ is the element-wise product and Wout is the output projection. Reading (12) from the inside out, the term MtQt
+
+retrieves the accumulated history along a read direction 
+
+Qt; the term DV t passes through the current evidence Vt
+
+directly with a learned weight D; the gate SiLU(Γ t), formed from a gating feature Γt, selects how much of the result is exposed to the next block; and the term xin  
+
+> t
+
+is from a residual connection preserving the input. Apart from the memory 
+
+Mt, every quantity in (12) is obtained from xin  
+
+> t
+
+through a sin-gle input projection Win . This projection also produces the remaining input-dependent quantities introduced below. For Herald, two core mechanisms of Mamba-3 dis-tinguish it from a conventional gated recurrence, both of which concern the evolution of Mt. The first, termed 
+
+exponential-trapezoidal discretization , governs how the con-tinuously evolving evidence, which is observed at discrete steps, is accumulated into the memory. Denoting Kt for the write direction paired with Vt, it yields the recurrence: 
+
+Mt = λret  
+
+> t
+
+Mt−1 + ωt, −Vt−1KT 
+
+> t−1
+
++ ωt, +VtKT 
+
+> t
+
+. (13) In (13), the first term carries the existing memory forward, discounted by the retention factor 
+
+λret  
+
+> t
+
+= exp ( At∆ssm  
+
+> t
+
+) ∈ (0 , 1) , where At < 0 is a learned decay rate and ∆ssm  
+
+> t
+
+> 0 is a learned step size. Here, 
+
+∆ssm  
+
+> t
+
+represents a learned interval, over which the underlying dynamics are assumed to evolve continuously and the memory decays accordingly. The remaining two terms in (13) write new evidence into the memory, each 6
+
+depositing a value along its paired write direction through an outer product. They correspond to the two endpoints of the interval, with Vt−1KT 
+
+> t−1
+
+being the evidence observed at its start and VtKT 
+
+> t
+
+that observed at its end. Their weights 
+
+ωt, − = (1 − ηt)∆ ssm  
+
+> t
+
+λret  
+
+> t
+
+and ωt, + = ηt∆ssm  
+
+> t
+
+follow the trapezoidal rule, both scaling with the interval length ∆ssm 
+
+> t
+
+and splitting the update according to a balance ηt ∈ (0 , 1) ,with At, ∆ssm  
+
+> t
+
+, and ηt all produced by projecting xin 
+
+> t
+
+with Win . The weight ωt, − carries the additional factor 
+
+λret  
+
+> t
+
+, as its contribution also decays while traversing the interval. A gated recurrent unit (GRU) can only overwrite or forget its state using the evidence at a single instant, whereas (13) integrates two consecutive observations within one transition. It thereby approximates the underlying continuous dynamics to second order, giving a more faithful account of how a team-level state moves between two steps. The second, namely the complex-valued state space , gov-erns how the stored evidence evolves and is retrieved. As λret  
+
+> t
+
+is a positive scalar, decay alone can only shrink what is stored. Making the state complex-valued instead amounts to rotating its coordinates by a cumulative phase 
+
+Θt = Θ t−1 + π tanh( ζt)∆ ssm  
+
+> t
+
+, where the increment ζt is another output of the input projection with Win and π is the circle constant. The projection with Win also produces a write feature Bt and a read feature Ct. Applying the same phase to both gives the write and read directions 
+
+Kt = RoPE( Bt, Θt) and Qt = RoPE( Ct, Θt), where the rotary position embedding (RoPE) [28] treats each pair of adjacent coordinates as a complex number and multiplies the n-th of them by ejΘ t,n , thereby rotating that coordinate pair by the angle Θt,n .Rotating the state in this manner benefits the tracker in two respects. First, stored state may oscillate instead of only fading. Second, the alignment between read and write directions depends on their relative phase, so the memory records how long ago each piece of evidence arrived. In summary, internal recurrent state Cit in (11) consists of 
+
+M it , Θit , V it , and Kit . As for uit, it is obtained by feeding the output of one block into the next and applying a normaliza-tion to the output of the last block. 
+
+3.1.3 Predictor 
+
+The predictor of Rx agent i reconstructs each lost message by using uit as well as the message embeddings of the arrived teammate packets. Specifically, for each Tx agent j whose packet is lost, it first constructs a query qj→it = Ej→it +
+
+Wuuit. The query then attends to all message embeddings, i.e., {Ek→it }k∈N , allowing the prediction to exploit both temporal context and the cross-agent information available. Based on the resulting representation, the predictor out-puts the reconstructed latent state, the reconstructed action, and a confidence score: 
+
+bzj→it−1 , baj→it−1 , c j→it
+
+
+
+= Pred θ
+
+
+
+qj→it ,
+
+n
+
+Ek→it
+
+o
+
+> k∈N
+
+
+
+, (14) where cj→it ∈ (0 , 1] quantifies the predicted reliability of the reconstruction. Both reconstructions are produced in categorical form by a softmax, applied independently to each of the κ latent factors for bzj→it−1 and over the action space for baj→it−1 . They are therefore soft distributions over the mes-sage alphabet rather than hard samples. The reconstructed message is then defined as bmj→it = ( bzj→it−1 , baj→it−1 ).In the non-adversarial setting, Herald modifies only the messages affected by packet loss. For each link j → i, the message supplied to the communication module defined in (1) is 
+
+mj→it =
+
+(
+
+mjt , δj→it = 1 ,
+
+bmj→it , δj→it = 0 . (15) Hence, received messages are forwarded unchanged, whereas lost messages are replaced by their predictor-generated soft reconstructions. Reconstructed messages are, however, not equally reli-able, and Herald exploits the predicted confidence to reg-ulate how much each of them is relied upon. The place to do so is the inter-agent attention of the frozen communica-tion module, which, as described in Sec. 2.2, is where the messages from different Tx agents are integrated to form 
+
+eit. Here, the predicted confidence is first converted into an additive bias by 
+
+bj→it =
+
+
+
+1 − δj→it
+
+
+
+log 
+
+
+
+max {cj→it , ϵ }
+
+
+
+, (16) where 0 < ϵ < 1 is a small constant introduced for numer-ical stability. A received message therefore incurs no bias, while a reconstructed message is assigned a non-positive bias whose magnitude increases as its confidence decreases. Without loss of generality, we assume each message 
+
+mj→it is embedded into a token χj→it in the Transformer of the communication module, and the bias is added to its attention score before the softmax, i.e., 
+
+αj→it = softmax j
+
+ Wq χi→it
+
+T Wkχj→it
+
+√d + bj→it
+
+!
+
+, (17) where Wq and Wk are the frozen query and key projections, 
+
+d is the key dimension, and χi→it and χj→it denote the tokens of mi→it and mj→it , respectively. When cj→it → 1, the reconstruction is treated as if it were a received message, whereas when cj→it → 0, it is effectively masked out. We apply the same bias to every attention layer of the commu-nication module. The resulting communication embedding 
+
+eit is then passed to the original frozen execution pipeline of the MAS according to Eqs. (2)–(4). 
+
+Remark : Herald becomes transparent to the underlying MAS if the network environment recovers from severe inter-ference, as a received message is forwarded exactly by (15) and receives a zero bias by (16). Consequently, adopting Herald does not risk degrading the performance that the MAS attains under benign channels, and no switching logic is needed to disable it once packet loss ceases. 
+
+3.1.4 Verifier 
+
+We now extend Herald to adversarial environments, where a teammate’s message may have been manipulated by an adversary, either in flight or at a hijacked sender. If such a message is accepted, it may mislead the agent’s current decision and distort the tracker’s history, affecting future message reconstructions. Therefore, we design a verifier for Herald to assess received messages before the tracker updates its history. The verifier first assesses each message 7
+
+individually against a reference constructed from the pre-ceding team-state summary and the receiver’s local self-message, and then refines this assessment using other mes-sages received at the same step. 
+
+History-Based Individual Assessment : To determine whether a received message has been adversarially ma-nipulated, the verifier first evaluates its consistency with the receiver’s communication history and local information. Specifically, to assess a message from sender j, receiver i
+
+combines its preceding team-state summary uit−1, local self-message embedding Ei→it , sender identity dj , and elapsed interval gj→i 
+
+> acc ,t −1
+
+into a history-context vector 
+
+hj→i 
+
+> ver ,t
+
+= Context 
+
+
+
+uit−1, E i→it , d j , g j→i
+
+> acc ,t −1
+
+
+
+, (18) where gj→i 
+
+> acc ,t −1
+
+counts the consecutive steps without an accepted message from j up to step t − 1. The local self-message is assumed authentic. Then, a reference constructor maps hj→i 
+
+> ver ,t
+
+to the predictive distributions pref ,j →iz,t and 
+
+pref ,j →ia,t for the message’s latent state and action, respec-tively, as 
+
+pref ,j →iz,t , pref ,j →ia,t 
+
+
+
+= Ref 
+
+
+
+hj→i
+
+> ver ,t
+
+
+
+, (19) where pref ,j →iz,t comprises one categorical distribution for each of the κ latent factors, and pref ,j →ia,t is a categorical distribution over Aj . These distributions describe the ex-pected contents of sender j’s message at step t and provide a reference for assessing the received message. A discrepancy between the received message and its reference may indicate adversarial manipulation, but it may also arise because the available history does not support a prediction. The verifier therefore measures both the dis-crepancy between the received and predicted contents and the uncertainty of the prediction itself. For the received message from sender j, let ezj→it−1,f and eaj→it−1 denote its 
+
+f -th latent-state factor and action field, respectively. The tilde distinguishes the received fields, which may have been manipulated, from the sender’s original contents. Their cross-entropies under the reference distributions give the discrepancy measures Sj→iz,t and Sj→ia,t , while the entropies 
+
+Hj→iz,t and Hj→ia,t quantify the uncertainty of these reference distributions, which are calculated as 
+
+Sj→iz,t = 1
+
+κ
+
+> κ
+
+X 
+
+> f=1
+
+CE 
+
+ezj→it−1,f , pref ,j →iz,t,f 
+
+
+
+, (20a) 
+
+Sj→ia,t = CE 
+
+eaj→it−1 , pref ,j →ia,t 
+
+
+
+, (20b) 
+
+Hj→iz,t = 1
+
+κ
+
+> κ
+
+X 
+
+> f=1
+
+H
+
+
+
+pref ,j →iz,t,f 
+
+
+
+, (20c) 
+
+Hj→ia,t = H 
+
+
+
+pref ,j →ia,t 
+
+
+
+, (20d) where CE and H denote cross-entropy and entropy, respec-tively, and pref ,j →iz,t,f is the categorical distribution for latent factor f ∈ { 1, . . . , κ }.Beyond using the above metrics as evidence for the assessment, the verifier also leverages the context vector and the received message embedding, which are combined into a feature vector, i.e., xj→i 
+
+> ver ,t
+
+= [hj→i
+
+> ver ,t
+
+, E j→it ], where embedding Ej→it is computed from the received message using the message encoder in (9). The verifier then feeds this feature vector together with the four metrics into a classifier 
+
+Cls( ·), which first produces an intermediate logit ℓj→i 
+
+> ind ,t
+
+∈ R
+
+and then derives a trustworthiness score wj→i 
+
+> ind ,t
+
+∈ (0 , 1) by using a sigmoid layer, which is expressed by 
+
+wj→i 
+
+> ind ,t
+
+= Cls( xj→i
+
+> ver ,t
+
+, S j→iz,t , S j→ia,t , H j→iz,t , H j→ia,t ) (21) 
+
+= Sigmoid 
+
+
+
+ℓj→i
+
+> ind ,t
+
+
+
+. (22) For the local message of agent i, we directly set wi→i 
+
+> ind ,t
+
+=1 as it is assumed authentic and free of manipulation. 
+
+Teammate-Assisted Refinement : Messages received from other teammates at the same step can help assess whether a candidate message is consistent with the current environment. However, these messages may themselves have been manipulated. Therefore, the verifier needs to aggregate evidence from teammates according to both its relevance to the candidate message and their individual trustworthiness. To realize this aggregation, we use the attention mecha-nism [29] with a trustworthiness bias added to the relevance scores. Following [29], we project each received message’s feature vector xj→i 
+
+> ver ,t
+
+into a query, a key, and value vectors. Moreover, inspired by the key normalization in [30], we normalize the Euclidean norms of queries and keys to pre-vent individual vectors from attracting excessive attention. We also limit each value vector’s norm at V max ver > 0 to bound individual contribution. For each sender k’s message (k̸ = j), denoting the resulting vectors by qk→it , kk→it , and 
+
+vk→it , an attention head aggregates the teammate evidence for the sender j by 
+
+aj→it,k =  qj→it
+
+Tkk→it + log max {wk→i
+
+> ind ,t
+
+, ϵ }, (23) 
+
+oj→it = X
+
+> k∈P j→it
+
+exp( aj→it,k )1 + P
+
+> l∈P j→it
+
+exp( aj→it,l ) vk→it , (24) where aj→it,k is the trustworthiness-aware attention score, 
+
+Rit = {k ∈ N | δk→it = 1 } denotes the senders of all received messages, including the local self-message, and 
+
+Pj→it = Rit \ { j} excludes the candidate to focus on team-mate contribution. The constant 1 in the denominator allows the total weight assigned to teammate evidence to be small when all contributing messages receive low attention scores. The aggregated evidence is used to refine the individual assessment. Specifically, a learned function TeamCorr( ·)
+
+maps oj→it to an additive refinement value to the individual logit ℓj→i
+
+> ind ,t
+
+. Applying a sigmoid function to the corrected logit gives the final trustworthiness score 
+
+wj→it = Sigmoid 
+
+
+
+ℓj→i 
+
+> ind ,t
+
++ TeamCorr( oj→it )
+
+
+
+. (25) Herald accepts a received teammate message when 
+
+wj→it ≥ τver , where τver ∈ (0 , 1) is a preset threshold, and otherwise discards its payload and treats the message as lost. After this screening, accepted messages are passed to the tracker in Sec. 3.1.2, while the rejected messages are treated as lost. The predictor in Sec. 3.1.3 thus reconstructs both the lost and the rejected messages using the updated history and accepted messages. 8
+
+3.2 Training Algorithm for Herald 
+
+In the following, we describe the training of Herald’s lost-message prediction and adversarial-message verification capabilities in turn, presenting the objective function and corresponding procedures for each. 
+
+3.2.1 Training the Prediction Capability 
+
+To train Herald’s prediction capability, we first formulate the objective function and then detail its training procedures, for which we propose a two-stage distillation method. 
+
+Objective Function Formulation. The prediction capa-bility of Herald is trained by distillation in a simulated environment, in which packet loss is emulated so that every lossy trajectory has a loss-free counterpart. The teacher is the frozen MAS executed on the complete message set, whereas the student is Herald. Specifically, Herald is distilled to match the teacher-side soft outputs rather than the discrete message, as well as the action distributions produced by their policy networks, and the resulting embeddings of the communication module. More specifically, the Herald training objective consists of three terms: 
+
+LHerald = Lrec + Ldev + βLcfd , (26) where Lrec penalizes the discrepancy between a recon-structed message and its teacher-side target, Ldev penalizes the deviation the reconstruction induces downstream, and 
+
+Lcfd encourages the predicted confidence to reflect the ac-tual reconstruction quality with β being a weight hyperpa-rameter. We elaborate on the three loss terms in turn. 
+
+Message Reconstruction Loss Lrec : For each missing link 
+
+j → i, Herald matches the predicted latent-state and action distributions to the corresponding soft targets produced by the frozen backbone MAS. Let pj,⋆ z,t and bpj→iz,t denote the target and predicted distributions of the latent factors in 
+
+mjt , i.e., zjt−1, respectively, and let pj,⋆ a,t and bpj→ia,t denote the corresponding distributions of ajt−1. The message recon-struction loss is 
+
+Lrec = 1
+
+|I miss |
+
+X
+
+> (t,i,j )∈I miss
+
+DKL 
+
+
+
+pj,⋆ z,t , pj,⋆ a,t bpj→iz,t , bpj→ia,t 
+
+
+
+, (27) where Imiss = {(t, i, j ) : j̸ = i, δ j→it = 0 } indexes the emu-lated lost teammate messages by step, receiver, and sender, and DKL (·∥· ) denotes the Kullback–Leibler divergence. 
+
+Team-State Deviation Loss Ldev : A small message-level re-construction error does not necessarily translate into a small deviation downstream. We therefore additionally align the team-state embeddings eit produced by the reconstructed and the original message, which are denoted by beit and e⋆,i t ,respectively. We define the team-state deviation loss as 
+
+Ldev = 1
+
+|I dev |
+
+X
+
+> (t,i )∈I dev
+
+beit − e⋆,i t 
+
+> 22
+
+, (28) where Idev contains receiver steps with at least one missing teammate message. 
+
+Confidence Prediction Loss Lcfd : Finally, the confidence prediction is trained to reflect the message reconstruction quality. For each missing message, we define the soft con-fidence target c⋆, j →it = exp( −ℓj→i
+
+> rec ,t
+
+) where ℓj→i 
+
+> rec ,t
+
+is the per-item message reconstruction loss summed in (27) for (t, i, j ).Then, the confidence prediction loss is calculated by 
+
+Lcfd = 1
+
+|I miss |
+
+X
+
+> (t,i,j )∈I miss
+
+∥cj→it − sg[ c⋆, j →it ]∥2. (29) A more accurate reconstruction therefore receives ahigher confidence target, while the stop-gradient opera-tion, i.e., sg[ ·], prevents gradients from flowing through the reconstruction-derived confidence target. 
+
+Training Method. We propose a two-stage distillation-based algorithm to train the prediction capability of Herald efficiently. It comprises two complementary stages, includ-ing an off-policy stage , which supervises Herald on packet-loss-free trajectories collected without it in the loop, and an 
+
+on-policy stage , which trains it on the trajectories that its own message predictions induce. 
+
+Stage 1: Off-Policy Distillation. We first execute the MAS under lossless communication to collect an off-policy tra-jectory dataset Doff , together with the soft latent-state and action distributions used as reconstruction targets. During training, per-link packet losses are synthetically applied to these trajectories, and Herald is optimized using (26). This stage is necessary because an untrained Herald produces ar-bitrary reconstructions, which would immediately collapse the collaboration and confine the collected trajectories to rapidly failing episodes. Excluding Herald from the data collection instead enables it to acquire the basic reconstruc-tion ability quickly. Moreover, it supervises Herald on the trajectories that the MAS is supposed to follow, which are exactly the ones Herald is ultimately aiming to restore. 
+
+Stage 2: On-Policy Distillation. Stage 1 alone is not suffi-cient, since incorporating Herald will change the trajectories that the MAS follows, making the distribution of the target messages drift. To account for the drifted distribution, we leverage the idea of Dataset Aggregation (DAgger) [31] and train Herald on the trajectories that itself induces. Specifically, the trained Herald in Stage 1 is inserted into the MAS’s execution loop, and trajectories are collected under packet loss to form dataset Don in this on-policy condition. Moreover, to prevent the reconstruction ability learned in Stage 1 from being forgotten, we replay part of the Stage-1 experience, and thus the training set is given by 
+
+Dmix = (1 − ρ) Don + ρ Doff , (30) where ρ ∈ [0 , 1] is the mixing ratio. 
+
+3.2.2 Training the Verification Capability 
+
+With the prediction capability established, we train the verifier while keeping the MAS parameters and the trained prediction-related modules frozen. Again, we first formulate the objective and then describe the training method. 
+
+Objective Function Formulation. During training, the simulator selects received teammate packets with a pre-scribed probability and replaces their contents with adver-sarial messages. The generation of adversarial messages is described in Sec. 4.3. The verifier assesses each received teammate message following the procedures described in Sec. 3.1.4. To optimize the verifier efficiently, we augment 9
+
+Algorithm 1: Two-stage Distillation-based Training Algorithm for Herald. 
+
+Input: Frozen MAS parameters Φ, packet-loss rate p,data mixing ratio ρ, and adversarial message rate pA, acceptance threshold τver .
+
+Output: Trained parameters of message encoder (θenc ), tracker ( θtra ), predictor ( θpre ), and verifier ( θverf ). 
+
+1 # Training the prediction capability ;
+
+2 Stage 1: Collect lossless trajectories Doff with original messages and soft targets, and train θenc , θtra , and 
+
+θpre on Doff to minimize (26) under simulated packet loss at rate p;
+
+3 Stage 2: Collect Don with the trained prediction com-ponents under packet loss, and continue training for (26) on Dmix defined in (30); 
+
+4 # Training the verification capability ;
+
+5 Stage 1: Freeze θenc , θtra , and θpre , and train θverf on 
+
+Doff to minimize (31) under simulated packet loss at rate p and message manipulation at rate pA;
+
+6 Stage 2: Collect new Don under the same conditions with verifier screening at τver , and continue training 
+
+θverf for (31) on the resulting Dmix ;the classification loss with two additional terms for learning accurate individual assessments and reference predictions, yielding 
+
+Lver = Lcls ,fin + βind Lcls ,ind + βref Lref , (31) where βind and βref are non-negative weights to balance multiple objectives. Here, Lcls ,fin and Lcls ,ind are the mean binary cross-entropy losses of final and individual trustwor-thiness scores in (25) and (21) against the binary ground-truth authenticity label. The reference loss Lref compares the predicted reference in (19) with the original soft distri-butions recorded before manipulation. To preserve reference prediction as the learning objective of the reference con-structor, we stop classification gradients at the four statistics in (20), so that the constructor’s parameters are updated only by Lref .
+
+Training Method. Verifier training follows the two-stage distillation procedure used for the prediction capability with the adaptations detailed below. 
+
+Adaptation in Stage 1. We reuse the lossless trajectories in Doff while introducing synthetic message manipulation alongside packet loss during replay, and optimize the verifier using (31). The original messages provide authenticity labels for the received candidates, while their recorded soft distributions serve as distillation targets for the reference constructor. 
+
+Adaptation in Stage 2. We collect trajectories with the verifier trained in Stage-1 being activated to screen messages at the preset threshold τver . We then mix these trajectories with Doff according to (30) and continue optimizing the verifier for (31), with the same supervision as in Stage 1. In summary, the complete training algorithm for Herald is provided in Algorithm 1. 
+
+4 EXPERIMENT SETUP 
+
+In this section, we describe the setup under which Herald is evaluated, covering the benchmark environment, the MAS that Herald is attached to, the configuration used to train Herald and its verifier, and the protocol under which all reported results are measured. 
+
+4.1 StarCraft Multi-Agent Challenge 
+
+We evaluate Herald on the SMAC [23], a standard bench-mark for decentralized micromanagement in StarCraft II, in which one agent controls one allied unit and the resulting team fights an enemy army commanded by the built-in game AI at its highest non-cheating difficulty. As the units move continuously and perceive only their surroundings, SMAC serves as an abstraction of a team of mobile embod-ied agents. Each agent perceives only the units inside its circular sight range, together with their relative positions, health, shields, and types, and is blind to everything be-yond it, which is exactly what makes the messages in (5) necessary. The discrete action space comprises no-op, stop, movement in four cardinal directions, and one attack action per enemy unit, and is hard-masked at every step to the currently available actions, so that only legal actions are executed. All agents share a single scalar reward accumu-lated from the damage dealt, the units eliminated, and a bonus for defeating the other team. We evaluate Herald on five scenarios: 3s_vs_3z , 8m , 2s3z , 5m_vs_6m , and 
+
+corridor .
+
+4.2 Base MAS Implementation 
+
+We instantiate the underlying MAS with the framework of [24], following the execution pipeline of Sec. 2.2. The latent state consists of 32 categorical variables, each with 32 
+
+categories, whereas the deterministic state, the observation embedding, and the hidden layers all use a width of 
+
+256 ; the remaining hyperparameters follow the SMAC configuration of [24]. For every scenario, a separate base model is trained from scratch under ideal communication, i.e., every message is delivered at every step. Training runs for 100 k environment steps on 3s_vs_3z , 8m , and 2s3z ,
+
+200 k steps on 5m_vs_6m , and 500 k steps on corridor .The resulting world model, actor, and critic are then frozen, so that Herald is trained and deployed on top of them without altering a single parameter. 
+
+4.3 Training Configuration 
+
+Prediction Training. Herald uses a message encoder and a readout of width 256 , and its latent state tracker consists of two Mamba-3 blocks [22]. In Stage 1, the frozen controller is rolled out under ideal communication to collect an off-policy dataset Doff of 240 episodes, on which packet losses are synthesized offline at the target rate p, and (26) is optimized for 3000 gradient steps, with β = 0 .1. In Stage 2, the resulting module is placed in the execution loop over the same channel to collect an on-policy dataset Don of another 240 episodes, whose lossless messages are retained as supervision targets. Herald is then updated for 800 steps on the mixture Dmix of (30), drawing six on-policy and two off-policy subsequences per batch, i.e., ρ = 0 .25 .10 
+
+Verification Training. When training the verifier, addi-tional manipulated messages are randomly injected into the team communication to replace the packets that should have been received, and each injected message is assumed to always arrive. For control of variables, we keep the statistics of authentic packet arrivals unchanged in the adversarial environment, so that each directed teammate link delivers the authentic message, a manipulated one, or nothing with probabilities 1 − p, pA, and p − pA, respectively. We consider three typical types of adversarial manipulations. Flip selects 
+
+Bflip ∈ [10 , 30] fields from the 32 + 1 variables in a message and changes each to a legal category different from its original one. Replay substitutes the sender’s own authentic message from Brepl ∈ [10 , 30] communication steps ear-lier, delivered as if it were current. Grad replaces up to 
+
+Bgrad ∈ [10 , 30] fields with the categories of largest positive first-order effect on the policy’s deviation from its original action. We note that Grad requires the adversary to know the received messages of the receiver and the internal state of its tracker, thereby constituting an idealized white-box attack. We train a dedicated verifier for each manipulation on top of the same prediction module, which is trained by the prediction training and kept frozen. Stage 1 optimizes (31) for 3000 updates on Doff , with losses and attacks synthe-sized offline at a per-trajectory rate pA uniformly sampled in 
+
+[0 .1, 0.5] . Stage 2 deploys the Stage-1 endpoint at τver = 0 .5
+
+to collect 240 fresh episodes and continues for 800 updates on the ρ = 0 .25 mixture of (30). 
+
+4.4 Evaluation Protocol 
+
+All methods are evaluated on the same 1000 episodes, whose seeds are mutually distinct and disjoint from every seed used for base training and for Herald data collection. Episodes are capped at 400 steps. Within each episode, the seeds for the channel, the latent-state sampling, and the adversarial manipulations (when present) are fixed, so that runs of the same episode under different methods are directly comparable. By default, each directed teammate link drops packets i.i.d. with p = 0 .9, while the self-link is always available. We report the win rate together with its Wilson score confidence interval (CI), which for v victories out of n
+
+episodes with ˆw = v/n reads 
+
+CI = 11 + c2
+
+> α
+
+/n 
+
+  ˆw + c2
+
+> α
+
+2n ± cα
+
+s
+
+ˆw (1 − ˆw)
+
+n + c2
+
+> α
+
+4n2
+
+, (32) where cα is the standard normal quantile at level 1 − α/ 2.We set n = 1000 and α = 0 .05 , so that cα ≈ 1.96 , and refer to the resulting interval as the Wilson 95% CI , which characterizes the episode-level sampling uncertainty of a fixed checkpoint at 95% confidence. We report Wilson 95% 
+
+CI as error bars or shaded regions in the figures in Sec. 5. 
+
+5 EVALUATION RESULTS 
+
+In this section, we evaluate the performance of Herald. We first compare Herald with existing packet-loss handling methods across scenarios, then ablate its components and al-ternative tracker architectures, analyze the factors that affect its performance, namely the tracker hyperparameters and the deployment packet-loss process, and finally examine its robustness to adversarial message manipulations. 
+
+Overall Comparison. Table 1 compares Herald with six packet-loss baselines across five scenarios, spanning sym-metric and asymmetric engagements, MAS sizes from three to eight agents, and both homogeneous and heterogeneous agent roles. The first column lists the SMAC scenarios, whose details can be found in [23], and the second column summarizes their attributes. 3s_vs_3z is labeled weak because each agent can individually kite one adversarial entity to win, whereas the remaining scenarios rely more on team coordination. The third to tenth columns report the win rates achieved by different methods. Ideal denotes the lossless communi-cation under which the MAS was trained, and therefore upper-bounds the attainable performance. MARO [15] and 
+
+MATCH [16] are two recent state-of-the-art methods for operating a MAS under non-ideal communication. Both share the core idea of predicting the lost packet from history and available teammate packets that survived, but differ in predictor architecture and training objective. MARO uses an LSTM predictor that regresses the incremental team state under a Gaussian predictive likelihood loss, whereas MATCH uses a Transformer predictor that recursively in-terpolates the missing packet while optimizing message reconstruction accuracy together with the value prediction accuracy. Both assume the MAS to be re-trained under the non-ideal channel from scratch; however, for a fair compar-ison, we retain their core mechanisms but train only their communication-fault-tolerance modules on top of the frozen MAS. 2 The remaining four columns are typical training-free methods: ZOH (zero-order holding) holds the most recently received packet of each sender. Roll-out leverages the world model to predict the lost latent states from their prior. Mask-out makes the communication module of the MAS omit the lost packets. Finally, No-comm indicates no communication, where all teammate packets are discarded. Herald achieves the highest win rate among all methods operating under p = 0 .9 packet loss in every scenario. Its gap to the lossless Ideal is only 2.6, 1.5, and 1.4 percent-age points on 8m , 2s3z , and 3s_vs_3z , respectively, and remains 9.2 and 5.4 points on the more difficult 5m_vs_6m 
+
+and corridor . Averaged across the five scenarios, Herald multiplies the Mask-out win rate by 2.16 , clearly ahead of the second-best method MATCH at 1.61 , and close to the 
+
+2.46 attained by the lossless Ideal; MARO reaches 1.21 ,while ZOH and Roll-out fall below one at 0.84 and 0.46 , re-spectively. Compared with the Ideal, Herald recovers 92 .1% 
+
+of the Ideal win rate, whereas MATCH, MARO, and Mask-out recover only 76 .7% , 64 .2% , and 60 .1% . Overall, Herald substantially outperforms all compared methods and its margin widens precisely on the scenarios that demand the strongest coordination. 
+
+Algorithm Ablation. Fig. 2 shows the ablation results of the components of Herald evaluated on corridor . The 
+
+removal variants on the left each remove one component, namely the Stage 2, the reconstruction loss Lrec , the de-viation loss Ldev , the confidence loss Lcfd , the experience    
+
+> 2. We also tried jointly fine-tuning the agents together with these modules for 10 k steps, but both variants performed far worse, with win rates ≤1% .11
+
+TABLE 1 Win rates (%) comparison on five SMAC scenarios at p = 0 .9
+
+Scenario Attributes Ideal Herald MARO MATCH ZOH Roll-out Mask-out No-comm 
+
+8m 8 agents, homogeneous, strong cooperation 81 .8+2 .3 
+
+> −2.5
+
+79 .2+2 .4 
+
+> −2.6
+
+76 .0+2 .5 
+
+> −2.7
+
+75 .8+2 .6 
+
+> −2.8
+
+76 .3+2 .5 
+
+> −2.7
+
+36 .8+3 .0 
+
+> −2.9
+
+74 .3+2 .6 
+
+> −2.8
+
+51 .6+3 .1
+
+> −3.1
+
+2s3z 5 agents, heterogeneous, strong cooperation 80 .8+2 .3 
+
+> −2.6
+
+79 .3+2 .4 
+
+> −2.6
+
+51 .2+3 .1 
+
+> −3.1
+
+73 .6+2 .6 
+
+> −2.8
+
+61 .4+3 .0 
+
+> −3.1
+
+36 .0+3 .0 
+
+> −2.9
+
+61 .9+3 .0 
+
+> −3.1
+
+50 .6+3 .1
+
+> −3.1
+
+3s_vs_3z 3 agents, homogeneous, weak cooperation 93 .0+1 .4 
+
+> −1.8
+
+91 .6+1 .6 
+
+> −1.9
+
+84 .5+2 .1 
+
+> −2.4
+
+82 .6+2 .2 
+
+> −2.5
+
+74 .0+2 .6 
+
+> −2.8
+
+51 .6+3 .1 
+
+> −3.1
+
+81 .4+2 .3 
+
+> −2.5
+
+70 .9+2 .7
+
+> −2.9
+
+5m_vs_6m 5 agents, homogeneous, strong cooperation 39 .3+3 .1 
+
+> −3.0
+
+30 .1+2 .9 
+
+> −2.8
+
+0.8+0 .8 
+
+> −0.4
+
+15 .2+2 .4 
+
+> −2.1
+
+0.5+0 .7 
+
+> −0.3
+
+0.0+0 .4+0 .0 8.8+1 .9 
+
+> −1.6
+
+2.5+1 .2
+
+> −0.8
+
+corridor 6 agents, homogeneous, strong cooperation 57 .9+3 .0 
+
+> −3.1
+
+52 .5+3 .1 
+
+> −3.1
+
+41 .6+3 .1 
+
+> −3.0
+
+41 .7+3 .1 
+
+> −3.0
+
+16 .5+2 .4 
+
+> −2.2
+
+8.1+1 .9 
+
+> −1.5
+
+13 .5+2 .3 
+
+> −2.0
+
+6.1+1 .7
+
+> −1.3
+
+* Subscripts and superscripts are the lower and upper Wilson 95% CI deviations over 1000 episodes, as defined in (32). w/o Stage2 w/o rec          
+
+> w/o dev
+> w/o cfd
+> w/o Replay w/o Opt. Pad.
+> Herald
+> add DAgger add PPO RL
+> 40 45 50 55 60
+> Win Rate [%]
+> Removal Variants Extension Variants
+> 47.5 47.3 50.0 50.5 50.7 52.4 52.5 51.4 51.4
+
+Fig. 2. Ablation of Herald on corridor under p = 0 .9 by removing its core components or extending it with extra training stages. 0 1000 2000 3000 200 400 600 800  
+
+> 010 20 30 40 50 60
+> Mask-out 13.5% Ideal comm. 57.9%
+> Stage 1 step Stage 2 step
+> Win Rate [%]
+> GRU Transformer Mamba3 Mask-out Ideal
+
+Fig. 3. Comparison of tracker architectures on corridor under p = 0 .9.
+
+replay, and the optimized padding for lost messages. Every removal degrades the win rate, which shows that each com-ponent makes a positive contribution to Herald. The Stage 2 training and Lrec have the largest impact, contributing 5.0% 
+
+and 5.2% of win rate, respectively, whereas the optimized padding contributes only 0.1% , with the remaining com-ponents lying in between. The extension variants on the right instead augment Herald with one additional round of DAgger training or with an equal number of PPO [32] optimization steps applied to the predictor and the tracker. However, they slightly degrade the win rate, which we attribute to the instability caused by extra training. These results justify the design of Herald. 
+
+Neural Architecture Comparison. Fig. 3 reports the win rate of Herald over the two training stages when its tracker is implemented by different neural network architectures. We compare our selected Mamba-3 against the classical GRU [33] and Transformer [29], with the three configured to have matched parameter counts of about 3 million. The Transformer maintains an explicit context window over the most recent 128 steps. This gives it the fastest Stage 1 learning speed and the highest final win rate of 53 .4% ,but it is also the most expensive: at a full window its single-step cost reaches 2.42 GFLOPs, about 19 .7× that of the Mamba-3 and about 21 .8× that of GRU. As architectures 0 1000 2000 3000 400 800 010 20 30 40 50 60  
+
+> Win Rate [%]
+> Stage 1 Stage 2
+> SSM State Dim = 64 SSM State Dim = 128 SSM State Dim = 256
+
+(a) 0 1000 2000 3000 400 800 010 20 30 40 50 60   
+
+> Win Rate [%]
+> Stage 1 Stage 2
+> Num. Mamba3 Blk. = 1 Num. Mamba3 Blk. = 2 Num. Mamba3 Blk. = 4
+
+(b) Fig. 4. Impact of (a) SSM state dimension and (b) number of Mamba-3 blocks on Herald in corridor , under p = 0 .9.
+
+that instead evolve a fixed-size recurrent state, Mamba-3 and GRU remain far cheaper in terms of computational complexity. Between the two, Mamba-3 achieves higher performance than GRU, as its complex-valued state transitions and exponential-trapezoidal recurrence allow more precise modeling of the latent dynamics. Among the three architectures, the default-adopted Mamba-3 offers the best trade-off between computational complexity and achievable performance. 
+
+Impact of Tracker Capacity. Fig. 4 shows how the ca-pacity of the Mamba-3 tracker affects the win rate, tested on 
+
+corridor under p = 0 .9. We focus on two hyperparame-ters that directly determine this capacity. The first is the SSM state dimension, which sets the width of the recurrent mem-ory matrix and thus how much information each receiver can retain. The second is the number of stacked Mamba-3 blocks introduced in Sec. 3.1, which controls the depth of the modeled latent dynamics. Herald adopts a state dimension of 128 and two blocks by default, amounting to 1.37 Mtracker parameters. A smaller state dimension leads to faster training, whereas too few blocks slow the improvement down instead, as they are less capable of expressing the latent dynamics. Meanwhile, a larger capacity, in either state dimension or number of blocks, brings no significant gain, which we attribute to the stochasticity inherent in neural network training and to the greater optimization difficulty introduced by more parameters. 
+
+Impact of Deployment Channels. Fig. 5a examines how Herald behaves when the packet-loss rate encountered at deployment differs from the one it was trained under. Specifically, we take Heralds trained at p = 0 .8, 0.9, and 
+
+0.95 , and deploy each of them over Bernoulli packet chan-nels whose actual loss rate spans 0.6 to 0.975 , equivalent to a packet survival rate spanning 0.4 to 0.025 . As the number 12 0.4 0.2 0.1 0.05 0.025     
+
+> Packet survival rate (1 − p)
+> 010 20 30 40 50 60
+> Win Rate [%]
+> ptrain = 0.8
+> ptrain = 0.9
+> ptrain = 0.95 MATCH ZOH Mask-out
+
+(a) 0.4 0.2 0.1 0.05 0.025      
+
+> Packet survival rate (1 − p)
+> 010 20 30 40 50 60
+> Win Rate [%]
+> ptrain = 0.8
+> ptrain = 0.9
+> ptrain = 0.95 MATCH ZOH Mask-out
+
+(b) Fig. 5. Impact of the deployment packet-loss rate on Herald in 
+
+corridor under (a) i.i.d. Bernoulli and (b) GE packet loss. MATCH is trained under p = 0 .9.
+
+of evaluated episodes is limited and the training of neural networks suffers from randomness, the differences among the three Herald curves are not pronounced; nevertheless, two observations can be drawn. First, compared with ZOH and Mask-out, every Herald curve decreases much more slowly as the loss rate increases. Herald also consistently outperforms MATCH, the second-best in Table 1, by a notable margin. Second, a Herald trained at one loss rate generalizes to both lower and higher loss rates and can achieve comparable performance with the Herald trained under those conditions. To further test this generalizability of Herald, in Fig. 5b, we deploy the same three trained Heralds under Gilbert– Elliott (GE) channels [34], where the packet losses are bursty instead of independent, as is typical when mobile agents are temporarily blocked or shadowed. We set the correlation coefficient of the GE channel to be 0.3 while keeping the same average loss rates used in Fig. 5a, increasing the expected gap length by a factor of 1.43 . As shown, Herald trained under i.i.d. Bernoulli loss also transfers to the bursty GE channel, demonstrating that the tracker learns latent dy-namics rather than the statistics of one specific loss process. 
+
+Robustness to Adversarial Manipulations. Finally, we evaluate Herald and its verifier in an adversarial envi-ronment, with injected manipulated messages of the three types defined in Sec. 4.3. The evaluation is conducted on the MAS for corridor under p = 0 .9. For each type of manipulation, its dedicated verifier is employed to screen messages. The attack budgets of the three manipulations, i.e., Bflip , Brepl , and Bgrad (uniformly denoted by B), take values in {10 , 20 , 30 }. We consider a link-level and an agent-level scenario. In the link-level scenario, the communication between any pair of agents receives manipulated messages at a rate pA varying from 0.1 to 0.9. In the agent-level scenario, m ∈ { 1, . . . , 6} of the six agents are randomly hijacked by an adversary, and the messages arriving at their receivers are manipulated with probability 0.9.3 We note that only the link-level scenario with pA ∈ [0 .1, 0.5] falls within the training conditions of the verifier, whereas the remaining link-level conditions and the whole agent-level scenario lie outside the training distribution. By this means, we test the generalization of the verifier. 
+
+3. We assume a strong adversary whose injected manipulated mes-sages are not affected by the environmental packet-loss process. 0.1 0.3 0.5 0.7 0.9      
+
+> Rate of Manipulated Msg.
+> 010 20 30 40 50 60
+> Win Rate [%]
+> B= 10 B= 20 B= 30
+
+(a) 1 2 3 4 5 6  
+
+> Number of Adv. Sender
+> 010 20 30 40 50 60
+> Win Rate [%]
+> w/o verifier w/ verifier
+
+(b) 0.1 0.3 0.5 0.7 0.9 
+
+> Rate of Manipulated Msg.
+> 010 20 30 40 50 60
+> Win Rate [%]
+
+(c) 1 2 3 4 5 6 
+
+> Number of Adv. Sender
+> 010 20 30 40 50 60
+> Win Rate [%]
+
+(d) 0.1 0.3 0.5 0.7 0.9 
+
+> Rate of Manipulated Msg.
+> 010 20 30 40 50 60
+> Win Rate [%]
+
+(e) 1 2 3 4 5 6 
+
+> Number of Adv. Sender
+> 010 20 30 40 50 60
+> Win Rate [%]
+
+(f) Fig. 6. Comparison of the win rates of Herald with and without its dedicated verifier under Flip (a) and (b), Replay (c) and (d), and Grad 
+
+adversarial attacks (e) and (f), tested on corridor at packet loss rate 
+
+p = 0 .9.
+
+Fig. 6 reports the win rates of Herald, with and without the verifier, tested in the two scenarios. All sub-figures share the same no-attack baseline, namely Herald’s average win rate of 52 .5% on corridor in Table 1. Overall, the perfor-mance of Herald without the verifier shows that Grad is the most effective attack: even at the lowest budget Bgrad = 10 
+
+and the lowest rate pA = 0 .1, it significantly degrades the performance of the MAS. Flip is the second most effective; however, at Bflip = 10 , the win rate of Herald without the verifier can exceed that with the verifier and even the no-attack baseline. This is because, at this budget, each manip-ulated message differs from the authentic one in only 10 of its 33 fields and thus can provide the MAS with much ad-ditional accurate information. The same reasoning explains the performance recovery of Bflip = 20 at high injection rates. Replay is the least effective attack, since the replayed messages, though outdated, remain authentic in content and thus informative. Notably, equipping the corresponding verifier restores the MAS’s performance in adversarial envi-ronments. The restoration persists under the manipulated-message rates beyond the training range and under the 13 
+
+agent-level adversary which is out of the training distribu-tion. The results validate the design of the verifier as well as the generalizability that it obtains from limited training. 
+
+6 CONCLUSION 
+
+This paper addressed how to retrofit a pretrained mobile communicative MAS with resilience to extreme packet loss and adversarial message manipulation without retraining its underlying policy. We proposed Herald, a lightweight receiver-side plugin that combines a Mamba-3-based tracker with a predictor to reconstruct missing messages and estimate their confidence, and a verifier that screens adversarially manipulated messages before they distort the tracker’s history. We then designed the two-stage distillation method that combines off-policy supervision on lossless trajectories with on-policy refinement to mitigate deployment-time covariate shift. Experiments on SMAC show that Herald consistently outperforms multiple benchmarks and baselines, recovers an average of 92.1% of the ideal-communication win rate under 90% packet loss, generalizes to unseen loss rates and bursty channels, and retains performance under three types of adversarial attacks even beyond the training distribution. 
+
+REFERENCES 
+
+[1] T. Guo, X. Chen, Y. Wang, R. Chang, S. Pei, N. V. Chawla, O. Wiest, and X. Zhang, “Large language model based multi-agents: A survey of progress and challenges,” in Proc. Int. Joint Conf. Artif. Intell. (IJCAI) , Jeju Island, South Korea, 2024, pp. 8048–8057. [2] J. Li, A. Tinka, S. Kiesel, J. W. Durham, T. S. Kumar, and S. Koenig, “Lifelong multi-agent path finding in large-scale warehouses,” in Proc. AAAI Conf. Artif. Intell. (AAAI) , Virtual Event, 2021, pp. 11 272–11 281. [3] S. Srinivas, S. Ramachandiran, and S. Rajendran, “Autonomous robot-driven deliveries: A review of recent developments and future directions,” Transp. Res. Part E Logist. Transp. Rev. , vol. 165, 2022, art. no. 102834. [4] J. Yan, X. Guan, X. Yang, C. Chen, and X. Luo, “A survey on integration design of localization, communication, and control for underwater acoustic sensor networks,” IEEE Internet Things J. , vol. 12, no. 6, pp. 6300–6324, 2025. [5] A. Pal, H. Guo, S. Yang, M. A. Akkas ¸, and X. Zhang, “Taking wireless underground: A comprehensive summary,” ACM Trans. Sens. Netw. , vol. 20, no. 1, pp. 1–44, 2023. [6] D. Sim ˜ oes, N. Lau, and L. P. Reis, “Multi-agent deep reinforcement learning with emergent communication,” in Proc. Int. Joint Conf. Neural Netw. (IJCNN) , Budapest, Hungary, 2019. [7] J. Tu, T. Wang, J. Wang, S. Manivasagam, M. Ren, and R. Urtasun, “Adversarial attacks on multi-agent communication,” in Proc. IEEE/CVF Int. Conf. Comput. Vis. (ICCV) , 2021, pp. 7748–7757. [8] Y. Sun, R. Zheng, P. Hassanzadeh, Y. Liang, S. Feizi, S. Ganesh, and F. Huang, “Certifiably robust policy learning against adversarial multi-agent communication,” in Proc. Int. Conf. Learn. Represent. (ICLR) , Kigali, Rwanda, 2023. [9] S. Li, J. Guo, J. Xiu, R. Xu, X. Yu, J. Wang, A. Liu, Y. Yang, and X. Liu, “Byzantine robust cooperative multi-agent reinforcement learning as a bayesian game,” in Proc. Int. Conf. Learn. Represent. (ICLR) , Vienna, Austria, 2024. [10] S. Q. Zhang, J. Lin, and Q. Zhang, “Succinct and robust multi-agent communication with temporal message control,” in Proc. Adv. Neural Inf. Process. Syst. (NeurIPS) , Vancouver, Canada, 2020. [11] T. Yuan, H.-M. Chung, J. Yuan, and X. Fu, “DACOM: Learning delay-aware communication for multi-agent reinforcement learn-ing,” in Proc. AAAI Conf. Artif. Intell. (AAAI) , Washington, D.C., 2023. [12] S. Song, Y. Lin, S. Han, C. Yao, H. Wu, S. Wang, and K. Lv, “CoDe: Communication delay-tolerant multi-agent collaboration via dual alignment of intent and timeliness,” in Proc. AAAI Conf. Artif. Intell. (AAAI) , Philadelphia, PA, 2025. [13] S. Fu, S. Chen, S. Zhao, L. Bai, H. Liang, T. Li, and Y. Yan, “Rainbow delay compensation: A multi-agent reinforcement learning frame-work for mitigating delayed observation,” in Proc. Adv. Neural Inf. Process. Syst. (NeurIPS) , San Diego, CA, 2025. [14] G. Yang, T. Yang, J. Qiao, Y. Wu, J. Huo, X. Chen, and Y. Gao, “Multi-agent reinforcement learning with communication-constrained priors,” in Proc. Adv. Neural Inf. Process. Syst. (NeurIPS) , San Diego, CA, 2025. [15] P. P. Santos, D. S. Carvalho, M. Vasco, A. Sardinha, P. A. Santos, A. Paiva, and F. S. Melo, “Centralized training with hybrid execu-tion in multi-agent reinforcement learning via predictive observa-tion imputation,” Artif. Intell. , vol. 348, 2025, art. no. 104404. [16] L. Ding, T. Lyu, Z. Bi, H. Wang, S. Feng, and W. Yu, “Communication-efficient multi-agent reinforcement learning with spatiotemporal information hub,” in Proc. AAAI Conf. Artif. Intell. (AAAI) , Singapore, 2026. [17] Z. Shi, M. Liu, J. Sun, R. Zheng, and S. Dong, “Robust model-based MARL via masked cross-agent completion under observation loss,” Sci. China Inf. Sci. , vol. 69, 2026, art. no. 142204. [18] Q. Liu, J. Ye, X. Ma, J. Yang, B. Liang, and C. Zhang, “Efficient multi-agent reinforcement learning by planning,” in Proc. Int. Conf. Learn. Represent. (ICLR) , Vienna, Austria, 2024. [19] Y. Zhang, C. Bai, B. Zhao, J. Yan, X. Li, and X. Li, “Decentralized transformers with centralized aggregation are sample-efficient multi-agent world models,” Trans. Mach. Learn. Res. , 2025. [20] N. Hansen, H. Su, and X. Wang, “TD-MPC2: Scalable, robust world models for continuous control,” in Proc. Int. Conf. Learn. Represent. (ICLR) , Vienna, Austria, 2024. [21] D. Hafner, J. Pasukonis, J. Ba, and T. Lillicrap, “Mastering diverse control tasks through world models,” Nature , vol. 640, pp. 647–653, 2025. [22] A. S. Lahoti, K. Li, B. Chen, C. Wang, A. Bick, Z. Kolter, T. Dao, and A. Gu, “Mamba-3: Improved sequence modeling using state space principles,” in Proc. Int. Conf. Learn. Represent. (ICLR) , Rio de Janeiro, Brazil, 2026. [23] M. Samvelyan, T. Rashid, C. S. de Witt, G. Farquhar, N. Nardelli, T. G. Rudner, C.-M. Hung, P. H. S. Torr, J. Foerster, and S. White-son, “The StarCraft multi-agent challenge,” in NeurIPS Workshop Deep Reinforcement Learn. , Vancouver, Canada, 2019. [24] V. Egorov and A. Shpilman, “Scalable multi-agent model-based reinforcement learning,” in Proc. 21st Int. Conf. Auton. Agents Multiagent Syst. (AAMAS) , Virtual Event, 2022, pp. 381–390. [25] D. Hafner, T. Lillicrap, M. Norouzi, and J. Ba, “Mastering Atari with discrete world models,” in Proc. Int. Conf. Learn. Represent. (ICLR) , Virtual Event, 2021. [26] F. Graf, T. Watteyne, F. Maksimovic, and M. Villnow, “Channel-dependent forward error correction for IEEE 802.15.4 O-QPSK,” in Proc. IEEE Int. Conf. Smart Internet Things (SmartIoT) , Shenzhen, China, 2024. [27] F. Graf, T. Watteyne, F. Maksimovic, and M. Villnow, “Bit- and symbol-error patterns in IEEE 802.15.4 TSCH mode,” in Proc. IEEE Symp. Comput. Commun. (ISCC) , Paris, France, 2024. [28] J. Su, M. Ahmed, Y. Lu, S. Pan, W. Bo, and Y. Liu, “RoFormer: Enhanced transformer with rotary position embedding,” Neuro-computing , vol. 568, 2024, art. no. 127063. [29] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin, “Attention is all you need,” in Proc. Adv. Neural Inf. Process. Syst. (NIPS) , Long Beach, CA, 2017. [30] H. Govindarajan, P. Sid´ en, J. Roll, and F. Lindsten, “QUEST: A robust attention formulation using query-modulated spherical at-tention,” in Proc. Int. Conf. Learn. Represent. (ICLR) , Rio de Janeiro, Brazil, 2026. [31] S. Ross, G. J. Gordon, and J. A. Bagnell, “A reduction of imitation learning and structured prediction to no-regret online learning,” in Proc. Int. Conf. Artif. Intell. Stat. (AISTATS) , Fort Lauderdale, FL, 2011. [32] J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov, “Proximal policy optimization algorithms,” arXiv:1707.06347 ,2017. [33] K. Cho, B. Van Merri¨ enboer, C. Gulcehre, D. Bahdanau, F. Bougares, H. Schwenk, and Y. Bengio, “Learning phrase rep-resentations using RNN encoder–decoder for statistical machine translation,” in Proc. Conf. Empirical Methods Nat. Lang. Process. (EMNLP) , Doha, Qatar, 2014. [34] M. Mushkin and I. Bar-David, “Capacity and coding for the Gilbert–Elliott channels,” IEEE Trans. Inf. Theory , vol. 35, no. 6, pp. 1277–1290, 1989.

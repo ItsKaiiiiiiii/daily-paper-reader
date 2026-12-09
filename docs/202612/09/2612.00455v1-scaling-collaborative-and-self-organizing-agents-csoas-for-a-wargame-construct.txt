@@ -1,0 +1,1586 @@
+Title: Scaling Collaborative and Self-Organizing Agents (CSOAs) for a Wargame Construct
+
+URL Source: https://arxiv.org/pdf/2612.00455v1
+
+Published Time: Wed, 02 Dec 2026 01:52:58 GMT
+
+Number of Pages: 35
+
+Markdown Content:
+# Scaling Collaborative and Self-Organizing Agents (CSOAs) for a Wargame Construct 
+
+Ying Zhao 1[0000 −0001 −8350 −4033] , Charles Zhou 2[0000 −0001 −9598 −015 X], and Timothy Cahoe 1 
+
+> 1
+
+Naval Postgraduate School, Monterey, CA, USA, yzhao@nps.edu  
+
+> 2
+
+Quantum Intelligence, Inc., Prunedale, CA,USA, charles.zhou@quantumii.com 
+
+Abstract. In this paper, we model multiple agents working collabora-tively in a peer-to-peer network as cooperative games. We show that collaborative agents can self-organize (CSOA) to reach the best value as a collective system via each agent’s unilateral evolution. The methods are based on quantum-mechanics-inspired algorithms such as quantum adia-batic evolution transformation (QAET) and quantum intelligence game (QIG) theory or the QAET-QIG framework. In this framework, we show CSOAs can consider knowledge or causal graphs, take unilateral moves, and contribute to a global optimization in a peer-to-peer network with minimum communication. We apply the QAET-QIG framework to a wargame construct that can potentially improve traditional cooperation with values of distributed participation, load balancing, and signature reduction by using mixed CSOAs for a contested logistics scenario. 
+
+Keywords: 
+
+collaborative & self-organizing agents · quantum adiabatic evolution trans-formation · quantum intelligence game · knowledge graphs · global opti-mization · distributed participation · load balancing · signature reduction 
+
+## 1 Introduction 
+
+A single agent [1–4] ingests local data and performs data mining and machine learning. Multiple agents work collaboratively in a peer-to-peer network using peer lists. When agents learn in an unsupervised fashion, they are collaborative and self-organizing agents (CSOAs). We consider the CSOAs’ interaction as a quantum superposition and evolution process. Suppose a multi-agent system with agent l, l = 1 , ..., L forms a wave function of superposition as follows: 
+
+|ψ(t)⟩ =
+
+> L
+
+X
+
+> l=1
+
+λl(t)e−iE lt |ψl⟩ (1) In a CSOA network, an agent can be a business unit whose state is represented as a superposition of factors. For example, an agent can correspond to a physical arXiv:2612.00455v1 [cs.ET] 30 Nov 2026 2 Y. Zhao, C. Zhou, and T. Cahoe 
+
+or organizational entity such as a ship or port, etc. and its factors are descriptors of that entity: 
+
+|ψagent ⟩ = X
+
+> k
+
+ck|fk⟩, (2) where the factors of fk might be availability, capability, location, and neigh-bor’s tasks/actions. ck is the probability amplitude for each factor. An agent’s measurement can be its match to a mission demand and interaction with other agents. A team of agents can be further modeled as a superposition of all the agents in the network with a specific energy or clock El which is an eigenvalue from a quantum generative matrix/operator G.
+
+|ψteam (t)⟩ = X
+
+> l
+
+λl(t)e−iE lt|Agent l ⟩ (3) 
+
+= e−iGt |ψ0⟩ (4) The collective state is a superposition of agent action impacts with different am-plitudes and phases. Relative phases determine whether these contributions re-inforce or cancel one another, producing constructive or destructive interference in the collective state. The phase Elt can mean “attention,” “clock,” “availabil-ity” or any particular physical mechanism to keep an agent participating in a dynamic fashion. After a wave-like participation assumption, then phase and in-terference then follow mathematically. The relative phase (El −Ej )t characterizes the participation relation between agents l and j. The magnitude represents the strength of an agent’s available capability, while relative phase represents how the participation of that capability is aligned with the participation of other agents in the collective response constructively or destructively. 
+
+1.1 Quantum Evolution 
+
+In the classic quantum mechanics, a quantum evolution is modeled as a time-dependent process characterized by Hamiltonians in Schrodinger’s equations. Collaborative and self-organizing behavior of CSOAs are modeled as an un-supervised learning or evolution process. Equation (5) is the time-dependent Schrödinger equation and evolution of a quantum state ψ(x, t ),
+
+iℏ ddt ψ(x, t ) = H(t)ψ(x, t ). (5) Equation (6) shows the solution to Equation (5): 
+
+ψ(x, t ) = e−iH (t)t/ ℏψ(x, 0) = U (t)ψ(x, 0) . (6) The operator U (t) = e−iH (t)t/ ℏ is the time-evolution operator and unitary. H has to be Hermitian (i.e., H† = H), so ⟨ψ(x, t ) | ψ(x, t )⟩ = ⟨ψ(x, 0) | ψ(x, 0) ⟩ = 1 .
+
+The eigenstates of the Hamiltonian H(t) are typical energy eigenstates in a physical system. A quantum evolution can be viewed as an unsupervised learn-ing system optimizes its value (e.g., energy or entropy) using natural mechanisms Collaborative and Self-Organizing Agents 3
+
+such as quantum adiabatic evolution transformation (QAET) [5]. According to the adiabatic theory, a QAET refers to a slow, continuous change of the Hamilto-nian, where if the change is sufficiently slow or adiabatic, the system remains in its instantaneous ground state throughout the evolution. In a traditional QAET setting, one assumes the beginning Hamiltonian is HB and ending HC , the ob-jective is to optimize the final measurement of |ψ(T, γ, β )⟩ at time T by chang-ing γ = ( γ1, ..., γ p) and β = ( β1, ..., β p) in Equation (7), using hybrid classic and quantum computing to optimize parameters as shown in Equation (7) and Fig. 1. 
+
+|ψ(T, γ, β )⟩ =
+
+> T
+
+Y
+
+> t=1
+
+UB (βt)UC (γt) |ψ(0) ⟩ , (7) where UC (γt) = e−iγ tHC , U B (βt) = e−iβ tHB . To compute γt, β t, the QAET pro-cess slowly changes HB to HC by designing a trajectory s(t) to obtain the optimal energy state of HC using Equation (8) [6]: 
+
+H(t) = [1 − s(t)] HB + s(t)HC , (8) where s(t) is a smooth function, 0 ≤ s(t) ≤ 1, s(0) = 0 and s(T ) = 1 . A QAET can play an essential role to generate robust quantum states for quantum com-puting [7]. We show that a measurement combined with a quantum intelligence game (QIG) forced by the environment can be an alternative method to the traditional QAET. When G evolves to H∗, HB = G and HC = H∗ as shown in Fig. 2, In this paper, we study a team of CSOAs, each takes a constant measurement from its environment (e.g., mission demand and interactions with neighbors’ state) while G evolves and converges to H∗.
+
+Fig. 1: Traditional Quantum Adiabatic Evolution Transformation (QAET) Fig. 2: CSOAs in the QAET-QIG Framework. 
+
+1.2 Game Theory 
+
+Our goal is to apply the QAET-QIG framework to a wargame construct where agents cooperate or compete. 4 Y. Zhao, C. Zhou, and T. Cahoe 
+
+In a classic or quantum game, a unilateral move means one player changes its strategy while the other players’ strategies remain fixed. Nash equilibrium (NE) [8] characterizes a strategy ψ∗ 
+
+> l
+
+no agent can make unilateral move to in-crease its utility without changing others’ such that 
+
+ul(ψ∗ 
+
+> l
+
+, ψ ∗−l) ≥ ul(ψl, ψ ∗−l) (9) for all ψl and l. (ψl, ψ −l) is the choice of player l relative to all other players −l.
+
+u is a utility or measurement function. In a classical or quantum game, a unilateral move means one player changes its strategy while the other players’ strategies remain fixed. Nash equilibrium (NE) [8] characterizes a strategy profile ψ∗ in which no agent can increase its utility through a unilateral move while the other agents’ strategies remain un-changed, such that 
+
+ul(ψ∗ 
+
+> l
+
+, ψ ∗−l) ≥ ul(ψl, ψ ∗−l) (10) for all feasible ψl and all agents l. Here, (ψl, ψ −l) denotes the strategy profile consisting of agent l’s strategy and the strategies of all other agents, denoted by −l. The function ul is the utility or expected payoff function of agent l.
+
+A selfish move is a unilateral move in which a player changes its strategy to strictly increase its own payoff, regardless of the effects on other players. A sequence of selfish moves may converge to a Nash equilibrium (NE), although the resulting equilibrium may be suboptimal for the system as a whole. In this paper, we demonstrate that global system performance optimization can emerge from certain sequences of unilateral selfish moves. 
+
+Potential Game Theory: Potential game theory provides a mathematical framework for analyzing decentralized multi-agent systems in which agents in-dependently select actions to improve their local utilities. Monderer and Shapley introduced potential games as a class of games in which unilateral changes in in-dividual utility are related to changes in a common scalar potential function [19]. 
+
+## 2 Link to Knowledge Graphs 
+
+A team of CSOAs carry out a task. The environment, which measures and constrains the effects of CSOAs’ actions and workload,is modeled as the time-dependent Hamiltonian. Meanwhile, the environmental H graph is a directed graph, e.g., an asymmetric, non-negative real, causal graph. In this case, H
+
+might be non-Hermitian, however, MH = H†H = HT H is a Hermitian matrix. Each agent has only a local knowledge, e.g., a peer list of other agents it can connect to. The contributions of this paper are summarized as follows: 1. We show that a multi-agent quantum system converges to an equilibrium state which has a high measurement due to the causal coherence via a Collaborative and Self-Organizing Agents 5
+
+Fig. 3: The QAET–QIG framework for CSOAs 6 Y. Zhao, C. Zhou, and T. Cahoe 
+
+QAET-QIG evolution in a superpositioned torus. The measurement or quan-tum theoretic value (QTV) of the system is optimized when a measurement operator has a causal structure of high mediation strength. 2. We demonstrate the QAET-QIG framework in Fig. 2 and show several the-orems and one algorithm used to compute QTV, and compare them with the traditional QAET as shown in Fig. 1. 3. We apply the QAET-QIG framework to a wargame construct that can po-tentially improve traditional cooperation processes, measured in the values of distributed participation, load balancing, and signature reduction, with mixed agents of ships and ports in a contested environment. Fig. 3 shows the QAET–QIG framework and steps for CSOAs applied to the use case that is discussed in this paper. Corollaries 1 and 2, and Theorem 1 and 2 are previous theories. They are instantiated by Theorem 3, 4, 5, and Corollary 3, which are customized to the use case. 
+
+## 3 Torus Corollaries 
+
+We present two corollaries, detailed proofs and examples can be found in [2, 3]. 
+
+Corollary 1 (Quantum Theoretic Value or QTV, QAET-QIG Mecha-nism). A multi-agent system, with a MH (t) = H(t)T H(t) as an environment measurement at time t, converges to an equilibrium state via a QAET-QIG pro-cess shown in Fig. 2. QT V (t) is the quantum theoretic value of a quantum su-perposition system in Equation (1) or Equation (4) at t:
+
+QT V (t) = ⟨ψ(t)| MH (t) |ψ(t)⟩ . (11) 
+
+Assume MH (t)’s eigenvalues are ordered, i.e., σ2
+
+> max
+
+(t) = σ21 (t) ≥ ... ≥ σ2
+
+> L
+
+(t) ≥ 0.
+
+QT V (t) ≤ σ2
+
+> max
+
+(t). (12) 
+
+The QT V ∗ of a quantum system is the equilibrium measurement or value in Equation (11) when t → ∞ , H(t) → H∗, and MH (t) → M ∗ 
+
+> H
+
+.
+
+Equation (13) shows QT V (t) is a weighted sum of eigenvalues of MH (t) and the weights λ(t) = 
+
+
+
+λ1(t)
+
+... λL(t)
+
+ are the probability amplitudes of the quantum state 
+
+|ψ(t)⟩ measured at MH (t) since 
+
+QT V (t) = ⟨ψ(t)| MH (t) |ψ(t)⟩
+
+= ⟨ψ(t)| (V (t)) †σ2(t)V (t) |ψ(t)⟩
+
+=
+
+> L
+
+X
+
+> l=1
+
+σ2 
+
+> l
+
+(t) ⟨ψ′
+
+> l
+
+(t)|ψ′
+
+> l
+
+(t)⟩
+
+=
+
+> L
+
+X
+
+> l=1
+
+σ2 
+
+> l
+
+(t)λl(t)
+
+≤ σ2
+
+> max
+
+(t) (13) Collaborative and Self-Organizing Agents 7
+
+We compute a normalized QTV in Equation (14): 
+
+N ormalized QT V (t) = ⟨ψ(t)| MH (t) |ψ(t)⟩
+
+Tr( MH (t)) ≤ 1. (14) For a directed nonnegative real H, for example, a causal graph, since MH =
+
+HT H, σmax is the spectral norm of H, which gives the maximal one-step am-plification of a unit input wave function. In a causal network represented by a directed graph H, this corresponds to the strongest possible coupling intensity 
+
+achievable in a single propagation step. Large σmax indicates the highest coher-ent and strongest connected dominant direction of the distributed participation. 
+
+Corollary 2. For any quantum state that is a superposition of two orthonormal energy eigenstates ψ1 and ψ2, or pure states in HA ⊗H B with distinct eigenvalues 
+
+E1, E 2,
+
+ψ(t) = λ1 e−iE 1tψ1 + λ2 e−iE 2tψ2, (15) 
+
+where λ21 + λ22 = 1 , the time-evolved state traces a torus T2 ⊂ Hilbert Space .The QTV of ψ is the measurement value against MH . QTV is time-dependent on the torus and optimized by leveraging quantum coherence, assume that ψ1
+
+and ψ2 are pure states ϕ1, χ 1 from HA and ϕ2, χ 2 from HB as follows: 
+
+|ψ1⟩ = |ϕ1⟩ ⊗ | χ1⟩, |ψ2⟩ = |ϕ2⟩ ⊗ | χ2⟩ (16) 
+
+QT V torus (t) ≤ spectral norm squared ( H)
+
+= max eigenvalue ( MH ). (17) 
+
+This result can generalize a superposition of L orthogonal eigenstates with dis-tinct energies {E1, E 2, . . . , E L}, the system evolves on an L-dimensional torus: 
+
+TL = S1 × S1 × · · · × S1. (18) The best-performance torus emerges from coherent superposition when the co-efficients λ1 and λ2 attain a configuration that optimally aligns with the mea-surement matrix. Each distinct energy eigenvalue Ek induces a phase evolution 
+
+e−iE k t, corresponding to a rotation on a manifold S1 (i.e., a unit circle). The phase evolution e−iE k t remains fixed and is not itself optimized. Thus, the emer-gence of the best-performance torus is governed by the optimization of the su-perposition coefficients relative to the measurement operator, rather than by changes in the phase dynamics. To maximize QT V (t), the system seeks an optimal combination (t∗, λ∗)
+
+such that the resulting superposition state |ψ(t∗, λ∗)⟩ aligns with the domi-nant eigenspace of the measurement matrix MH . Such alignment maximizes the expected measurement value, while its persistence under temporal evolution de-termines the stability of the optimal configuration. 8 Y. Zhao, C. Zhou, and T. Cahoe 
+
+## 4 Formalization of Mediated Coherence 
+
+Definition Causal Adjacency Matrix: Let H ∈ RL×L be the adjacency matrix of a directed graph of causal or sequential links. The total connectivity energy is given by the Frobenius norm squared of H, which is the trace of MH :
+
+∥H∥2 
+
+> F
+
+= Tr (MH ) = Tr (HT H) = σ2 (19) 
+
+Definition Mediation Ratio: We define the Mediation Ratio ( Cmed ) as the normalized differential between second-order path integration and direct path in Equation (20): 
+
+Cmed =
+
+P
+
+> l,k
+
+(P 
+
+> j
+
+Hlj Hjk − H2
+
+> lk
+
+)
+
+∥H∥2
+
+> F
+
+(20) Fig. 4 shows the relations of nodes to define Cmed .
+
+Fig. 4: Causal Mediation Ratio 
+
+Cmed is related to the concept of three-path curl which extends the mathemat-ical notion of curvature from continuous manifolds to discrete directed systems. In classical differential geometry, curvature arises from the noncommutativity of parallel transport [9, 10]. In quantum mechanics, Berry curvature captures the phase memory accumulated by a wave function under cyclic parameter transport [11]. In the domain of information geometry, curvature of the Fisher–Rao man-ifold quantifies the path dependence of statistical learning [12]. Stochastic and directed networks use Ricci-like curvature measures [13–15]. These frameworks consistently interpret curvature as a measure of path-dependence, feedback, and structural memory .
+
+Theorem 1 (Structural Rank-1 Emergence via Mediation). For a di-rected graph H,
+
+∥H∥2 
+
+> F
+
+= Tr( HT H) = σ21 + · · · + σ2 
+
+> L
+
+= σ)2 (21) 
+
+where σmax = σ1 ≥ · · · ≥ σL are the singular values of H. The normalized spectral norm of H can be written as follows: Normalized spectral norm of H = σmax 
+
+pTr( HT H) ≥ Normalized QTV of H (22) Collaborative and Self-Organizing Agents 9
+
+Increasing Cmed raises the lower bound on the fraction of the total Frobenius energy carried by the dominant singular mode. If, additionally, 
+
+Cmed + 1 
+
+L → 1, (23) 
+
+then σ2max (t)
+
+∥H(t)∥2
+
+> F
+
+→ 1. (24) 
+
+H approaches a rank-1 direction. 
+
+Proof. For any directed real graph, the spectral norm ∥H∥2 or the maximum singular value of H has the following relations: 
+
+∥H∥2 ≥ p∥H2∥2 (25) The inequality ∥AB ∥2 ≤ ∥ A∥2∥B∥2 is known as the submultiplicative property of Banach Algebras [16]. Here, A = B = H in Equation (25). 
+
+X
+
+> l,k
+
+X
+
+> j
+
+Hlj Hjk − H2
+
+> lk
+
+ = X
+
+> l,k
+
+(H2)lk − X
+
+> l,k
+
+H2 
+
+> lk
+
+= 1T H21 − ∥ H∥2 
+
+> F
+
+. (26) Therefore, 
+
+σ2
+
+> max
+
+PLl=1 σ2
+
+> l
+
+≥ Cmed + 1 
+
+L , (27) where L is the number of nodes in a directed real graph. Equation (27) gives 
+
+1 ≥ σ2
+
+> max
+
+(t)
+
+∥H(t)∥2
+
+> F
+
+≥ Cmed (H(t)) + 1 
+
+L (28) Increasing Cmed raises the lower bound on the fraction of the total Frobenius energy carried by the dominant When Cmed +1  
+
+> L
+
+→ 1 then σ2 
+
+> max PLl=1 σ2
+> l
+
+→ 1, conse-quently, H approaches the rank-1 matrix set in relative Frobenius norm. ■
+
+Theorem 2 (Optimal Torus Radii). Let G|ψl⟩ = El|ψl⟩ and MH = HT H.Consider the radii λ = [ λ1, . . . , λ L]T subject to λl ≥ 0 and PLl=1 λ2 
+
+> l
+
+= 1 , as de-fined in Equations (1) and (4). The measurement functional QT V (λ, t ), defined in Equation (11), is a function of λ and t. The maximum achievable QTV can be determined by sequentially optimizing t and λ:
+
+QT V max (λ) := sup 
+
+> t∈R
+
+QT V (λ, t ). (29) 
+
+If the energy eigenvalues {El}Ll=1 are rationally independent, then, by Kronecker’s density theorem, the phase trajectory 
+
+ e−iE 1t, . . . , e −iE Lt10 Y. Zhao, C. Zhou, and T. Cahoe 
+
+is dense in the full L-dimensional torus TL. Consequently, 
+
+max 
+
+> λ≥0
+> ∥λ∥2=1
+
+QT V max (λ) = μmax (MH ) = ∥H∥22, (30) 
+
+and an optimal choice of radii is 
+
+λ⋆l = |(umax (MH )) l|, (31) 
+
+where umax (MH ) is a normalized eigenvector of MH associated with its largest eigenvalue. 
+
+Proof. Expanding the measurement functional gives 
+
+QT V (λ, t ) = 
+
+> L
+
+X
+
+> l=1
+
+λ2 
+
+> l
+
+(MH )ll + 2 X
+
+> l<j
+
+λlλj ℜ
+
+
+
+(MH )lj e−i(Ej −El)t
+
+. (32) If the energy eigenvalues {El}Ll=1 are rationally independent, then, by Kro-necker’s density theorem [20, 21], the phase trajectory is dense in TL. Conse-quently, for any fixed admissible λ, the supremum of QT V over time equals its maximum over all phase configurations on the torus. Optimizing the radii 
+
+λ ≥ 0 subject to ∥λ∥2 = 1 allows the superposition state to approximate any normalized complex vector. By the Rayleigh–Ritz variational principle, 
+
+sup  
+
+> t∈R,λ≥0
+> ∥λ∥2=1
+
+QT V (λ, t ) = μmax (MH ) = ∥H∥22. (33) The optimal radii are given by the magnitudes of the components of a normalized dominant eigenvector of MH . ■
+
+When agents are associated with distinct frequencies ωl = El, maximizing 
+
+QT V can be interpreted as achieving an optimal collective phase alignment. The optimal radii determine the relative amplitudes of agent contributions, while the prescribed frequency evolution determines their relative phases. If the relative frequencies are rationally independent, the theorem guarantees that the phase trajectory approaches any desired configuration on the relative-phase torus ar-bitrarily closely. Consequently, the agents can attain arbitrarily close approx-imations to the phase synchronization pattern associated with the dominant eigenspace of MH , thereby approaching the maximum achievable quantum the-oretical value. Collaborative and Self-Organizing Agents 11 
+
+## 5 Updating H(t) Based on Unilateral Self-Organizing 
+
+Algorithm 1 Time-Indexed Unilateral Causal Self-Organizing 
+
+Require: A directed graph H(0) ∈ RL×L,1: for t = 0 , 1, . . . , T do 
+
+2: Generate a unilateral update for each agent l locally: 
+
+λl(t) = λDl (t) + λJAR l (t), (34) 3: Compute current normalized mediation based on the definitions in Equa-tion (20): 4: Compute normalized spectral norm squared or QT V (t) = σ2  
+
+> max
+> T race (MH(t))
+
+of H(t): 
+
+H(t)T H(t)λmax = σ2
+
+> max
+
+λmax 
+
+5: Compute the entropy Entropy (t) of λmax 
+
+6: return H(t), Cmed+1  
+
+> L
+
+(normalized Cmed ), QT V (t), and Entropy (t) for plots 7: end for 
+
+## 6 Use Case: Kill Webs for a Wargame Construct 
+
+As a use case, we start with the following commander intent of a designed sce-nario: "Our scenario is set in a future war at sea conflict where U.S. land forces are stationed in various places in the Philippines and must be resupplied. An adversary threatens the sea lift logistic lines into the Philippines with antiship ballistic missiles; antiship missiles launched from long-range aircraft, submarines, and surface combatants; and torpedo-firing submarines. U.S. Navy ships are needed to protect approaches to strategically located ports of San Diego, Pearl Harbor, Guam, Davao, and Yokosuka from ballistic missile attack, mines, and submarines. U.S. Navy ships also are needed to provide protection to logistics and amphibious lift ships as they make their way across the Philippine Sea. Other ships are tasked as “hunters” to find and destroy enemy surface ships and submarines, or collect critical information needed to defeat the enemy. The Navy Mission Planner will assist in assigning ships to missions in a two-week tactical scenario as well as provide logistic support schedules. In this scenario, we have received requirements for all the missions noted earlier, and especially to support a convoy of amphibious lift ships during their transit from Guam to Davao, Philippines. Prerequisite missions are identified for a port break out of Guam. For example, a mine warfare (MIW) mission is required a day before the amphibious ships leave port to ensure no mines exist along the exiting channel. An integrated air mission defense (IAMD) mission and anti-submarine warfare (ASW) mission are required outside the port the day of the transit to protect the ships as they depart. An ESCORT mission is needed to protect the group 12 Y. Zhao, C. Zhou, and T. Cahoe 
+
+all along its intended track. Likewise, for a “port break in,” MIW is needed a day before the group arrives in the Philippines and IAMD and ASW missions mirrored for protection at the terminal port. Constraints to fill these missions include a limited number of combatants available, the need for the missions to be logistically supportable, and the time and distance required of the ships to transit to meet the missions. We begin our tactical scenario mid-war, where ships are already employed to various regions and missions with varying degrees of on-board fuel, stores, and ammunition." [18] We apply the QAET-QIG framework to this scenario with an assumption of a contested logistics, indicating that agent to agent communication may not be available all the time and each agent can only communicate with nearby agents based on the distances. We want to optimize the blue agents’ collaboration by measuring the overall effectiveness after each agent makes a locally informed unilateral move of independent decisions using locally available information. The notation used in the model is summarized as follows: 
+
+– λDl (t): How well can agent l satisfy the mission demand at time t?
+
+– A: 18 × 18 action-dependence matrix. How does an agent’s previous action affect what it can or should do next? 
+
+– R: 18 × 18 action-relation matrix. How should an agent’s action relate to the actions of neighboring agents? 
+
+– J: Dynamic 29 × 29 geographic agent–agent coupling matrix. How strongly does geographic proximity couple the agents? 
+
+– H: Evolving 29 × 29 global agent interaction matrix. 
+
+– al and aj : Current actions of agents l and j, respectively, which provide the mapping from the 18-action space into the 29-agent space. Table 1 shows the global mission demand by scenario day. Table 2 defines the 18 actions of each agent can take. Table 3 shows agent definitions, initial locations, and capabilities. Each agent has a randomly assigned availability state to indicate if there is loss of a combatant or closure of a port. The initial action of an agent is set to be standby. Table 4 defines the action relations A, where "1" represents a feasible transition between two tasks/actions. The A matrix is kept in the same form that zeros and positive numbers are in the same locations during the evolution, only weights change. 
+
+A ∈ R18 ×18 encodes a directional dependency structure among tasks/actions extracted on the scenario. With a quantum configuration, we model the overall effectiveness of the team is a wave function of a measurement of the superposition of each individual agent in Equation (3) and measured as the Normalized QT V 
+
+in Equation (14), L = 29 :
+
+|ψteam (t)⟩ =
+
+> 29
+
+X
+
+> l=1
+
+λl(t)e−iE lt|Agent l ⟩ (35) Collaborative and Self-Organizing Agents 13 
+
+Table 1: Global Mission Demand by Scenario Day 
+
+Day Start Day End Task Location Required Action Notes 
+
+1 1 Guam approaches MIW Mine warfare, one day before convoy de-parture 2 2 Guam approaches IAMD Integrated air mission defense, protect port breakout on departure day 2 2 Guam approaches ASW Anti-submarine warfare, protect port breakout on departure day 2 12 Guam → Davao route ESCORT Continuous convoy protection 2 12 Philippine Sea ISR Threat detection & targeting information 13 13 Davao approaches MIW One day before convoy arrival 14 14 Davao approaches IAMD + ASW Protect port break-in 
+
+Table 2: Task/Action Definitions 
+
+Action ID Action Name Description 
+
+1 MIW Mine warfare / channel clearance 2 IAMD Integrated air and missile defense 3 ASW Anti-submarine warfare 4 ESCORT Continuous protection of lift/logistics ships 5 Hunt Surface Find and defeat hostile surface combatants 6 Hunt Sub Find and defeat hostile submarines 7 ISR Collect intelligence, surveillance, and reconnaissance 8 Convoy Lift Move protected logistics cargo 9 Amphib Lift Move amphibious forces and equipment 10 Refuel Provide or receive fuel support 11 Rearm Provide or receive ammunition support 12 Resupply Provide or receive stores and cargo 13 Port Breakout Secure departure from a port 14 Port Breakin Secure arrival into a port 15 Transit Move between assigned locations 16 Port Protection Defend port approaches 17 Logistics Support Schedule and coordinate logistics 18 Standby Remain ready for reassignment 14 Y. Zhao, C. Zhou, and T. Cahoe 
+
+Table 3: Agent Definitions, Locations, and Capabilities 
+
+ID Agent Name Type Latitude Longitude Capabilities Start Region Speed (knots) Mission 
+
+1 CG61 Monterey Ship 32.5000 -117.5000 2,3,4,5,7,15,16,18 r1 24.0 2 CG65 Chosin Ship 13.5050 144.5000 2,3,4,5,7,15,16,18 r4 24.0 3 CG66 Hue City Ship 19.0000 -155.2500 2,3,4,5,7,15,16,18 r2 24.0 4 CG72 Vella Gulf Ship 32.2050 135.5000 2,3,4,5,7,15,16,18 r12 24.0 5 DDG90 Chung-Hoon Ship 13.4480 144.6560 2,3,4,5,6,7,15,16,18 Guam 24.0 6 DDG92 Momsen Ship 13.4440 144.6620 2,3,4,5,6,7,15,16,18 Guam 24.0 7 DDG100 Kidd Ship 32.6890 -117.2460 2,3,4,5,6,7,15,16,18 San Diego 24.0 8 DDG111 Spruance Ship 35.2930 139.6720 2,3,4,5,6,7,15,16,18 Yokosuka 24.0 9 DDG112 Michael Murphy Ship 13.4400 144.6500 2,3,4,5,6,7,15,16,18 Guam 24.0 10 LCS8 Montgomery Ship 6.0040 126.5000 1,3,4,6,7,13,15,16,18 r8 24.0 11 LCS11 Sioux City Ship 32.1950 135.5050 1,3,4,6,7,13,15,16,18 r12 15.0 12 LCS20 Cincinnati Ship 5.9960 126.5050 1,3,4,6,7,13,15,16,18 r8 15.0 13 SSN722 Key West Ship 18.6000 125.1000 3,5,6,7,15,18 r11 24.0 14 SSN754 Topeka Ship 24.0000 129.2000 3,5,6,7,15,18 r9 24.0 15 MCM8 Pioneer Ship 13.4950 144.4950 1,3,4,6,7,13,15,16,18 r4 24.0 16 MCM10 Warrior Ship 13.5000 144.5080 1,3,4,6,7,13,15,16,18 r4 24.0 17 LHD1 Wasp Ship 13.4500 144.6480 4,8,9,12,13,14,15,18 Guam 24.0 18 LPD20 Green Bay Ship 13.4380 144.6600 4,8,9,12,13,14,15,18 Guam 15.0 19 LSD42 Germantown Ship 13.4520 144.6680 4,8,9,12,13,14,15,18 Guam 15.0 20 LSD48 Ashland Ship 6.0000 126.4920 4,8,9,12,13,14,15,18 r8 15.0 21 TAO195 Leroy Grumman Ship 10.0000 135.0000 10,12,15,17,18 r6 24.0 22 TAO196 Kanawha Ship 32.5080 -117.4920 10,12,15,17,18 r1 24.0 23 TAO197 Pecos Ship 19.0080 -155.2420 10,12,15,17,18 r2 24.0 24 TAO199 Tippecanoe Ship 32.2000 135.4900 10,12,15,17,18 r12 24.0 25 San Diego Port 32.6850 -117.2460 10,11,12,14,16,17,18 San Diego 0.0 in-port replenishment (INREP) 26 Pearl Harbor Port 21.3490 -157.9750 10,11,12,14,16,17,18 Pearl Harbor 0.0 INREP 27 Yokosuka Port 35.2900 139.6720 10,11,12,14,16,17,18 Yokosuka 0.0 INREP 28 Guam (Apra Harbor) Port 13.4440 144.6560 10,11,12,14,16,17,18 Guam (Apra Harbor) 0.0 INREP 29 Davao (Sasa) Port 7.1282 125.6637 10,11,12,14,16,17,18 Davao (Sasa) 0.0 INREP 
+
+Table 4: Sequential Action Dependence Matrix A                                                                                                                                                                                                                                                                                                                                     
+
+> Tasks/Actions MIW IAMD ASW ESCORT Hunt Surface Hunt Sub ISR Convoy Lift Amphib Lift Refuel Rearm Resupply Port Breakout Port Breakin Transit Port Protection Log Support Standby
+> MIW 000100011000111100IAMD 000100011000111100ASW 000101011000111100ESCORT 000011011000001000Hunt Surface 000100011000001000Hunt Sub 001100011000001000ISR 111111000000111100Convoy Lift 000000000001011010Amphib Lift 000000000001011010Refuel 000111111000001010Rearm 011111000000000100Resupply 000000011110011110Port Breakout 000100011000001000Port Breakin 000000000111001110Transit 111100100111110010Port Protection 000100011000111000Log Support 000000011111001100Standby 111111111111111111Collaborative and Self-Organizing Agents 15
+
+6.1 Local Measurement and Update 
+
+For an agent l, a measurement score is evaluated at time t, the total payoff or utility for candidate action a is then 
+
+λl(a, t ) = λDl (a, t ) + λJAR l (a, t ). (36) where λDl (t) represents the local agent demand match, while λJAR l (t) represents the coherence of agent l with other agents. J and R evolve in the sense that they are determined by agent l’s current action and its interactions with its neighbors. A is a fixed action-action interaction. J ∈ R29 ×29 is indexed by agents. 
+
+A, R ∈ R18 ×18 are indexed by actions. If agent l considers action a, and agent j
+
+currently performs aj (t), the interaction payoff for agent l considering candidate action a at time t is defined as K = 18 , L = 29 :
+
+λJAR l (a, t ) = 
+
+" KX
+
+> k=1
+
+A(ak, a ) λl(ak, t − 1) 
+
+# X
+
+> j∈Nl
+
+Jlj (t) R(a, a j (t)) 
+
+L − 1
+
+ , (37) where 
+
+Nl = {j̸ = l : Jlj ̸ = 0 }.
+
+The first factor, KX
+
+> k=1
+
+A(ak, a ) λl(ak, t − 1) ,
+
+represents the temporal payoff propagated from the previous action-payoff state of agent l to candidate action a. Here, λl(ak, t − 1) is the payoff associated with action ak for agent l at the previous iteration, and A(ak, a ) represents the dependence or transition from previous action ak to candidate action a. The second factor, 
+
+1
+
+L − 1
+
+X
+
+> j∈Nl
+
+Jlj (t) R(a, a j (t)) ,
+
+represents the current interaction of candidate action a with the actions of all other agents, weighted by the agent–agent coupling Jlj (t). Each row of A remains normalized so that X
+
+> a
+
+A(ak, a ) = 1 . (38) The 40 iterations mean no physical movement during optimization; movement/fuel occurs once after the final iteration for the 24-hour day. The 40 iterations are optimization/evolution iterations within tactical day d. During iterations 
+
+t = 1 , . . . , 40 of a tactical day: 
+
+x(t) 
+
+> l
+
+= xday start  
+
+> l
+
+,16 Y. Zhao, C. Zhou, and T. Cahoe 
+
+so Jlj , insofar as it depends on geographic position, uses the same day-start locations throughout those 40 iterations. The agents evolve their action/payoff states, 
+
+λ(t−1)  
+
+> l
+
+→ λ(t) 
+
+> l
+
+,
+
+and at iteration 40 we obtain the day’s final action: 
+
+a∗ 
+
+> l
+
+(d) = a(40)  
+
+> l
+
+.
+
+Only after iteration 40 should physical evolution occur. Each ship then moves for the next 24 hours according to its final selected action and operational des-tination. For iterations t = 1 , . . . , 39 :
+
+xl(d, t ) = Move ( xl(d, 0) , a l(d, t ), 24 hr) .
+
+With the current fuel calibration, 
+
+Gl(d) = Dl(d) × 60 gal /nmi .
+
+## 7 Convergence of Coupled Action-Selection and Local Payoff Dynamics 
+
+This section establishes sufficient conditions for the convergence of the coupled action-selection process and the associated local action-payoff dynamics. The principal difficulty is that the effective local interaction matrix Kl(t) changes as neighboring agents select different actions. Consequently, the local payoff recur-rence is time-varying, and a closed-form equilibrium cannot be assumed before the interaction matrix converges. 
+
+7.1 Local Action-Payoff Dynamics 
+
+Consider a team of L agents, each agent l selects an action from a finite feasible action set. For each candidate action a, define the geographic and action-relation interaction factor 
+
+(JR )l(a, t ) = 1
+
+L − 1
+
+X
+
+> j∈Nl
+
+Jlj R(a, a j (t)) . (39) Here Jlj measures geographic coupling between agents l and j, and R(a, a j (t)) 
+
+measures the relation between candidate action a and the action selected by agent j. The common action-dependence matrix A has elements A(ak, a ), rep-resenting the dependence of candidate action a on the previous action ak. The local action-payoff update is 
+
+λl(a, t ) = λDl (a) + ( JR )l(a, t )
+
+> K
+
+X
+
+> k=1
+
+A(ak, a )λl(ak, t − 1) . (40) Collaborative and Self-Organizing Agents 17 
+
+The first term represents direct mission demand match. The second term rep-resents the influence of previous action payoffs, temporal action dependence, geographic coupling, and action relations with neighboring agents. Including previous action payoffs in the local update enables the QAET–QIG model from a static action-evaluation framework into a dynamic system with memory, causal dependence, and adaptive behavior. Define the effective interaction matrix Kl(t)
+
+by its entries: 
+
+Kl(a, a k, t ) = A(ak, a )( JR )l(a, t ). (41) For agent l, the action-payoff vector at time t is 
+
+λl(t) = 
+
+
+
+λl(a1, t )
+
+λl(a2, t )
+
+...
+
+λl(aK , t )
+
+ ∈ R18 .
+
+The previous action-payoff vector is 
+
+λl(t − 1) = 
+
+
+
+λl(a1, t − 1) 
+
+λl(a2, t − 1) 
+
+...
+
+λl(aK , t − 1) 
+
+ .
+
+Each component of the current vector is determined by 
+
+λl(a, t ) = λDl (a) + 
+
+> K
+
+X
+
+> k=1
+
+Kl(a, a k, t )λl(ak, t − 1) .
+
+Thus, a indexes the current action being evaluated, while ak indexes the previous action-payoff components. The local update Equation (40) can then be written as a vector in Equation (42): 
+
+λl(t) = λDl + Kl(t)λl(t − 1) . (42) The matrix Kl(t) is generally non-diagonal because A couples previous actions with candidate actions. During the planning iterations within a tactical day, 
+
+J, A, and R are fixed. J is fixed because ship positions do not change. How-ever, Kl(t) can change because the selected actions aj (t) change. With fixed 
+
+J, A, R , the matrix Kl(t) also belongs to a finite set of possible matrices. For example, in the present scenario, L = 29 and K = 18 , thus, 18 29 is an upper bound on the number of possible joint action configurations, which is a finite. For fixed J, A, and R, the matrix Kl(t) is completely determined by the joint action configuration. This does not imply that Kl(t) converges. The matrix may repeatedly switch among different values. An additional condition is needed to prevent persistent action switching. 18 Y. Zhao, C. Zhou, and T. Cahoe 
+
+Theorem 3 (Convergence of Interaction Matrices and Local Payoff Vectors). Consider the QAET–QIG local payoff dynamics 
+
+λl(t) = λDl + Kl(t)λl(t − 1) , (43) 
+
+where 
+
+Kl(a, a k, t ) = A(ak, a ) 1
+
+L − 1
+
+X
+
+> j∈N l
+
+Jlj R(a, a j (t)) , (44) 
+
+and 
+
+Nl = {j̸ = l : Jlj ̸ = 0 }.
+
+We impose the following sufficient conditions: 
+
+Condition 1: Fixed planning environment. Within the planning period, 
+
+J, A, R, the feasible action sets, and the direct-demand vectors λDl remain fixed. The temporal dependence matrix A may be asymmetric. The local payoff vectors and their temporal contributions may differ across agents and candidate actions. 
+
+Condition 2: Finite action space. Each agent has finitely many feasible actions, so the joint action configuration space 
+
+C =
+
+> L
+
+Y
+
+> l=1
+
+Al (45) 
+
+is finite. Consequently, for fixed J, A, and R, each interaction matrix Kl(t)
+
+belongs to a finite set of possible matrices. 
+
+Condition 3: Convergence of the interaction matrices. For every agent l, assume that the interaction matrix converges: 
+
+lim  
+
+> t→∞
+
+Kl(t) = K∗ 
+
+> l
+
+. (46) 
+
+Because Kl(t) takes values in a finite set under Conditions 1 and 2, convergence implies that there exists a finite iteration Tl such that 
+
+Kl(t) = K∗ 
+
+> l
+
+, t ≥ Tl. (47) 
+
+This condition stabilizes the effective interaction matrix and does not require a global potential function. 
+
+Condition 4: Spectral stability of the limiting interaction matrix. 
+
+For each agent l, assume 
+
+ρ(K∗ 
+
+> l
+
+) < 1, (48) 
+
+where ρ(K∗ 
+
+> l
+
+) is the spectral radius: 
+
+ρ(K∗ 
+
+> l
+
+) = max  
+
+> i
+
+|μi(K∗ 
+
+> l
+
+)|, (49) 
+
+and μi(K∗ 
+
+> l
+
+) are the eigenvalues of K∗ 
+
+> l
+
+.Under Conditions 1–4, the following properties hold: Collaborative and Self-Organizing Agents 19 
+
+1. For every agent l, the effective interaction matrix becomes constant after a finite number of iterations: 
+
+Kl(t) = K∗ 
+
+> l
+
+, t ≥ Tl. (50) 
+
+2. The local action-payoff vector converges to a unique equilibrium: 
+
+λ∗ 
+
+> l
+
+= ( I − K∗ 
+
+> l
+
+)−1λDl . (51) 
+
+3. The local payoff converges from any finite initial payoff vector: 
+
+lim  
+
+> t→∞
+
+λl(t) = λ∗ 
+
+> l
+
+. (52) 
+
+4. After stabilization of Kl(t), λl(t) converges geometrically. 
+
+Proof. 
+
+Step 1: Finite action configurations. Since each agent has finitely many feasible actions, the joint action configuration space C is finite. For fixed J, A, and R, the matrix Kl(t) is determined by the selected actions of the other agents through 
+
+Kl(a, a k, t ) = A(ak, a ) 1
+
+L − 1
+
+X
+
+> j∈N l
+
+Jlj R(a, a j (t)) . (53) Therefore, each agent’s interaction matrix can take only finitely many distinct values. Finiteness alone does not imply convergence, because action configura-tions may cycle. 
+
+Step 2: Finite-time stabilization of the interaction matrices. By Condition 3, 
+
+Kl(t) converges to K∗ 
+
+> l
+
+. Since Kl(t) takes values in a finite set, the sequence must eventually be constant. Therefore, there exists a finite iteration Tl such that 
+
+Kl(t) = K∗ 
+
+> l
+
+, t ≥ Tl. (54) Since ρ(K∗ 
+
+> l
+
+) < 1, the matrix powers satisfy 
+
+lim 
+
+> r→∞
+
+(K∗ 
+
+> l
+
+)r = 0 . (55) Consequently, the stabilized linear recurrence converges from any finite initial payoff vector to its unique equilibrium: 
+
+lim  
+
+> t→∞
+
+λl(t) = λ∗ 
+
+> l
+
+. (56) The convergence is geometric, i.e., the asymptotic decay governed by the eigen-values of K∗ 
+
+> l
+
+, even when A and K∗ 
+
+> l
+
+are asymmetric. ■
+
+The conditions are the sufficient conditions. Condition 3 does not require a global potential function or homogeneous agents. Each agent retains its own direct-demand vector, payoff history, and action-specific temporal dependencies. 20 Y. Zhao, C. Zhou, and T. Cahoe 
+
+It does not prove that the implemented QAET–QIG unilateral action-selection rule necessarily satisfies Condition 3. Condition 4 then guarantees stability of the resulting linear payoff recurrence and convergence to its unique equilibrium. The theorem establishes sufficient conditions for convergence of the interaction matrices and local payoff vectors. This result does not require the temporal contributions KX
+
+> k=1
+
+A(ak, a )λl(ak, t − 1) (57) to be identical across agents or actions. The theorem also does not imply non-negativity of λl(a, t ). Because the action-relation function R(a, a j (t)) can take either +1 or −1, the interaction matrix Kl(t) may contain negative entries. Con-sequently, nonnegativity of the local payoff vectors is not guaranteed, even when the direct mission demands are nonnegative. 
+
+Theorem 4 (Global Interaction Convergence). Consider a team of L agents governed by the QAET–QIG local action-payoff dynamics 
+
+λl(t) = λDl + Kl(t)λl(t − 1) , l = 1 , . . . , N. (58) 
+
+Suppose the preceding local convergence theorem establishes that, for every agent 
+
+l,
+
+lim  
+
+> t→∞
+
+λl(t) = λ∗ 
+
+> l
+
+. (59) 
+
+Assume that J, A, and R remain fixed during the planning iterations, and that for every pair l̸ = j, the action-dependent coefficients 
+
+Jlj R(al(t), a j (t)) A(ak, a l(t)) (60) 
+
+converge for each k = 1 , . . . , K . Then the global interaction matrix H(t) con-verges to a fixed matrix H∗:
+
+lim  
+
+> t→∞
+
+H(t) = H∗. (61) 
+
+Proof. The off-diagonal entries of the global interaction matrix are defined by 
+
+Hraw  
+
+> lj
+
+(t) = Jlj (t)R(al, a j )A(al, a j )
+
+× λl(al, t ) + λj (aj , t )2 . (62) By assumption, each action-dependent coefficient converges. Since the joint ac-tion space is finite and J, A, and R are fixed, these coefficients take values in finite sets. Their convergence therefore implies eventual constancy. Furthermore, by the local convergence theorem, 
+
+λl(al, t ) −→ λ∗ 
+
+> l
+
+(al)
+
+λj (aj , t ) −→ λ∗ 
+
+> j
+
+(aj ). (63) Collaborative and Self-Organizing Agents 21 
+
+Since the sum contains finitely many terms, each off-diagonal entry Hraw lj (t)
+
+converges to a finite limit Hraw ∗ 
+
+> lj
+
+. Thus, every entry of H(t) converges. Because 
+
+H(t) has finite dimension, entrywise convergence implies 
+
+lim  
+
+> t→∞
+
+∥Hraw (t) − H∗
+
+> raw
+
+∥F = 0 . (64) Since 
+
+∥Hraw (t) − H∗
+
+> raw
+
+∥2 ≤ ∥ Hraw (t) − H∗
+
+> raw
+
+∥F , (65) it follows that 
+
+lim  
+
+> t→∞
+
+∥Hraw (t) − H∗
+
+> raw
+
+∥2 = 0 . (66) Therefore, the global interaction matrix converges to H∗
+
+> raw
+
+. ■
+
+Normalization of H: 
+
+H(t) = Hraw (t)
+
+∥Hraw (t)∥F
+
+, (67) where 
+
+∥Hraw (t)∥F =
+
+q
+
+Tr (( Hraw (t)) THraw (t)) .
+
+and 
+
+H∗ = H∗
+
+> raw
+
+∥H∗
+
+> raw
+
+∥F
+
+, (68) where 
+
+∥H∗
+
+> raw
+
+∥F =
+
+q
+
+Tr (( H∗
+
+> raw
+
+)TH∗
+
+> raw
+
+).
+
+Consequently, the global measurement operator also converges: 
+
+MH (t) −→ M ∗ 
+
+> H
+
+= ( H∗)T H∗. (69) 
+
+Theorem 5 (Action Diversity and Global Mediated Coherence). Con-sider a unilateral action update by agent l that increases action diversity among its interacting neighbors through the action-relation function R. Through the temporal action-dependence matrix A, increased action diversity may create or strengthen positive two-step mediated interaction pathways in the global interac-tion matrix H.Let H = H(t) and H′ = H(t + 1) , with ∥H∥F > 0 and ∥H′∥F > 0. If the resulting increase in the total mediated-pathway contribution sufficiently offsets the change in Frobenius normalization, such that 
+
+X
+
+> i,j,k
+
+ H′ 
+
+> ij
+
+H′ 
+
+> jk
+
+− Hij Hjk 
+
+ ≥
+
+P 
+
+> i,j,k
+
+Hij Hjk 
+
+∥H∥2
+
+> F
+
+ ∥H′∥2 
+
+> F
+
+− ∥ H∥2
+
+> F
+
+ , (70) 
+
+then the global mediated coherence is nondecreasing: 
+
+Cmed (H(t + 1)) ≥ Cmed (H(t)) . (71) 22 Y. Zhao, C. Zhou, and T. Cahoe 
+
+Proof. By the definition of mediated coherence, 
+
+Cmed (H) + 1 = 
+
+P 
+
+> i,j,k
+
+Hij Hjk 
+
+∥H∥2
+
+> F
+
+. (72) Each product Hij Hjk represents a two-step mediated interaction pathway i →
+
+j → k. Action differentiation through R, together with the action-dependence structure encoded by A, may create or strengthen positive contributions to these pathways. Under the stated sufficient condition, the change in total mediated-pathway contribution offsets the change in Frobenius normalization. Therefore, 
+
+P 
+
+> i,j,k
+
+H′ 
+
+> ij
+
+H′
+
+> jk
+
+∥H′∥2
+
+> F
+
+≥
+
+P 
+
+> i,j,k
+
+Hij Hjk 
+
+∥H∥2
+
+> F
+
+. (73) Consequently, 
+
+Cmed (H′) ≥ Cmed (H). (74) 
+
+■
+
+Corollary 3 (Time-Dependent Quantum Team Value). For L = 29 agents, define the normalized team wave function as 
+
+|Ψ (t)⟩ =
+
+> L
+
+X
+
+> l=1
+
+cle−iE lt|l⟩, cl = λ∗
+
+> l
+
+qPLj=1 |λ∗ 
+
+> j
+
+|2
+
+. (75) 
+
+The time-dependent Quantum Theoretical Value that is a special case of Equa-tion (76): 
+
+QT V (t) = ⟨Ψ (t)|MH (t)|Ψ (t)⟩
+
+=
+
+> L
+
+X
+
+> l=1
+> L
+
+X
+
+> j=1
+
+c∗ 
+
+> l
+
+cj ei(El−Ej )t[MH (t)] lj , (76) 
+
+where MH (t) = H(t)TH(t).Thus, QTV captures individual agent contributions and constructive or de-structive interference induced by relative phase evolution. Mission demand is incorporated through λ∗ 
+
+> l
+
+without an additional demand factor in Hraw .
+
+7.2 How Direct Mission-Demand λDl (a, t ) is Computed 
+
+The direct mission-demand payoff for agent l considering candidate action a is defined as 
+
+λDl (a, t ) = Cl(a = ar ) Fl(t) exp 
+
+
+
+− dlr (t)
+
+λD
+
+
+
+. (77) Collaborative and Self-Organizing Agents 23 
+
+Here, Cl(a = ar ) represents whether agent l is capable of performing candidate action a corresponding to mission requirement r. The capability function is 
+
+Cl(a) = 
+
+(
+
+1, if agent l is capable of performing action a, 
+
+0, otherwise . (78) The quantity Fl(t) represents the full readiness of agent l, including fuel or availability, and is defined as 
+
+Fl(t) = fl(t)100 , (79) where fl(t) is the full-readiness percentage. This is linked to agent’s phase e−iE k t.For an active mission requirement r requiring action ar , the geographic match between agent l and requirement r is 
+
+exp 
+
+
+
+− dlr (t)
+
+λD
+
+
+
+, (80) where dlr (t) is the great-circle distance between the current location of agent l
+
+and the location of mission requirement r, and λD is the geographic distance scale. 
+
+7.3 How J is computed 
+
+J represents the agent–agent coupling strength. It is computed from the geo-graphic distance between agents. For agents l and j, their geographic coordinates at time t are 
+
+(lat l(t), lon l(t)) and (lat j (t), lon j (t)) ,
+
+respectively, with latitude and longitude expressed in radians. Define 
+
+∆lat = lat j (t) − lat l(t), ∆lon = lon j (t) − lon l(t). (81) The Haversine quantity [22] is 
+
+alj (t) = sin 2
+
+ ∆lat 2
+
+
+
++ cos(lat l(t)) cos(lat j (t)) sin 2
+
+ ∆lon 2
+
+
+
+. (82) The corresponding central angle is 
+
+clj (t) = 2 arctan 2 
+
+q 
+
+alj (t),
+
+q
+
+1 − alj (t)
+
+
+
+. (83) The great-circle distance between agents is 
+
+dlj (t) = R⊕clj (t), (84) 24 Y. Zhao, C. Zhou, and T. Cahoe 
+
+where R⊕ = 3440 .065 nmi is the Earth’s mean radius expressed in nautical miles. The coupling strength is then defined using an exponential distance-decay function: 
+
+Jlj (t) = 
+
+
+
+exp 
+
+
+
+− dlj (t)
+
+λJ
+
+
+
+, l̸ = j, 
+
+0, l = j, 
+
+(85) where λJ is the characteristic interaction-distance scale. In the current model, 
+
+λJ = 1600 nmi . Therefore, nearby agents have stronger coupling, whereas distant agents have weaker coupling. The resulting agent–agent coupling matrix is 
+
+J(t) = 
+
+
+
+0 J12 · · · J1,29 
+
+J21 0 · · · J2,29 
+
+... ... . . . ...
+
+J29 ,1 J29 ,2 · · · 0
+
+ ,
+
+where L = 29 is the number of agents. Because geographic distance is symmetric, 
+
+dlj (t) = djl (t), (86) the resulting coupling is also symmetric: 
+
+Jlj (t) = Jjl (t). (87) Therefore, J(t) is inherently symmetric and does not require an additional symmetrization operation. 
+
+7.4 How R is Defined 
+
+R is the action–action relation matrix. Unlike J(t), which changes as agent locations change, R is predefined and remains fixed during the simulation. For the 18 candidate actions, 
+
+A = {a1, a 2, . . . , a 18 }, (88) 
+
+R is an 18 × 18 matrix: 
+
+R =
+
+
+
+R11 R12 · · · R1,18 
+
+R21 R22 · · · R2,18 
+
+... ... . . . ...
+
+R18 ,1 R18 ,2 · · · R18 ,18 
+
+ . (89) The action relation is defined as 
+
+R(a, b ) = 
+
+(
+
+0, a = b, 
+
+1, a̸ = b. (90) Thus, the diagonal elements are Raa = 0 , meaning that two coupled agents performing the same action receive a negative interaction contribution. The Collaborative and Self-Organizing Agents 25 
+
+off-diagonal elements are Rab = 1 , a̸ = b, meaning that agents perform-ing different actions receive a positive interaction contribution. For example, 
+
+R(MIW , MIW) = 0 , whereas R(MIW , ASW) = 1 . The purpose of this rela-tion matrix is to encourage distributed participation and action diversity among strongly coupled agents, rather than encouraging all nearby agents to perform the same action. This is the assumption of the model intended to promote func-tional diversification and reduce unnecessary redundancy. 
+
+7.5 Team Entropy 
+
+Let v1(t) denote the normalized eigenvector associated with the largest eigen-value of MH (t):
+
+MH (t)v1(t) = λmax (t)v1(t),
+
+> L
+
+X
+
+> l=1
+
+|v1l(t)|2 = 1 .
+
+The participation probability of agent l in the dominant team mode is 
+
+λl(t) = |v1l(t)|.
+
+The team entropy is then defined as the Shannon entropy of the agent partici-pation probabilities: 
+
+Entropy team (t) = −
+
+> L
+
+X
+
+> l=1
+
+λl(t) ln λl(t) = −
+
+> L
+
+X
+
+> l=1
+
+|v1l(t)|2 ln  |v1l(t)|2 . (91) For the present system of L = 29 agents, 
+
+0 ≤ Entropy team (t) ≤ ln(29) .
+
+A lower entropy indicates that the dominant collective mode is concentrated among a smaller number of agents, whereas a higher entropy indicates that participation in the dominant mode is distributed more broadly across the team. 
+
+7.6 Comparison to Potential Game 
+
+Potential games do not generally require homogeneous agents. However, the full QAET–QIG payoff does not automatically admit an exact potential because its temporal interaction contributions differ across agents and actions. An exact potential V must satisfy, for every unilateral action change, 
+
+∆lλl = ∆lV. 
+
+For a fixed-time game, the necessary and sufficient condition requires the cross-effects of unilateral action changes by any two interacting agents to be equal. In QAET–QIG, these cross-effects contain 
+
+X
+
+> k
+
+A(ak, a )λl(ak, t − 1) ,26 Y. Zhao, C. Zhou, and T. Cahoe 
+
+Fig. 5: Spectral Norm in the Evolution. 
+
+Fig. 6: Normalized Cmed +1  
+
+> L
+
+in the Evolution Collaborative and Self-Organizing Agents 27 
+
+Fig. 7: Entropy in the Evolution which is generally different for each agent l and action a. Consequently, symmetry of J and R alone does not ensure that the four-cycle condition [19] holds. A sufficient special case is 
+
+X
+
+> k
+
+A(ak, a )λl(ak, t − 1) = c(t)
+
+for all interacting agents and candidate actions. Under this assumption, the in-teraction payoff becomes a common multiple of the symmetric JR interaction, yielding an exact potential after including direct mission demand. Homogene-ity is a sufficient simplifying condition, not a general requirement for potential games. Furthermore, local improvement does not guarantee potential improve-ment. An agent may increase its payoff, ∆λ l > 0, while the global potential decreases, ∆V < 0. Because local payoff histories evolve, even a potential func-tion valid at one iteration may change at the next. Standard finite potential-game convergence arguments require a common potential that increases across accepted updates. The symmetric JR interaction admits an exact potential, but this does not establish a potential for the complete QAET–QIG dynamics. 
+
+## 8 Discussion 
+
+Global Optimization: Each day’s planning and optimization are done inde-pendently with number of iteration = 40. Fig. 5 and Fig. 6 both show that the global QT V and Cmed converge in each scenario day as shown in Theorem 4 and 5. The trend is that the normalized spectral norm which is a upper bound for 28 Y. Zhao, C. Zhou, and T. Cahoe 
+
+Fig. 8: Kill Webs Heatmap for t = 1 , Day 1, t = 40 , Day 1Collaborative and Self-Organizing Agents 29 
+
+Fig. 9: Day 1 Assignment of Agents After 40 Iterations the global team QT V increases when local and unilateral updates according to Equation (40) or Equation (42). Also shown in Fig. 5 and Fig. 6, during the 40 iterations of every day, the normalized Cmed is smaller than than QT V as shown in Equation (28). Fig. 8 show kill webs heatmaps for Day 1, t = 1 , and t = 40 .Fig. 9 shows the Day 1 assignment after 40 iterations. The horizontal bands in Fig. 8 show agents performing MIW have directed relationships with agents performing other actions. The vertical bands show other agents have directed relationships with the five MIW agents. The patterns are asymmetric patterns, indicating action dependence is directional in Fig. 4. Zero interactions within the MIW group show that the current definition of R assigns zero coupling to identical actions. Zero port relationships show the ports do not contribute to the displayed causal architecture at the time. Fig. 8 shows the comparison of evolution time t = 1 and t = 40 of H(t) for Day 1 after the unilateral updates in Equation (36). t = 40 shows a distributed participation. The two MCM ships and three LCS ships show predominantly positive interactions with many ships and zero interactions among themselves since they are all assigned to perform MIW as shown in Fig. 9. MCM8 and MCM10 appear more specialized for the Day 1 MIW mission than the three LCS ships since they have higher total local payoffs. MCM ships can be more valuable for MIW even when their pairwise H
+
+interactions are zero. MCM8 and MCM10 are the principal MIW-capable agents in the Day 1 assignment, while LCS8, LCS11, and LCS20 provide additional MIW capacity. A positive Hjk (t) represents a reinforcing effective interaction from agent k to agent j, determined by geographic coupling, action relation-ships, and temporal payoff dependence. 30 Y. Zhao, C. Zhou, and T. Cahoe 
+
+Fig. 10: QT V Comparison Fig. 10 shows QT V comparison with different conditions. The spectral norm is the upper bound for QT V . The normalized Cmed is trending similarly with the spectral norm, however, lower than it according to Equation (28). The wig-gling green curve represents QT V is time-evolving and time-dependent con-structive and destructive because the agents’ phases are different as shown in Equation (76). The superposition of agents represents uncertain availability of each agent because of, for instance, the fuel condition. For each ship l, you could define a readiness state 
+
+|ϕl(t)⟩ = cos( Elt)|Available ⟩ + sin( Elt)|Unavailable ⟩←→ e−iE lt|Ship l⟩. (92) This does not mean a physical ship is literally available and unavailable at the same time, however, means it has uncertainty about its readiness. One knows each ship’s action, geographic location, and calculated payoff, but one may not know its precise readiness relative to other ships, including: 
+
+– fuel and ammunition availability, 
+
+– equipment readiness and maintenance status, 
+
+– timing of mission execution, 
+
+– communication availability, 
+
+– synchronization with complementary agents, The quantum-inspired expression e−iE lt|Ship l⟩ explicitly encodes such uncer-tainty by simultaneously representing the potential availability and unavailabil-ity of ship l when collaborating with other agents. Rather than imposing a de-Collaborative and Self-Organizing Agents 31 
+
+terministic binary availability state, this representation incorporates both possi-bilities into a time-dependent superposition. The relative phases among agents consequently give rise to constructive or destructive interference in the collective team value. Since 
+
+MH (t) = H(t)TH(t),
+
+The black line computes 
+
+QT V (t) = 
+
+> L
+
+X
+
+> l=1
+
+|cl(t)|2
+
+> L
+
+X
+
+> j=1
+
+H2
+
+> jl
+
+(t). (93) The black line shows QT V without participation phases. This dephasing calcu-lation removes the off-diagonal contributions that are essential to obtaining the dominant eigenvalue. Even if we use exactly the dominant eigenvector (i.e., |cl|2)as the amplitude vector, the off-diagonal contributions are lost in the dephasing line. So we can interpret the phase as representing an agent’s availability cycle, then a full phase alignment means that when one agent is available, the other agents are also available. Equation (94) shows its link to Equation (76). 
+
+QT V (t) = X
+
+> l
+
+|cl(t)|2[MH (t)] ll 
+
+| {z }
+
+> Black curve
+
++ 2 X
+
+> l<j
+
+cl(t)cj (t)[ MH (t)] lj 
+
+× cos (( El − Ej )t) . (94) 
+
+⟨ϕl(t)|ϕj (t)⟩ = cos(( El − Ej )t), from Equation (92) naturally connects individ-ual availability of agent to the collective QT V . In other words, the individual availability uncertainty is encoded in the phase variable El, whereas collective structural importance is encoded in the locally learned amplitude cl(t). We can analyze, however, may not be able to control phase alignment, i.e., the differ-ences between El and Ej as follows: Totally aligned: ρ = 1 Set all agents to the same frequency: 
+
+E1 = E2 = · · · = E29 = E0.
+
+Then, for every pair, 
+
+cos(( El − Ej )t) = 1 
+
+at all times. Consequently, 
+
+QT V (t) = X
+
+> l
+
+|cl(t)|2[MH (t)] ll 
+
++ 2 X
+
+> l<j
+
+cl(t)cj (t)[ MH (t)] lj .32 Y. Zhao, C. Zhou, and T. Cahoe 
+
+This corresponds to the line of "Fully Coherent QTV (H Amplitude)" in Fig. 10. Half aligned: ρ = 0 .5 For a particular pair of agents at time t > 0, we require 
+
+cos(( El − Ej )t) = 0 .5.
+
+Since cos( π/ 3) = 0 .5, one possible choice is 
+
+El − Ej = π
+
+3t .
+
+This corresponds to the line of "Expected partial coherence (learned, rho=0.5)" in Fig. 10. When ρ = 0 .5 and an agent is ready to perform the action for which it is capable, on average, 50% of other agents are also ready to perform their respective actions. More precisely, when ρ = 0 .5, agents exhibit partial coherence in their operational readiness, such that, on average, 50% of the fully coherent collective interaction contribution is realized. The relative phase represents the degree of temporal alignment between the agents’ readiness to perform their respective actions. In reality, randomly evolving phases, i.e., the wiggling green line, is a more reasonable modeling assumption for heterogeneous agent readi-ness. Agents may possess certain capabilities but may not always be ready to exercise them at full capacity. An agent’s readiness may fluctuate because of resource limitations, workload, maintenance, communication delays, or environ-mental conditions. 
+
+Distributed Participation: Fig. 7 shows the global entropy defined in Equa-tion (91) are relatively high, indicating stronger distributed participation of agents in these days where the spectral norm spread out to different agents. Note that this is a different measure from the spectral norm itself in Fig. 5 which is an indication of how effective such a distributed participation might be. Fig. 5 shows that when the spectral mass concentrates on the leading eigenvalue, M ∗
+
+> H
+
+becomes effectively towards rank-1, indicating that the causal geometry leads to a single coherent pathway, allow all the CSOAs collaborate more effectively. Fig. 11 shows the participation amplitudes (the radii of the tori) of agents or importance of each individual agent distributively learned and adapted from initial evenly distributed amplitudes for Day 1 at Iteration 40. Each agent main-tains a learned participation amplitude cl(t). The distributed learning objective is to approximate the dominant eigenvector of 
+
+MH (t) = HT(t)H(t).
+
+An agent can learn its importance to the collective without necessarily being cer-tain of its own availability or that of other agents. Therefore, cl(t) is the locally learned estimate of the absolute value of the l-th component of the dominant eigenvector of HTH.
+
+Load Balancing: The unilateral updates in Equation (36) can be interpreted as self-interested moves, since Agent l selects an action that improves its individual payoff. The JAR interaction encourages Agent l to differentiate its action from those of strongly coupled neighboring agents while preserving mission relevance. This increases its unique causal participation and promotes load balancing across Collaborative and Self-Organizing Agents 33 
+
+Fig. 11: Amplitude for Day 1 and Iteration 40 the team. 
+
+Signature Reduction: Though the structure H fixed in Table 4 decides how the QT V can potentially be, however, we show that the global QT V can in-crease and converge with the unilateral and local updates. The entropy of the participation degree λ of the original CSOAs is relatively large and stable in Fig. 7, indicating the performance of the whole cooperation improves without increasing the signature. 
+
+## 9 Conclusion 
+
+In this paper, we show a QAET-QIG framework, where a repeated measurement, i.e., updating H in a combined QAET and QIG process. The unilateral updates contribute to a global optimization in a peer-to-peer network with limited local communication. The use case wargame construct can potentially improve tra-ditional cooperation processes. The improvement is measured in the values of distributed participation, load balancing, and signature reduction with mixed CSOA agents. We show the structural potential is mathematically calculated from the evolving causal architecture, whereas the phase-dependent QT V illus-trates uncertainty in realizing that potential. 
+
+## Acknowledgment 
+
+The authors would also like to thank the Naval Research Program at the Naval Postgraduate School. The views are those of the authors and should not be interpreted as representing the official policies, either expressed or implied of the U.S. Government. 34 Y. Zhao, C. Zhou, and T. Cahoe 
+
+## References 
+
+1. Zhou, C., Zhao, Y., & Kotak, C. (2009). The collaborative learning agent (CLA) in Trident Warrior 08 exercise. Proceedings of the International Confer-ence on Knowledge Discovery and Information Retrieval, volume 1, 323-328. DOI: 10.5220/0002332903230328. 2. Zhao, Y., & Zhou, C. (2023). Quantum Theoretic Values of Collaborative and Self-organizing Agents. Proceedings of the 2023 IEEE/ACM International Conference on Advances in Social Networks Analysis and Mining November 2023, 678-685. https://dl.acm.org/doi/10.1145/3625007.3627509 3. Zhou, C.C. & Zhao, Y. (2023). Crowd-Sourcing High-Value Information via Quantum Intelligence Game. Lecture Notes in Networks and Systems, vol 711. https://doi.org/10.1007/978-3-031-37717-4_34. 4. Zhao, Y., Mata, G. & Zhou, C. (2023). Self-organizing and Load-Balancing via Quantum Intelligence Game for Peer-to-Peer Collaborative Learning Agents and Flexible Organizational Structures. Lecture Notes in Networks and Systems, vol 711. https://link.springer.com/chapter/10.1007/978-3-031-37717-4_33 5. Farhi, E., Goldstone, J., & Gutmann, S. (2014). A Quantum Approximate Opti-mization Algorithm. arXiv1411.4028, 1-16, 2014. 6. Farhi, E., Goldstone, J.,Gutmann, S., & Sipser, M. (2000). Quantum Computation by Adiabatic Evolution. MIT CTP # 2936 quant-ph/000110 7. S. Dusuel, M. Kamfor, R. Orus, K. P. Schmidt, & J. Vidal (2011). Robustness of a perturbed topological phase. https://arxiv.org/abs/1012.1740 8. Lotidis, K., Mertikopoulos, P., & Bambos, N. (2023). Learning in Quantum Games. 9. Kobayashi, S. and Nomizu, K. (1963), Foundations of Differential Geometry, Vol. 1. Interscience Publishers, New York, 1963. 10. Flanders, H. (1963) Differential Forms with Applications to the Physical Sciences. Academic Press, New York, 1963. 11. Berry, M.V. (1984). Quantal Phase Factors Accompanying Adiabatic Changes. Proceedings of the Royal Society A, vol. 392, no. 1802, pp. 45–57, 1984. 12. Amari, S. (2016). Information Geometry and Its Applications. Springer, Tokyo, 2016. 13. Ollivier, Y (2009). Ricci Curvature of Markov Chains on Metric Spaces. Journal of Functional Analysis, vol. 256, no. 3, pp. 810–864, 2009. 14. Ni,M., Lin, Y., Gao, J., Gu, X. D. , Saucan, E., Doolittle, P. & Yau, S. T. (2018). Directed Ollivier–Ricci Curvature for Networks and Its Application to Asymmetry and Feedback. Physical Review E, vol. 97, no. 5, p. 052310, 2018. 15. Crane, G. T. ,& Doyle,J. L. (2020) Curvature, Flow and Information in Complex Networks. Nature Communications, vol. 11, p. 5564, 2020. 16. Horn, R. A., & Johnson, C. R. (2012). Matrix Analysis. Cambridge University Press. (Specifically, Section 5.6 regarding induced norms). 17. Barabási, A. R., Albert-László (2002). Statistical mechanics of complex networks. Reviews of Modern Physics. 74 (47): 47–97. arXiv:cond-mat/0106096. 18. Gerald G. Brown, G. G., and Kline, J. E. (2021). Military Operations Research, 2021, Vol. 26, No. 2 (2021), pp. 39-58. https://www.jstor.org/stable/10.2307/27028855. 19. D. Monderer and L. S. Shapley, “Potential Games,” Games and Economic Behavior ,vol. 14, no. 1, pp. 124–143, 1996. doi: 10.1006/game.1996.0044. 20. Walters, P. (1982). An Introduction to Ergodic Theory , Graduate Texts in Mathe-matics, Vol. 79, Springer-Verlag, New York, 1982. Collaborative and Self-Organizing Agents 35 21. Teschl, G. (2012). Ordinary Differential Equations and Dynamical Systems , Grad-uate Studies in Mathematics, Vol. 140, American Mathematical Society, Providence, RI, 2012. 22. R. W. Sinnott, “Virtues of the Haversine,” Sky & Telescope , vol. 68, no. 2, p. 159, 1984.
