@@ -1,0 +1,3016 @@
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+1
+Analyzing and Clarifying Software Change
+Intentions via Project Asset Dependency Mining
+Yingtao Fang , Zhi Jin , Fellow, IEEE, Tiankuo Zhao, Anshun Hu, Jia Li, Kui Liu, Dongming Jin, and Linyu Li
+Abstract—Software changes are often initiated by Software
+Change Intentions (SCIs), expressed as brief natural-language
+statements. Developers must clarify these intentions by consult-
+ing project documents to recover the implementation context
+required for code changes. This process is time-consuming and
+prone to misunderstanding. Large language models (LLMs), even
+with retrieval-augmented generation, struggle to ground SCIs
+in project-specific knowledge because relevant information is
+heterogeneous and scattered across multiple artifacts. We propose
+CIDER, a method for Clarifying SCIs with Domain knowledge
+graph-Enhanced Reasoning. CIDER first constructs a project-
+specific knowledge graph by semantically aligning knowledge
+from heterogeneous project documents and automatically gen-
+erating a domain-adapted schema to guide entity and relation
+extraction. It then performs iterative graph-based retrieval and
+LLM-based clarification to transform brief SCIs into concrete
+implementation requirements. We evaluate CIDER on a manually
+annotated dataset of 267 instances from eight development
+projects. Compared with direct LLM-based clarification, CIDER
+improves correctness, completeness, and faithfulness by 110.25%,
+119.70%, and 205.93%, respectively. These results demonstrate
+the value of organizing project-specific knowledge and iteratively
+retrieving evidence for SCI clarification.
+Index Terms—Software Change Intentions, Project-Specific
+Context, Knowledge Graph, Implementation Requirements.
+I. INTRODUCTION
+S
+OFTWARE systems always need to continuously adapt to
+changing operating environments and requirements during
+the software lifecycle [1], [2]. As a result, software changes
+occur frequently [3], including adding new features, fixing
+bugs, and refactoring code. Software Change Intentions (SCIs)
+represent these intended changes, reflect stakeholders’ inten-
+tions [4], and are often conveyed to developers through brief
+natural-language statements [5], [6]. SCIs indicate that certain
+updates are needed for the software, without specifying how to
+make the changes [7], [8]. Properly updating software requires
+accurately understanding these software change intents. But
+the SCIs are usually expressed too briefly. When developers
+receive an SCI, they need to consult the experts with project
+development experience or refer to relevant project documents,
+such as requirements specifications, design documents, and
+interface descriptions, in order to determine what needs to
+Yingtao Fang, Zhi Jin, Tiankuo Zhao, Anshun Hu, and Jia Li are
+with
+Wuhan
+University,
+Wuhan,
+China.
+E-mail:
+ytfang@whu.edu.cn;
+zhijin@whu.edu.cn;
+tiankuoz@whu.edu.cn;
+anshunhu@whu.edu.cn;
+jia.li@whu.edu.cn.
+Kui Liu is with Huawei, Shenzhen, China. E-mail: kui.liu@huawei.com.
+Dongming Jin and Linyu Li are with Peking University, Beijing, China.
+E-mail: dmjin@stu.pku.edu.cn; linyuli@stu.pku.edu.cn.
+Corresponding author: Zhi Jin.
+be changed and how the changes should be made. Accu-
+rately clarifying SCIs has become key to successful software
+changes.
+Existing research on intention clarification has mainly fo-
+cused on the user side, usually clarifying user needs through
+iterative interviews [9]–[11] or user feedback analysis [12],
+[13]. This line of work falls within the scope of user re-
+quirements elicitation, with the aim of understanding user
+intents as comprehensively and accurately as possible before
+development begins. On the contrary, clarifying SCIs is from
+the developer’s perspective, and its core goal is to help devel-
+opers understand how SCIs will be implemented in the cur-
+rent project. Specifically, SCI clarification basically involves
+adding the knowledge related to the SCI based on the project
+background and the current project documents. The goal is to
+concretize change intentions from the perspective of how the
+change will be implemented in the project. By extracting and
+supplementing the design and implementation-related details
+from project documents, the SCIs are transformed into clarified
+implementation requirements that can serve as implementation
+guidelines.
+At present, SCI clarification is mostly done manually.
+Developers often spend substantial effort searching through
+numerous project documents for relevant information, and
+even then, there’s no guarantee that what they find will be
+relevant or useful. As a result, SCI clarification has become
+a bottleneck for timely software updates. Recent advances
+in LLMs have led to their increasing adoption in software
+engineering [14]–[18], making it promising to use them to help
+developers identify and synthesize project knowledge. How-
+ever, LLMs are constrained by fixed parametric knowledge
+and limited context windows, making it difficult to understand
+project-specific terminology and process large-scale project
+documentation. RAG [19] mitigates this limitation by incorpo-
+rating external knowledge into model reasoning. Nevertheless,
+conventional vector-based RAG methods [20]–[22] mainly
+retrieve isolated semantically similar evidence and struggle
+with cases requiring connections across multiple documents.
+Graph-based RAG methods [23]–[25] provide an alternative
+by organizing project knowledge as entities and relations,
+thereby enabling cross-document association and multi-hop
+reasoning. However, they still face two key challenges in
+practical applications. (1) Knowledge Modeling Challenge.
+Project assets are domain-specific and heterogeneous. Domain
+specificity makes it difficult for general-purpose LLMs to un-
+derstand domain-specific terminology and knowledge, which
+hinders accurate entity and relation extraction. In addition,
+project documents contain knowledge in heterogeneous forms,
+arXiv:2612.02053v1  [cs.SE]  1 Dec 2026
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+2
+spanning text, tables, and images, which poses challenges
+for modeling this knowledge in a unified knowledge graph.
+(2) Knowledge Retrieval Challenge. SCI-related knowledge
+often spans heterogeneous documents from different devel-
+opment stages, making accurate and comprehensive retrieval
+challenging.
+To address these challenges, we propose CIDER, a method
+for clarifying SCIs enhanced by a domain knowledge graph,
+which includes two steps: knowledge graph construction and
+iterative intent clarification. First, to address the knowledge
+modeling challenge, CIDER transforms heterogeneous project
+documents into a unified Markdown-based textual represen-
+tation, providing a basis for jointly modeling heterogeneous
+knowledge in a graph. In addition, to address the domain speci-
+ficity of project assets, CIDER introduces an automatic schema
+generation mechanism, which can dynamically build domain-
+adapted schemas for the current project and use them to guide
+the extraction of entity and relationship instances. This way
+of explicitly abstracting domain concepts and relationships
+provides a guide for LLMs to better understand project-
+specific terminology and structures. This stage ultimately inte-
+grates knowledge from heterogeneous project documents into
+a unified structured graph. Second, to address the knowledge
+retrieval challenge, CIDER designs an iterative retrieval-and-
+clarification mechanism, which performs multi-round graph-
+based retrieval to progressively identify missing evidence,
+narrow the retrieval space, and focus on evidence relevant to
+the SCIs to be clarified. CIDER then generates the clarification
+results based on the accumulated relevant evidence.
+To evaluate CIDER, we collected documents from seven
+GitHub projects released after 2025 and a real project from
+an IT company, covering domains such as blockchain, cloud
+computing, finance, AI, and chip design. Based on the project
+documents, we manually constructed a dataset of 267 SCI
+instances, each containing an initial SCI, verified imple-
+mentation requirements, and the original evidence snippets
+used for clarification. We evaluated the quality of the clar-
+ified results generated by CIDER and the baselines. Com-
+pared with direct LLM-based clarification, CIDER achieves
+relative improvements of 110.25%, 119.70%, and 205.93%
+in correctness, completeness, and evidence faithfulness, re-
+spectively. Compared with HippoRAG2 [24], a graph-based
+RAG baseline, CIDER improves the three metrics by 9.06%,
+35.97%, and 15.14%, respectively. In addition, CIDER can
+build reliable knowledge graphs and retrieve more relevant
+evidence. Ablation studies also confirmed the effectiveness of
+automatic schema generation and iterative SCI clarification.
+Human evaluation further shows that model-based evaluation
+is broadly consistent with human judgment, while a technical
+expert from the company that provided the internal project
+data considers the generated clarifications generally useful for
+supporting project-specific implementation analysis. CIDER
+achieves higher clarification correctness than the evaluated
+coding agents, and supplying its clarifications improves code
+generation over the agents’ own clarification before coding in
+both tested agent configurations.
+The main contributions of this work are as follows:
+• Project knowledge-grounded SCI clarification. We in-
+vestigate SCI clarification from the developer’s perspec-
+tive, using project-specific knowledge to translate initial
+change intentions into evidence-supported implementa-
+tion requirements.
+• A domain knowledge graph-enhanced method. We
+propose CIDER, which combines automatic domain-
+adapted schema generation for unified modeling of het-
+erogeneous project knowledge with iterative retrieval and
+clarification to identify and accumulate relevant evidence.
+• A dataset and evaluation resources. We construct
+267 SCI instances from seven public projects and one
+industrial project, each with a verified clarification and
+supporting evidence. We release the public-project data,
+source code, and evaluation scripts.
+• Evidence of effectiveness and practical usefulness.
+Comparative and ablation studies demonstrate CIDER’s
+benefits for clarification quality, retrieval relevance, and
+graph reliability. Human and expert evaluations support
+assessment consistency and practical usefulness. Indepen-
+dent comparisons show higher clarification correctness
+for CIDER than for the evaluated coding agents, while
+supplying CIDER clarifications improves code generation
+over the agents’ own clarification before coding in both
+tested agent configurations.
+II. MOTIVATION EXAMPLE
+We present an example of clarifying SCIs as shown in Fig-
+ure 1. “Ensure that sensitive data does not leave the local area”
+is a request to prevent sensitive data from leaving the local
+environment, without specifying how this constraint should
+be enforced. When receiving the SCI, developers may need
+first to determine which data should be treated as sensitive
+data, what is the boundary of the “local area”, and which
+system component is responsible for enforcing this constraint
+before they proceed to coding. In other words, they need to
+integrate knowledge of specific projects by consulting project
+documents and consolidating scattered but complementary
+background evidence, thereby transforming SCI into concrete
+change implementation requirements that explicitly specify all
+constraints, objects, and scope.
+As illustrated in Figure 1, developers determine from the
+component diagram in the architecture design document that
+the ‘ETRAP CDC Agent’ is responsible for removing sensitive
+data. They further identify from the table in the data security
+specification which data are considered sensitive and must
+remain local, and which data may be transmitted to external
+storage. By referring to the deployment guide, they confirm
+that the “local area” specifically refers to the client-side local
+runtime environment.
+As shown in this example, clarifying SCIs is essentially
+the process of locating, connecting, and integrating dispersed
+project knowledge. Currently, it largely relies on manual effort
+and human-to-human communication, which is tedious, time-
+consuming, and prone to errors due to missing evidence or
+misunderstandings. This motivates us to propose a method to
+automatically extract relevant information from various project
+documents with the proposed SCI, and to form the change
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+3
+Initial SCI
+“Ensure that sensitive data does not leave the local area.”
+?
+Which component?
+?
+Which data?
+?
+Where is local?
+Project knowledge scattered across multimodal documents
+API
+Reference
+Operations
+Guide
+Design
+Notes
+Architecture
+Design
+Data Security
+Specification
+Deployment
+Guide
+Architecture Design
+DIAGRAM
+Data Security Specification
+TABLE
+Deployment Guide
+TEXT
+Customer environment
+ETRAP
+CDC Agent
+Remove
+sensitive fields
+Hashes +
+metadata
+AWS S3
+NEAR
+Keep local
+May leave
+Records & amounts
+SHA-256 hashes
+Names & IDs
+Merkle structures
+Account numbers
+Metadata
+The CDC Agent runs in the customer’s
+environment.
+Sensitive records remain within this
+boundary.
+complementary project evidence
+Expected
+Output
+ETRAP removes all sensitive data from the local CDC Agent and only sends the SHA-256 hash,
+Merkle tree structure, and metadata to external storage (S3) and the blockchain (NEAR), ensuring
+that the complete database records, transaction amounts, customer names, etc. (PII data) remain
+in the customer’s local environment.
+Fig. 1. Motivating example of SCI clarification in ETRAP. The initial request to keep sensitive data local leaves the responsible component, sensitive data,
+and local boundary unspecified. Complementary evidence scattered across an architecture diagram, a data security table, and deployment text identifies the
+CDC Agent, distinguishes data that must remain local from data that may leave, and defines the customer’s environment as the local boundary. The expected
+output integrates this evidence into concrete implementation requirements. Red text highlights the project-specific details made explicit through clarification.
+implementation requirements with clear change constraints,
+objects, and scope.
+III. APPROACH
+In this section, we present CIDER, an iterative intent
+clarification approach based on knowledge graph enhanced
+RAG.
+A. Overview
+The overall framework of CIDER is shown in Figure 2.
+It consists of two stages: knowledge graph construction, and
+iterative intention clarification.
+•
+Knowledge Graph Construction: CIDER converts
+various project artifacts, which may contain heterogeneous
+representations like text, images, tables and logs into unified
+text representation. Then it uses LLMs to extract entities
+and relations and organizes them into a structured knowledge
+graph.
+•
+Iterative Intention Clarification: Given an SCI, CIDER
+iteratively retrieves and summarizes graph-grounded evidence,
+progressively identifies the missing context related to the SCI,
+and generates clarified implementation requirements.
+B. Knowledge Graph Construction
+In this stage, CIDER models software project documents
+as a structured knowledge graph to capture cross-document
+relationships that support SCI clarification. The knowledge
+modeling challenge arises from both the heterogeneity of these
+documents and the project-specific knowledge they contain.
+Relevant information may appear in screenshots and tables
+as well as text, and interpreting it often requires understand-
+ing domain terminology, proprietary component names, and
+implicit relationships among parts of the system. Without
+guidance on which concepts and relationships matter in the
+project, a general-purpose LLM may miss or misinterpret them
+during open-ended extraction. The resulting errors can reduce
+the reliability of the graph and the evidence it provides for
+SCI clarification.
+To address this challenge, CIDER first converts heteroge-
+neous content into a common textual representation so that
+information from different sources can be modeled jointly.
+A schema defined by domain experts can guide extraction
+by specifying the entity and relation types relevant to the
+project [26]. However, constructing such a schema requires
+expert time and effort, and a schema designed for one project
+may need to be adapted before it can be used in another.
+CIDER therefore automatically induces a schema from the
+project documents. The resulting schema helps the LLM
+interpret project-specific concepts and constrains the types of
+entities and relations it extracts.
+1) Data Preprocessing: The goal of preprocessing is to
+convert heterogeneous artifacts into a unified textual repre-
+sentation. For common non-textual and structured content
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+4
+Hierarchical schema example
+1
+Data Preprocessing
+Table
+Image
+Text
+Log
+Automatic Schema 
+Generation
+1
+Anchor-based
+Concept Discovery
+2 Superclass Induction
+& Description
+3
+Clustering
+& Cluster Description
+4 Hierarchical Schema
+Generation
+groups
+includes
+anchors
+stores
+Merkle 
+Root
+contains
+Sensitive
+Data
+CDC Event
+JSON
+Batch 
+Manager
+Batching
+PII
+SHA -256
+Hashes
+Merkle Tree
+S3 Storage
+NEAR
+Proof
+Entity 
+Retrieval
+Context 
+Construction
+LLM output
+Summary of 
+Information
+Missing 
+Infomation
+Retrieval 
+Suggestions
+State Decision
+Need More 
+Evidence
+Unified Text Representation
+[IMAGE_START]
+Privacy Flow Diagram:
+CDC Agent -> Strip Sensitive Data -> SHA-256...
+[IMAGE_END]
+[Table_START]
+(Row: Artifact, Col: Type, Value: CDC event JSON)
+(Row: Privacy Rule, Col: Action, Value: Stripdata 
+[Table_END]
+calls
+builds
+Validator
+Final Clarified
+Requirement
+...
+Heterogeneous
+Sources
+2
+LLM
+Batch 
+Processing
+Data 
+Verification 
+Knowledge Graph
+Construction
+3
+LLM
+User SCI 
+Cluster 
+Entity 
+4
+Entity context
+cluster &superclass,
+Neighbor,Text Chunks
+Accumulat ed
+Entity Pool
+5
+Iterative    Clarification
+6
+1
+Anchor-based
+Concept Discovery
+2 Superclass Induction
+& Description
+3
+Clustering
+& Cluster Description
+4 Hierarchical Schema
+Generation
+Cluster：Batch Processing
+Cluster Description: This cluster encompasses the data…{
+Superclass： Data Operations
+     Superclass description: A collection of componen …[      
+           Entity: Batching
+           Description: transactions in batches to reduce costs.            
+           Entity: batch retrieval
+           Description: obtaining a batch of data from the system. ]
+Superclass: Data Unit
+      Superclass description: A data unit is an identifier, colle…[ 
+           Entity: BATCH-2025-01-15-001
+           Description: An identifier or batch ID for a batch pr…
+           Entity: Batch identifiers
+           Description: An ID used to uniquely identify a proce…]  
+}
+Hierarchical schema example
+PPR over KG
+Re -ranking
+LLM Analysis of 
+Entity Context
+Entity context
+Enough
+information
+Retrieval 
+Suggestions
+Retrieval & rebuild 
+Entity comtext
+New Entity context
+Iter. +1
+Validator
+fail
+Passed
+Final 
+Clarified
+Requir.
+Data flow ：
+Feedback/loop
+：
+Details of Iterative Clarification
+Retrieval 
+Suggest...
+Retrieval 
+Entities
+(Iter. +1)
+KG
+LLM 
+Analysis
+Knowledge Graph Construction
+Iterative Intent Clarification
+Fig. 2.
+Overview of CIDER. Knowledge graph construction (steps 1–3) converts heterogeneous project artifacts into unified text, automatically induces a
+project-specific hierarchical schema, and uses the schema to guide entity and relation extraction. Iterative intent clarification (steps 4–6) retrieves relevant
+entities and document evidence for the input SCI, accumulates evidence across iterations, and uses information gaps to guide further retrieval. A validator
+checks candidate clarifications for evidence support and hallucinated content. The lower panels illustrate the schema hierarchy and the iterative clarification
+process.
+embedded in project documents, CIDER adopts the following
+processing strategies. (1) Image processing : We use the
+multimodal LLM, Doubao-Seed-1.6-Vision [27], to generate
+structured textual descriptions that preserve semantic informa-
+tion from both textual and visual elements. Traditional optical
+character recognition (OCR) methods, such as Tesseract [28],
+focus on recognizing text in images. In contrast, we use
+the multimodal LLM to also express visual relationships in
+text, such as the sequence of steps indicated by arrows in
+a flowchart. (2) Table processing : Tables organize in-
+formation along two dimensions. Although Markdown can
+retain a tabular layout, the correspondence between cell val-
+ues and their row and column attributes may be difficult
+to recover during subsequent text-based extraction. CIDER
+therefore unfolds each table cell along both dimensions into a
+structured (row attribute, column attribute, cell value) record,
+making these associations explicit in the textual representation.
+(3) Log processing : For logs, we use Drain3, an online
+log template miner based on the Drain algorithm [29]. Drain3
+incrementally clusters raw logs into event templates, providing
+a denoised and abstracted representation for subsequent ex-
+traction. After preprocessing, we replace each processed block
+with its textualized counterpart at the same document position
+and mark its boundaries, e.g., , with [IMAGE_START] and
+[IMAGE_END]. Finally, this preprocessing step converts
+the original heterogeneous artifacts into Markdown-formatted
+documents containing only textual content.
+2) Automatic Schema Generation: To adapt to different
+projects, CIDER automatically generates a project-specific
+hierarchical schema. This schema organizes the core concepts
+in project documents into a structured form, helping the model
+better capture the overall project context and providing explicit
+semantic priors for subsequent knowledge extraction.
+Specifically, we first use concepts appearing in images
+and tables as semantic anchors, and perform initial concept
+discovery in the documents based on these anchors. The
+intuition is that terms in images and tables are often explicitly
+organized by developers, and are therefore relatively reliable,
+stable, and semantically dense. As a result, they provide high-
+quality cues for guiding the model to understand domain
+documents. Notably, this step does not aim to directly produce
+the final graph entities, but to obtain candidate concepts that
+reflect the project structure and support later schema induction.
+Based on these anchor-guided candidates, the LLM further
+generates corresponding superclasses, i.e., , higher-level ab-
+stract concepts that subsume semantically similar entities (for
+example, the superclass of “Washington” can be “Location”),
+and their descriptions. We then embed the superclass repre-
+sentations, cluster them, and generate one description for each
+cluster. During clustering, we use the silhouette coefficient to
+determine the number of clusters and obtain a more stable
+structural partition.
+The final schema has three levels: clusters, superclasses,
+and entities. This hierarchical abstraction enables the model
+to understand the project structure at multiple granularities.
+Specifically, clusters capture the major modules of the project;
+superclasses characterize the categories of components or
+concepts within each module; and entities correspond to finer-
+grained functional units or concrete concepts. For example, in
+the hierarchical schema example shown in the lower-left part
+of Figure 2, a cluster may describe Batch Processing; within
+this cluster, a superclass may describe Data Operations; and its
+entities may include Batching and batch retrieval. In this way,
+the schema provides both global structural information about
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+5
+the project, such as its functional modules, and local semantic
+details, such as example terms and concepts under each
+module or component, thereby guiding subsequent knowledge
+extraction.
+3) Knowledge Graph Modeling:
+After generating the
+project-specific schema, we use it to guide LLM-based knowl-
+edge extraction. Unlike open-ended extraction, schema-guided
+extraction provides an explicit conceptual framework, turning
+unconstrained entity recognition into a structure-constrained
+process of categorization and identification. This helps reduce
+ambiguity in domain terminology and improve extraction
+consistency. Specifically, the schema is included in the prompt
+to guide the LLM in extracting an entity set E and a relation
+set R from domain documents. We then deduplicate entities
+using exact string matching and construct a knowledge graph,
+where entities are nodes and relations are edges. For each
+node, we retain the entity name, its associated superclass
+and cluster, their corresponding descriptions, and the index
+of the supporting source chunk. For each edge, we record the
+head entity, tail entity, relation label, and supporting source
+chunk. The resulting graph preserves both the structured
+semantics of domain knowledge and traceable links to original
+evidence, thereby supporting subsequent graph-based retrieval
+and iterative intent clarification.
+C. Iterative Intent Clarification
+To address the challenge that relevant evidence is often
+scattered across multiple documents and cannot be accurately
+or sufficiently retrieved in a single round, we design an itera-
+tive intent clarification strategy. Through multi-round retrieval,
+evidence accumulation, and feedback-driven clarification, this
+strategy progressively expands and refines the evidence rele-
+vant to the SCI, and ultimately clarifies the SCI based on the
+accumulated high-quality evidence.
+1) Entity Retrieval: CIDER first encodes the input SCI
+as a semantic embedding and uses it to retrieve relevant
+entities from the knowledge graph. To improve efficiency and
+reduce interference from irrelevant entities, we adopt a two-
+level hierarchical retrieval strategy. Specifically, CIDER first
+computes the similarity between the SCI and the semantic
+clusters in the graph to identify the most relevant clusters,
+and then performs fine-grained retrieval only within these
+candidate clusters. This process resembles how developers
+locate functionality in practice: they typically first identify
+potentially relevant modules and then search within them for
+specific functions, components, or functional units. Compared
+with globally traversing all entities in the graph, this strategy
+reduces the search space by exploiting cluster-level semantic
+structure, thereby improving retrieval efficiency.
+2) Context Construction: The retrieved entities are incor-
+porated into a global accumulated entity pool for unified
+management. In each iteration, newly discovered entities are
+added after deduplication together with their metadata, includ-
+ing the iteration in which they are first discovered and their
+source type, such as initial retrieval, model-generated prompts,
+or user-provided feedback. This pool supports cross-iteration
+evidence accumulation, avoids fragmentation across retrieval
+rounds, and provides a unified basis for subsequent evidence
+expansion.
+CIDER then dynamically re-ranks all entities in the pool,
+prioritizing those with higher semantic relevance, those intro-
+duced through user supplementation, and those added more
+recently. After ranking, the top-k entities are selected as seeds
+for the Personalized PageRank (PPR) algorithm [30], which
+performs random walks over the knowledge graph to retrieve
+original text chunks closely associated with them. Finally,
+CIDER integrates three types of information to construct the
+entity context for the current iteration: (1) the semantic cluster
+and superclass information of each entity; (2) its directly
+connected neighboring relations in the graph; and (3) the
+relevant textual content retrieved by PPR. The resulting entity
+context preserves both the semantic organization of the graph
+and the supporting evidence from the original documents,
+thereby providing the basis for SCI clarification in the current
+iteration.
+3) Iterative Clarification: After obtaining the entity con-
+text for the current iteration, CIDER enters a state-driven
+interactive clarification stage, in which the LLM determines
+whether the current evidence is sufficient for SCI clarification
+and decides the next action accordingly.
+Specifically, the model first analyzes the evidence in the
+current context and outputs a state label, either enough or
+need_more. Here, enough indicates that the current evidence
+is sufficient for clarification, whereas need_more indicates
+that additional evidence is still required. At the same time,
+the model also produces a summary of the information already
+obtained, an analysis of the missing information, and retrieval
+suggestions for the next round.
+When the state is need_more, CIDER uses the information-
+gap description and retrieval suggestions generated by the
+model to trigger a new round of entity retrieval and con-
+text construction, thereby continuing the iterative clarification
+process. If iterative clarification still fails to clarify the SCI
+after the maximum number of rounds, i.e., , the state remains
+need_more, CIDER can return a response based on the
+evidence accumulated so far.
+When the state is enough, the model generates a pre-
+liminary clarified result based on the accumulated evidence.
+To improve output reliability, we further introduce a post-
+verification mechanism to check whether the clarification is
+supported by the retrieved evidence and contains no fabricated
+or hallucinated content. Only outputs that pass verification
+are returned as final results. Outputs that fail verification are
+rejected, and CIDER re-enters the need_more state for further
+iteration.
+Through this closed-loop process of retrieval, accumulation,
+assessment, and re-retrieval, CIDER progressively expands
+and refines the evidence relevant to the SCI while continu-
+ously deepening its understanding of SCI semantics, thereby
+supporting the generation of more reliable clarification results.
+Additionally, in practical use, CIDER can be switched to a
+human-in-the-loop mode. When the maximum preset number
+of iterations is reached and the SCI still cannot be clarified,
+CIDER generates suggestions to guide the user in providing
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+6
+TABLE I
+STATISTICS OF THE SCI CLARIFICATION DATASET.
+Project Name
+Domain
+#Docs
+#Chars
+#Instances
+Etrap-main
+Blockchain
+6
+112,094
+27
+FinSight-main
+Finance
+2
+65,176
+19
+GigStream-main
+Finance
+24
+436,860
+32
+Kraan-master
+Cloud Computing
+4
+42,434
+30
+Notes-mcp-main
+AI
+5
+47,145
+33
+Stock-agent-ops
+Finance
+9
+80,152
+21
+PocketFlow-Tutorial-Codebase
+AI
+187
+2,669,986
+24
+Complex multi-hopa
+AI
+187
+2,669,986
+31
+Internal dataset
+Chip Design
+13
+–
+50
+a The multi-hop subset shares the PocketFlow document corpus; its documents and characters are not additional data.
+more detailed SCI information, and then continues the iterative
+clarification process based on the supplemented input.
+IV. STUDY DESIGN
+A. Dataset
+To evaluate the SCI clarification capability of CIDER, we
+construct a dataset specifically for intent clarification. Since
+CIDER targets SCIs arising in complex, domain-specific de-
+velopment environments, the selected projects should contain
+rich domain knowledge while minimizing potential overlap
+with LLM training data to reduce the risk of data leakage.
+Based on these considerations, we selected projects using
+four criteria: 1) public projects had to be released after 2025
+to reduce data leakage risk; 2) they had to contain sufficient
+project-level documentation, such as design documents, inter-
+face specifications, and usage instructions; 3) the documents
+had to provide implementation-relevant information, including
+functional modules, domain concepts, system constraints, in-
+terfaces, data objects, and usage scenarios; and 4) to reduce
+dependence on a single domain-specific organization of knowl-
+edge, the projects were selected to cover different domains,
+with differences in domain terminology, system structure, data
+organization, and usage workflows. We also considered varia-
+tion in document count, text volume, documentation hierarchy,
+and the complexity of cross-document relationships. Following
+these criteria, we collected seven GitHub projects and one
+internal project from an IT company.
+We recruited three Ph.D. students, each with three years
+of software development experience, to construct and review
+the dataset. Two students served as annotators, neither of
+whom had participated in the design of CIDER, to reduce
+potential bias in dataset construction. The annotators inspected
+the project documents to identify functional features and
+implementation details. Based on possible development change
+scenarios, such as adding new features, modifying existing
+behaviors, or clarifying business logic, they wrote concise
+initial SCIs. For each SCI, the corresponding annotator located
+supporting evidence snippets in the original project documents
+and used them to formulate concrete change implementation
+requirements as the gold clarification result. The evidence
+snippets were retained for validation and evaluation. Each
+instance thus consists of an initial SCI, a gold clarification
+result, and corresponding supporting evidence snippets.
+The third student reviewed the constructed instances against
+five criteria: (1) whether the SCI specified a clear and rea-
+sonable development task; (2) whether the initial SCI, gold
+clarification, and selected evidence referred to the same task
+scenario; (3) whether the evidence snippets could be traced
+to content in actual project documents; (4) whether factual
+statements in the gold clarification were supported directly or
+jointly by the evidence snippets; and (5) whether the initial
+SCI required clarification without being so broad that relevant
+project evidence could not be reliably identified. Instances that
+satisfied all criteria were included in the dataset. For instances
+that initially failed the review, the corresponding annotator and
+the reviewer discussed the issues and revised the annotations.
+Revised instances were included only when both agreed that
+all criteria were satisfied; instances for which agreement could
+not be reached were discarded.
+Finally, we obtained 267 SCI instances. The dataset
+statistics are shown in Table I. The multi-hop subset was
+constructed from the relatively large PocketFlow-Tutorial-
+Codebase project and contains SCI instances whose clarifi-
+cation requires complex multi-hop reasoning.
+B. Research Questions
+•
+RQ1: How does CIDER perform on SCI clarification
+compared with LLMs and existing RAG methods? RQ1
+evaluates whether CIDER can achieve better clarification per-
+formance than direct LLM-based methods and representative
+RAG methods by incorporating project-specific engineering
+knowledge.
+•
+RQ2: Can CIDER retrieve more complete and relevant
+evidence? Since SCI clarification depends on key intent-
+related evidence, RQ2 examines whether CIDER retrieves
+supporting evidence more comprehensively and accurately
+than existing graph RAG methods.
+•
+RQ3: Can CIDER construct a more reliable knowledge
+graph? As the knowledge graph is a key intermediate artifact
+for retrieval and clarification, RQ3 evaluates whether CIDER
+constructs higher-quality knowledge graphs than advanced
+graph RAG methods.
+•
+RQ4: What are the contributions of the key compo-
+nents in CIDER? RQ4 investigates the effectiveness of the
+automatic schema construction module and the iterative intent
+clarification mechanism through ablation studies.
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+7
+•
+RQ5: How do human evaluators assess the clarification
+results of CIDER? RQ5 uses human judgment to examine
+the quality of CIDER’s clarification results and further incor-
+porates expert assessment to evaluate their practical usability
+in project-specific development contexts.
+•
+RQ6: Do CIDER clarifications improve downstream
+code generation? RQ6 examines whether supplying CIDER
+clarifications improves code generation by LLMs and coding
+agents, and compares CIDER with agents that independently
+clarify SCIs using project materials.
+C. Evaluation Metrics
+1) Metrics for Clarification Quality (RQ1, RQ4, RQ6).:
+Because model-generated clarified contents may be seman-
+tically consistent with the manually annotated ground truth
+while differing in wording, traditional lexical matching or
+alignment-based metrics are not suitable for evaluation [31],
+[32]. Following recent work on LLM-as-a-judge [33] and
+evaluation practices in graph-based RAG systems [34], we
+assess the quality of clarification results from three comple-
+mentary dimensions: Correctness, Completeness, and Faithful-
+ness. These metrics are designed to capture factual consistency,
+information coverage, and evidence grounding, respectively.
+Correctness measures whether the generated clarification
+is factually consistent with the ground truth. We employ
+an LLM-based judge with a structured rubric to assign an
+integer score from 1 to 5. The rubric explicitly constrains the
+scoring process by requiring the judge to check for factual
+consistency, absence of contradictions, and avoidance of un-
+supported claims. Notably, we enforce a hard constraint that
+if the generated clarification contains critical hallucinations or
+contradictions with the ground truth, the correctness score is
+capped at 2, ensuring that severe factual errors are penalized.
+Detailed scoring standards and integer definitions for all met-
+rics are available in the provided replication package.
+Completeness evaluates whether the generated clarification
+covers all key information contained in the ground truth.
+We formulate it as a fact-level coverage metric. Specifically,
+we first decompose the gold clarification result into a set
+of atomic facts F. We then use an LLM-based matcher to
+determine whether each fact f ∈F is semantically covered by
+the generated clarification G. Let M(f, G) denote a boolean
+function indicating whether fact f is covered by G. The
+completeness score is defined as:
+Completeness = 5 × |{f ∈F | M(f, G)}|
+|F|
+.
+Faithfulness measures whether the generated clarification
+is supported by the human-annotated gold evidence for the
+corresponding SCI. We formulate it as a claim-to-evidence
+alignment metric. Specifically, we first decompose the gen-
+erated clarification into a set of atomic statements A. Each
+statement a ∈A is then verified against the gold evidence
+snippets E∗using an LLM-based verifier. The same gold
+evidence is used to evaluate all methods for a given SCI.
+Let S(a, E∗) denote a boolean function indicating whether
+statement a is supported by E∗. The faithfulness score is
+defined as:
+Faithfulness = 5 × |{a ∈A | S(a, E∗)}|
+|A|
+.
+2) Metrics for Retrieval Capability (RQ2).: To evaluate
+the model’s ability to retrieve evidence relevant for SCI
+clarification, we adopt two complementary metrics inspired
+by GraphRAGBench [34]: Context Relevance and Evidence
+Recall. Let x denote the input SCI, C the set of retrieved
+contexts, and E∗the gold evidence snippets required to clarify
+x.
+Context Relevance measures how well each retrieved context
+aligns with the intent of the SCI.
+Context Relevance =
+1
+|C|
+X
+c∈C
+r(c, x, E∗),
+C represents the set of retrieved contexts, x represents the
+SCI, E∗represents the evidence set, and the operator r(·) is
+used to determine whether the context c is related to the SCI
+x and the evidence E∗.
+Evidence Recall measures retrieval completeness by check-
+ing whether all gold evidence snippets are captured in the
+retrieved set:
+Evidence Recall =
+1
+|E∗|
+X
+e∈E∗
+1(s(e, C)),
+where 1(s(e, C)) = 1 if gold snippet e is covered by C, and 0
+otherwise. Both metrics range from 0 to 1, with higher values
+indicating more relevant and complete evidence retrieval.
+3) Metrics for Knowledge Graph Reliability (RQ3).: Eval-
+uating the quality of automatically constructed knowledge
+graphs at scale through manual inspection is infeasible due
+to the large number of entities and relations. To provide a
+quantitative and reproducible assessment, we employed a set
+of indirect but principled indicators to evaluate the faithfulness
+and scale of the graph.
+Entity and Relation Hallucination Rates quantify the faith-
+fulness of graph nodes and edges with respect to the source
+documents. We adopt an automated string-based check as
+a proxy. For entities, each node name is compared (case-
+insensitive substring match) against the concatenated project
+documents. Nodes not appearing in the source text are counted
+as hallucinations. For relations, a relation is deemed faithful
+only if both its head and tail entities appear in the source
+documents. Relations failing this criterion are counted as hal-
+lucinations. Finally, we compute the proportion of hallucinated
+entities/relations among all entities/relations.
+Entity and relation numbers quantify the scale of the graph.
+Faithfulness is the primary metric for evaluating graph relia-
+bility, while scale serves only as an auxiliary measure to indi-
+rectly assess whether the graph comprehensively represents
+the knowledge in project documents. Together, they evalu-
+ate whether the constructed graph can cover the documents
+broadly while ensuring reliability and avoiding hallucinations.
+4) Metrics for Human Evaluation Consistency (RQ5).: To
+examine whether model-based evaluation is consistent with
+human judgment, we follow prior work and adopt mean
+absolute error (MAE) and concordance correlation coefficient
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+8
+(CCC). MAE [35] measures the average numerical gap be-
+tween model-based and human scores, with a smaller value
+indicating a smaller discrepancy. CCC [36] further assesses
+the agreement between the two sets of scores by jointly
+considering correlation and numerical concordance, with a
+larger value indicating stronger consistency.
+D. Baselines
+•
+Base LLM receives the initial SCI and generates a clarifi-
+cation using its pretrained knowledge. This baseline measures
+how much implementation detail the model can infer from the
+change request alone.
+•
+ALL Context supplies the initial SCI and the full set
+of project documents in a single prompt. The LLM must
+identify which details support the requested change within the
+supplied documents. This baseline applies when the documents
+fit within the model’s context window.
+•
+Vanilla RAG splits the project documents into text chunks
+and ranks them by their similarity to the initial SCI. The LLM
+receives the top-k chunks as context for generating the clarified
+implementation requirement.
+•
+GraphRAG [23] constructs a graph of entities and relation-
+ships from the project documents. We evaluate two retrieval
+modes. Global search draws on summaries of graph communi-
+ties, whereas local search combines information about entities
+relevant to the SCI with related text passages.
+•
+HippoRAG2 [24] integrates passages into its knowledge
+graph and uses an LLM during retrieval to identify relevant
+facts. Given an SCI, it uses Personalized PageRank to rank
+passages connected to those facts. The LLM uses the retrieved
+passages as evidence when generating the clarification.
+E. Experiment Settings
+To ensure fair comparison in RQ1–RQ5, CIDER and
+all baselines use DeepSeek-V3 [37] as the text model for
+knowledge extraction and SCI clarification, with Qwen text-
+embedding-v1 [38] used wherever semantic embeddings are
+required. We use GPT-5.1 [39] as the evaluator for automatic
+assessment of clarification quality. In RQ2, we evaluate the
+first 2,048 retrieved tokens for every method.
+For downstream code generation in RQ6, we use GPT-
+5.6 Sol and DeepSeek-V4 Flash for direct code generation,
+and evaluate two coding agents, Codex and OpenCode, both
+configured with GPT-5.6 Sol. We compare nine input con-
+ditions: SCI, SCI with human reference clarification, and
+SCI with clarification generated by CIDER or one of the
+six baselines. Direct LLMs receive the code context with
+the target implementation hidden. Coding agents additionally
+access project documentation, and their SCI baseline includes
+self-clarification before code generation. Within each configu-
+ration, we use the same invocation interface, prompt template,
+and generation parameters. One candidate implementation is
+generated for each evaluated task and input condition. Evalu-
+ation tests are withheld during generation, and iterative code
+repair based on test feedback is not permitted.
+V. EXPERIMENTAL RESULTS AND ANALYSIS
+A. RQ1: How does CIDER perform on SCI clarification
+compared with LLMs and existing RAG methods?
+To answer RQ1, we compare CIDER with direct LLM-
+based clarification (Base LLM), full-context prompting (ALL
+Context), and retrieval-augmented methods. All methods use
+the same base language model. Base LLM receives only the
+initial SCI, while methods that use project knowledge draw on
+the same preprocessed documents for each project. This setup
+allows us to examine how different ways of organizing and
+using project knowledge affect clarification quality. Table II
+reports correctness, completeness, and evidence faithfulness
+scores and supports the following four findings.
+Project-specific knowledge is important for SCI clari-
+fication. Base LLM has the lowest average scores on all
+three metrics: 1.36 for correctness, 1.35 for completeness,
+and 0.86 for evidence faithfulness. These scores suggest that
+a brief SCI and the model’s parametric knowledge alone
+provide limited grounds for inferring which project entities a
+change affects, what responsibilities the relevant components
+have, and which implementation constraints apply. CIDER
+induces a schema from the project documents and uses it to
+guide entity and relation extraction. The resulting graph links
+project terminology to components, functions, and constraints,
+providing context for interpreting what a brief SCI means in
+the current system.
+Selecting and integrating evidence remains valuable even
+when all project documents fit in context. On each of the
+five subsets for which ALL Context can accommodate the full
+documentation, it outperforms Base LLM on all three metrics.
+Access to the documents thus helps recover context missing
+from the initial SCI. Across these same five subsets, ALL
+Context averages 2.09 for correctness, 2.56 for completeness,
+and 2.35 for evidence faithfulness, compared with 2.76, 2.85,
+and 2.82 for CIDER. Both methods have access to the project
+documents, but they differ in how they locate information
+relevant to a change. CIDER first identifies relevant concepts
+through retrieval from clusters to entities, then follows graph
+relations to collect supporting evidence. When that evidence
+leaves an implementation requirement unresolved, CIDER
+uses the missing information to guide the next retrieval round.
+CIDER’s advantage in completeness is particularly pro-
+nounced on multi-hop tasks. On the Complex multi-hop sub-
+set, the two graph-based methods, HippoRAG2 and CIDER,
+achieve the two highest scores for correctness and evidence
+faithfulness. CIDER achieves the highest score on all three
+metrics, with 3.69 for correctness, 3.70 for completeness,
+and 2.86 for evidence faithfulness. Its completeness score is
+65.18% higher than that of HippoRAG2 (3.70 versus 2.24).
+This gain is consistent with the design of CIDER: its project-
+specific graph connects related information, and successive
+retrieval rounds can recover constraints and implementation
+details that the initial query missed.
+CIDER improves both information coverage and evidence
+support across subsets. CIDER ranks first or ties for first
+in 23 of the 27 comparisons across nine subsets and three
+metrics. Compared with Base LLM, its average correctness,
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+9
+TABLE II
+PERFORMANCE OF CIDER AND BASELINE METHODS ON THE SCI CLARIFICATION TASK
+Project
+Base
+LLM
+ALL
+Context
+Vanilla
+RAG
+GraphRAG
+Global
+GraphRAG
+Local
+HippoRAG2
+CIDER
+Correctness
+Etrap-main
+1.48
+1.88
+2.44
+1.85
+2.11
+2.66
+2.88
+FinSight-main
+1.26
+1.95
+2.42
+2.10
+2.10
+2.75
+2.79
+Kraan-master
+1.45
+2.00
+2.76
+1.43
+1.74
+2.27
+2.43
+Notes-mcp-main
+1.75
+1.97
+2.45
+1.64
+2.69
+2.66
+2.88
+Stock-agent-ops
+1.39
+2.67
+2.73
+2.11
+2.11
+2.44
+2.83
+GigStream-main
+1.54
+–
+2.56
+2.04
+2.28
+2.50
+2.39
+PocketFlow-Tutorial
+1.09
+–
+2.96
+1.69
+1.78
+2.52
+3.04
+Complex multi-hop
+1.17
+–
+2.62
+1.45
+2.17
+3.24
+3.69
+Internal dataset
+1.07
+–
+2.27
+1.02
+1.26
+2.48
+2.72
+Average
+1.36
+2.09
+2.58
+1.70
+2.03
+2.61
+2.85
+Completeness
+Etrap-main
+1.55
+2.85
+2.22
+1.67
+1.63
+2.66
+3.07
+FinSight-main
+1.05
+2.47
+2.26
+1.84
+2.53
+2.42
+2.89
+Kraan-master
+1.27
+2.27
+2.20
+1.34
+1.57
+1.67
+2.33
+Notes-mcp-main
+1.58
+2.58
+2.36
+1.36
+2.73
+1.94
+3.24
+Stock-agent-ops
+1.22
+2.62
+3.01
+2.38
+2.55
+2.17
+2.70
+GigStream-main
+2.03
+–
+2.43
+2.32
+2.34
+2.00
+2.57
+PocketFlow-Tutorial
+1.17
+–
+3.13
+1.83
+2.30
+2.22
+3.13
+Complex multi-hop
+1.14
+–
+2.79
+1.55
+2.13
+2.24
+3.70
+Internal dataset
+1.12
+–
+2.45
+1.14
+1.34
+2.28
+3.02
+Average
+1.35
+2.56
+2.54
+1.71
+2.12
+2.18
+2.96
+Faithfulness
+Etrap-main
+0.84
+2.51
+2.01
+1.77
+1.34
+2.08
+2.32
+FinSight-main
+0.40
+1.77
+2.12
+1.60
+1.27
+2.63
+2.73
+Kraan-master
+0.67
+1.88
+2.41
+0.55
+0.77
+2.77
+2.82
+Notes-mcp-main
+0.93
+3.13
+2.70
+1.91
+1.51
+2.95
+3.67
+Stock-agent-ops
+1.13
+2.46
+2.39
+1.37
+1.47
+1.76
+2.54
+GigStream-main
+0.62
+–
+1.69
+1.10
+1.69
+1.65
+1.79
+PocketFlow-Tutorial
+1.11
+–
+1.69
+0.90
+2.00
+1.83
+2.55
+Complex multi-hop
+1.12
+–
+2.43
+1.05
+2.40
+2.77
+2.86
+Internal dataset
+0.91
+–
+2.13
+1.16
+1.30
+2.10
+2.37
+Average
+0.86
+2.35
+2.17
+1.27
+1.53
+2.28
+2.63
+To account for variability in LLM outputs, we report the mean of three independent runs.
+completeness, and evidence faithfulness scores improve by
+110.25%, 119.70%, and 205.93%, respectively. Compared
+with HippoRAG2, the relative gains are 9.06%, 35.97%, and
+15.14%. Together, these results indicate that CIDER produces
+more accurate and complete clarifications while grounding
+their claims more faithfully in the project evidence.
+x Answer to RQ1: CIDER achieves the highest average correct-
+ness, completeness, and evidence faithfulness scores. Its advantage
+in completeness is especially pronounced on multi-hop tasks,
+where connecting project knowledge and retrieving evidence to
+fill information gaps helps CIDER recover more implementation
+details for a brief SCI.
+B. RQ2: Can CIDER retrieve more complete and relevant
+evidence?
+RQ1 showed that CIDER produces more accurate and com-
+plete SCI clarifications. To examine whether this advantage
+also holds at the retrieval stage, we compare CIDER with three
+graph-based baselines: HippoRAG2, GraphRAG Global, and
+GraphRAG Local. We evaluate the first 2,048 tokens retrieved
+by each method. Context Relevance measures how closely
+the retrieved content aligns with the SCI, while Evidence
+Recall measures the proportion of manually selected reference
+evidence snippets covered by that content. Table III reports
+three main findings.
+Under the same context budget, CIDER retrieves content
+that is more relevant to the SCI on average. CIDER achieves
+a mean Context Relevance score of 0.41, compared with 0.32
+for HippoRAG2, 0.13 for GraphRAG Global, and 0.16 for
+GraphRAG Local. It ranks first on seven of the nine subsets.
+This pattern is consistent with CIDER’s retrieval design. Given
+a brief SCI, CIDER identifies relevant concept clusters, selects
+entities within those clusters, and follows graph relationships
+to retrieve passages from the original documents. These con-
+nections allow it to retrieve passages about the project concepts
+involved in the change even when the SCI and the documents
+use different terminology.
+CIDER’s advantage is greater for evidence coverage than
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+10
+TABLE III
+RETRIEVAL PERFORMANCE COMPARISON ON RQ2.
+Context Relevance
+Evidence Recall
+Project
+GraphRAG
+Global
+GraphRAG
+Local
+HippoRAG2
+CIDER
+GraphRAG
+Global
+GraphRAG
+Local
+HippoRAG2
+CIDER
+Etrap-main
+0.24
+0.13
+0.17
+0.52
+0.37
+0.47
+0.38
+0.69
+FinSight-main
+0.12
+0.39
+0.16
+0.46
+0.27
+0.60
+0.17
+0.87
+Kraan-master
+0.37
+0.33
+0.62
+0.63
+0.48
+0.58
+0.72
+0.78
+Notes-mcp-main
+0.23
+0.20
+0.39
+0.56
+0.37
+0.34
+0.39
+0.83
+Stock-agent-ops
+0.10
+0.12
+0.39
+0.24
+0.13
+0.39
+0.41
+0.43
+GigStream-main
+0.11
+0.14
+0.43
+0.21
+0.16
+0.37
+0.67
+0.53
+PocketFlow-Tutorial
+0.02
+0.05
+0.25
+0.40
+0.16
+0.18
+0.26
+0.62
+Complex multi-hop
+0.00
+0.01
+0.14
+0.20
+0.01
+0.03
+0.25
+0.32
+Internal dataset
+0.02
+0.04
+0.36
+0.47
+0.25
+0.37
+0.43
+0.73
+Average
+0.13
+0.16
+0.32
+0.41
+0.24
+0.37
+0.41
+0.64
+for context relevance. CIDER achieves a mean Evidence
+Recall of 0.64, exceeding the strongest baseline, HippoRAG2
+(0.41), by 0.23. It achieves the highest recall on eight of the
+nine subsets. After each clarification round, CIDER checks
+which questions the accumulated evidence leaves unanswered
+and uses those gaps to guide subsequent retrieval. The higher
+recall is consistent with the aim of recovering implementation
+details missed in the first round.
+Multi-hop evidence is harder to recover even within the
+same document collection. PocketFlow-Tutorial and Complex
+multi-hop share the same project documents, yet all four meth-
+ods achieve lower Evidence Recall on the multi-hop subset.
+CIDER’s recall falls from 0.62 to 0.32, and HippoRAG2’s
+falls from 0.26 to 0.25. For GraphRAG Global and GraphRAG
+Local, recall falls from 0.16 to 0.01 and from 0.18 to 0.03,
+respectively. When clarification requires combining several
+pieces of evidence, retrieving all the relevant passages remains
+a challenge.
+x Answer to RQ2: Within a common budget of 2,048 retrieved
+tokens, CIDER achieves the highest Context Relevance on seven
+of nine subsets and the highest Evidence Recall on eight. Its
+most consistent advantage is recovering more of the reference
+evidence for a given SCI. On the multi-hop subset, CIDER leads
+the baselines on both metrics, although recovering the full set of
+supporting passages remains difficult.
+C. RQ3: Can CIDER construct a more reliable knowledge
+graph?
+In the graph-enhanced retrieval-augmented generation ap-
+proach to SCI clarification studied in this work, the knowledge
+graph is a core intermediate artifact connecting project docu-
+ments to downstream clarification. Its quality directly affects
+subsequent retrieval and generation. More generally, faithfully
+and comprehensively representing source knowledge is also
+important for other graph-based tasks. We therefore compare
+the knowledge graphs constructed by CIDER, HippoRAG2,
+and GraphRAG across eight projects. Entity and relation
+hallucination rates measure how well the extracted knowledge
+corresponds to the source documents under the document-
+matching criteria defined above. Entity and relation counts
+serve as auxiliary measures of graph scale, providing indirect
+evidence of document knowledge coverage. To ensure a fair
+comparison, all methods use exact string matching to remove
+duplicate entities. Figures 3 and 4 report graph scale and
+hallucination rates, respectively, supporting the following two
+findings.
+CIDER achieves the lowest entity and relation hallucina-
+tion rates. As shown in Figure 4, CIDER achieves lower entity
+and relation hallucination rates than both baselines across all
+eight projects. Its mean entity hallucination rate is 2.74%,
+substantially below 12.81% for GraphRAG and 30.75% for
+HippoRAG2. Its mean relation hallucination rate is 3.09%,
+also substantially below 13.91% and 56.36%, respectively.
+Under the adopted metrics, these results indicate that CIDER
+constructs graphs that correspond more faithfully to the source
+documents, with few unmatched entities or relation endpoints.
+This advantage is consistent with CIDER’s knowledge mod-
+eling design: it first induces a domain-adapted schema from
+the current project’s documents and then uses the concept
+categories and structural information in that schema to guide
+entity and relation extraction. Compared with the open-ended
+extraction used by the baselines, the project-specific schema
+provides an explicit conceptual framework for recognizing
+project terminology and its relationships, helping reduce errors
+that arise when identifying domain concepts using general-
+purpose knowledge alone.
+CIDER’s lower hallucination rates do not come at the
+expense of graph scale. As shown in Figure 3, CIDER
+extracts more entities and relations than both baselines across
+all eight projects. For PocketFlow-Tutorial, the project with
+the largest document collection, CIDER constructs a graph
+with 12,358 entities and 27,899 relations, compared with 3,299
+entities and 16,757 relations for HippoRAG2 and 4,290 entities
+and 9,812 relations for GraphRAG. Meanwhile, Figure 4
+shows that CIDER’s entity and relation hallucination rates
+on this project are only 2.9% and 2.2%, respectively. Thus,
+CIDER extracts more project concepts and their relationships
+while maintaining very low hallucination rates under the
+adopted metrics. Graph scale provides auxiliary evidence of
+knowledge coverage. The case study in the Discussion section
+offers further support: as shown in Table VI, CIDER’s schema
+has interpretable associations with the human-summarized
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+11
+10
+100
+1,000
+10,000
+(a) Entity count (log scale)
+Etrap-main
+FinSight-main
+GigStream-main
+Kraan-master
+Notes-mcp-main
+PocketFlow-Tutorial
+Stock-agent-ops
+Internal dataset
+10
+100
+1,000
+10,000
+(b) Relation count (log scale)
+GraphRAG
+HippoRAG2
+CIDER
+Fig. 3.
+Entity and relation counts in the knowledge graphs constructed by GraphRAG, HippoRAG2, and CIDER across eight projects. Both panels use
+logarithmic horizontal axes to accommodate differences in graph size.
+0%
+20%
+40%
+60%
+(a) Entity hallucination rate
+Etrap-main
+FinSight-main
+GigStream-main
+Kraan-master
+Notes-mcp-main
+PocketFlow-Tutorial
+Stock-agent-ops
+Internal dataset
+0%
+20%
+40%
+60%
+(b) Relation hallucination rate
+GraphRAG
+HippoRAG2
+CIDER
+Fig. 4. Entity and relation hallucination rates of GraphRAG, HippoRAG2, and CIDER across eight projects. Rates are computed using the document-matching
+criteria defined in the evaluation setup; lower values indicate greater correspondence with the source documents.
+functional modules in Etrap-main, while the baselines lack
+coverage of several categories in this comparison. Together,
+these results support CIDER’s ability to represent project doc-
+ument knowledge more comprehensively while maintaining
+low hallucination rates.
+x Answer to RQ3: CIDER constructs knowledge graphs that rep-
+resent the original project document knowledge more comprehen-
+sively while maintaining very low entity and relation hallucination
+rates under the adopted metrics. These graphs provide a reliable
+knowledge foundation for downstream SCI clarification and may
+also support other downstream tasks that rely on project knowledge
+graphs.
+D. RQ4: What are the contributions of the key components in
+CIDER?
+RQ1–RQ3 examined CIDER’s clarification quality, evi-
+dence retrieval, and knowledge graph quality, respectively.
+To further investigate how its key components contribute to
+the final clarification results, we compare the full CIDER
+method with two ablation variants: W/O Schema removes
+the automatic schema construction module, and W/O Iteration
+removes the iterative intent clarification mechanism. We eval-
+uate the generated clarifications using the same correctness,
+completeness, and evidence faithfulness metrics as in RQ1.
+Table IV supports the following three findings.
+Automatic schema construction improves correctness and
+completeness, especially on complex multi-hop tasks. Re-
+moving automatic schema construction reduces mean correct-
+ness from 2.85 to 2.14, completeness from 2.96 to 2.21, and
+evidence faithfulness from 2.63 to 2.25. The largest declines
+in correctness and completeness occur on Complex multi-hop,
+where the scores fall from 3.69 to 1.42 and from 3.70 to 1.29,
+respectively. PocketFlow-Tutorial shows a similar pattern, with
+these two scores falling from 3.04 and 3.13 to 1.50 and
+1.42. These results indicate that the contribution of automatic
+schema construction extends to the final SCI clarification.
+The project-specific schema provides structural guidance for
+identifying domain concepts and their relationships, making
+this knowledge available to subsequent retrieval. When clar-
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+12
+TABLE IV
+ABLATION RESULTS OF CIDER ON THE SCI CLARIFICATION TASK.
+Correctness
+Completeness
+Faithfulness
+Project
+W/O
+Schema
+W/O
+Iteration
+CIDER
+W/O
+Schema
+W/O
+Iteration
+CIDER
+W/O
+Schema
+W/O
+Iteration
+CIDER
+Etrap-main
+2.66
+2.14
+2.88
+2.85
+2.74
+3.07
+2.25
+1.80
+2.32
+FinSight-main
+2.73
+2.15
+2.79
+2.78
+2.68
+2.89
+2.50
+1.44
+2.73
+Kraan-master
+2.36
+2.31
+2.43
+2.46
+2.33
+2.33
+2.65
+2.50
+2.82
+Notes-mcp-main
+2.75
+2.09
+2.88
+2.84
+2.75
+3.24
+3.30
+2.10
+3.67
+Stock-agent-ops
+2.47
+1.81
+2.83
+2.57
+2.00
+2.70
+2.50
+1.36
+2.54
+GigStream-main
+1.69
+2.03
+2.39
+1.78
+2.50
+2.57
+1.15
+1.05
+1.79
+PocketFlow-Tutorial
+1.50
+2.08
+3.04
+1.42
+2.33
+3.13
+1.88
+2.41
+2.55
+Complex multi-hop
+1.42
+2.48
+3.69
+1.29
+2.90
+3.70
+2.74
+2.21
+2.86
+Internal dataset
+1.67
+2.32
+2.72
+1.93
+2.85
+3.02
+1.24
+2.19
+2.37
+Average
+2.14
+2.16
+2.85
+2.21
+2.56
+2.96
+2.25
+1.90
+2.63
+ification requires combining multiple concepts, constraints,
+and implementation details, the absence of this knowledge
+foundation makes it harder to understand the change context
+and recover key information.
+Iterative intent clarification improves both information
+coverage and evidence support, with a larger effect on
+evidence faithfulness. Removing iteration reduces mean cor-
+rectness, completeness, and evidence faithfulness to 2.16, 2.56,
+and 1.90, respectively, corresponding to decreases of 0.69,
+0.40, and 0.73 relative to full CIDER. Evidence faithfulness
+declines on all nine subsets, including from 3.67 to 2.10 on
+Notes-mcp-main and from 2.54 to 1.36 on Stock-agent-ops.
+Completeness on Complex multi-hop also falls from 3.70 to
+2.90. These results indicate that a project knowledge graph
+alone is insufficient to fully support clarification; identifying
+and filling evidence gaps for the current SCI is also important.
+During iteration, CIDER uses unresolved questions to guide
+further retrieval and accumulates relevant evidence, providing
+stronger documentary support for the implementation details
+in the generated clarification.
+The two components jointly support SCI clarification
+through knowledge modeling and evidence use. Automatic
+schema construction provides a project-specific conceptual
+framework for entity and relation extraction, establishing the
+knowledge foundation for subsequent retrieval. Iterative intent
+clarification then focuses on the current SCI to identify in-
+formation gaps and retrieve and integrate additional evidence.
+The two stages connect knowledge organization with its use
+in interpreting a concrete change intention. Removing either
+component reduces the mean scores on all three metrics, while
+full CIDER achieves the highest mean score on each, indicat-
+ing that both components contribute to the final clarification
+quality.
+x Answer to RQ4: Automatic schema construction and iterative
+intent clarification jointly support high-quality SCI clarification:
+the former guides the extraction and organization of project knowl-
+edge, while the latter continually retrieves and integrates evidence
+for a specific SCI. Removing either component reduces the mean
+scores on all three metrics, demonstrating that both contribute to
+the final clarification performance.
+E. RQ5: How do human evaluators assess the clarification
+results of CIDER?
+To further examine the reliability of the evaluation results
+and the practical value of the clarifications in a project context,
+we conduct two human evaluations. First, we compare model-
+based and human scores on the public project data. Second,
+we invite one development expert with five years of software
+development experience, who provided the internal project
+data, to assess the usability of CIDER’s clarifications for
+subsequent implementation analysis.
+1) Agreement between Human and Model-Based Evalua-
+tion: We randomly sample 50 SCIs from the public project
+dataset and invite two graduate students to independently
+evaluate the clarifications generated by CIDER and the base-
+lines using the same correctness, completeness, and evidence
+faithfulness criteria as in RQ1. We average the two evaluators’
+scores to obtain the final human score for each clarification.
+To reduce evaluation bias, neither evaluator participated in
+dataset annotation, and the evaluation is blinded: the evaluators
+do not know which method generated each clarification when
+assigning scores.
+Human evaluation supports CIDER’s overall advantage in
+clarification quality. As shown in Figure 5, human and model-
+based evaluations exhibit the same overall trend: CIDER
+performs best on all three metrics, while direct LLM-based
+clarification performs worst. Thus, the overall advantage of
+CIDER observed in the preceding experiments is also sup-
+ported by human judgments.
+Model-based and human scores broadly agree, although
+agreement varies across quality dimensions. At the method
+level, the average mean absolute error (MAE) between model-
+based and human scores is 0.297, and the mean concordance
+correlation coefficient (CCC) is 0.785. These results indicate
+that model-based evaluation generally reflects quality differ-
+ences among methods. Agreement is strongest for correctness,
+whereas larger discrepancies occur for completeness and ev-
+idence faithfulness, on which human evaluators generally as-
+sign higher scores. This pattern suggests that human evaluators
+may be more tolerant of clarifications with partial information
+coverage and indirect evidence support, while the model-based
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+13
+1
+2
+3
+4
+5
+Correctness
+CIDER
+HippoRAG2
+Vanilla RAG
+GraphRAG Local
+ALL Context
+GraphRAG Global
+Base LLM
+MAE: 0.17
+CCC: 0.93
+1
+2
+3
+4
+5
+Completeness
+MAE: 0.35
+CCC: 0.67
+1
+2
+3
+4
+5
+Faithfulness
+MAE: 0.36
+CCC: 0.76
+Model-based
+Human
+avgMAE: 0.297
+avgCCC: 0.79
+Fig. 5. Agreement between Model-based and Human Evaluation on SCI Clarification Quality
+evaluator applies stricter criteria to information coverage and
+evidential support.
+2) Expert Assessment of Clarification Usability: To exam-
+ine whether CIDER’s clarifications can support implemen-
+tation analysis in a real project, we ask the development
+expert described above to evaluate the clarification results
+on the Internal dataset. The assessment uses a four-level
+usability scale: 0 for unusable, 0.5 for partially usable but
+still requiring further clarification, 0.8 for usable with key
+information correctly clarified and only minor non-critical
+deviations, and 1.0 for fully usable.
+The
+development
+expert’s
+assessment
+indicates
+that
+CIDER’s clarifications have high usability. CIDER achieves
+a mean expert usability score of 0.89, indicating that its clar-
+ifications generally provide useful information for subsequent
+implementation analysis. From the perspective of a developer
+familiar with the project context, this assessment provides
+further support for the practical value of CIDER in clarifying
+project-specific SCIs.
+x Answer to RQ5: Human evaluation supports CIDER’s overall
+advantage in clarification quality, and model-based scores broadly
+agree with human scores at the method level. Assessment by the in-
+ternal project’s development expert further indicates that CIDER’s
+clarifications provide useful support for subsequent implementation
+analysis.
+F. RQ6: Do CIDER clarifications improve downstream code
+generation?
+This subsection examines whether CIDER clarifications
+help models generate code that implements the behavior
+intended by an SCI. We first compare two LLMs under
+different requirement inputs, then examine CIDER’s value
+for coding agents through SCI clarification quality and code
+generation. In addition to SCI, human reference clarification,
+and CIDER clarification, we include clarifications from the six
+baselines described earlier to compare the downstream effects
+of different clarification sources.
+Dataset
+construction
+and
+requirement–implementation
+correspondence. Drawing on NFEI’s approach to linking
+requirements, reference implementations, and evaluation test
+generation [40], we construct coding tasks from the existing
+SCI dataset in Section IV-A. For each candidate SCI, we use
+its human reference clarification and supporting documents
+to identify the target functionality, the objects involved, the
+expected behavior, and explicitly stated constraints. We then
+locate the corresponding implementation in a fixed version of
+the project code. Component names and keywords help iden-
+tify candidate locations. We further examine call relationships,
+data processing, and state changes at these locations to verify
+that they implement the intended task.
+We review this correspondence along three dimensions.
+First, functional alignment: the SCI, human reference clari-
+fication, and target code must concern the same operation or
+capability, rather than merely the same component. Second,
+behavioral and constraint alignment: we check whether the
+specified inputs, triggers, outputs or state changes, and ex-
+plicitly stated configuration, data-handling, and exceptional-
+condition constraints correspond to the target code and its
+context. Third, implementation scope: we identify the code
+locations necessary for the selected implementation target.
+When a target spans multiple locations, we group them into
+one task and retain the surrounding dependencies as context.
+The
+candidate
+set
+contains
+72
+SCIs
+from
+ETRAP,
+PocketFlow-Tutorial-Codebase, and Stock-agent-ops. The first
+author reviews requirement–implementation correspondence
+and the completeness of the evaluation inputs, retaining 59
+tasks: 20, 23, and 16 from the three projects, respectively.
+For each retained task, we preserve its SCI, human reference
+clarification, document evidence, project version, and target
+code locations. We hide the target implementation while re-
+taining the remaining code context, and keep the original code
+as the reference implementation on the evaluation side. Thus,
+the experiment asks models to complete the target implementa-
+tion at given locations. A task may contain multiple code gaps,
+and different SCIs may involve overlapping implementation
+locations.
+Test generation and review. For each task, we provide GPT-
+6 Astra with the initial SCI, human reference clarification,
+and corresponding ground-truth (GT) code to generate task-
+related functional tests. The SCI and human reference clarifi-
+cation specify the functional objectives and implementation
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+14
+requirements to be checked, while the GT code supplies
+the interfaces, data structures, and implementation context
+needed to construct executable tests. The first author manually
+reviews the generated functional tests before they are used for
+evaluation.
+The review focuses on the correspondence between task
+objectives and test inputs, expected results, and assertions. We
+check inputs, expected outputs, state changes, and constraints
+against the requirements, including applicable boundary and
+exceptional conditions, and remove tests unrelated to the task.
+For configuration or script tasks, we use static checks to verify
+the relevant declarations or operations.
+We then execute these evaluation checks on both the ref-
+erence implementation and the version with the target code
+hidden. For all 59 tasks, the reference implementation passes
+the retained evaluation checks, whereas the version with the
+target code hidden fails at least one check related to the target
+behavior. The reviewed and validated evaluation checks are
+used to evaluate generated code.
+Evaluation settings. For direct code generation by LLMs, we
+compare three categories of requirement inputs, comprising
+nine conditions in total: SCI, which provides the initial change
+intention without externally supplied clarification; SCI + hu-
+man reference clarification, which supplements the SCI with
+its human reference clarification; and SCI + automatic clarifi-
+cation, which supplements the SCI with clarification generated
+by CIDER or another baseline method. Automatic clarification
+comprises seven methods: Base LLM, ALL Context, Vanilla
+RAG, GraphRAG Global, GraphRAG Local, HippoRAG2, and
+CIDER.
+In the coding-agent experiment, the SCI baseline includes
+the agent’s self-clarification process: the agent receives the
+initial SCI, project code with the target implementation hidden,
+and documentation, independently clarifies the SCI, and then
+generates code. The other conditions supplement the SCI with
+human reference clarification or clarification generated by the
+corresponding method. All agent conditions retain access to
+the same project code and documentation. Within each coding
+configuration, we use the same invocation interface, prompt
+template, and generation parameters across input conditions.
+Method rankings use the conditions with observed Pass@1
+on the same 59 tasks, target locations, and evaluation checks.
+ALL Context is excluded from these rankings because its
+clarifications cover only 36 tasks.
+The evaluation checks are withheld from the evaluated
+models. One candidate implementation is generated for each
+evaluated task and input condition. Running the evaluation
+checks or iteratively repairing code based on their feedback is
+not permitted during code generation. We use Pass@1 [15] to
+measure the proportion of tasks for which the single generated
+candidate passes all evaluation checks.
+1) CIDER for Direct Code Generation by LLMs: We pro-
+vide GPT-5.6 Sol and DeepSeek-V4 Flash with the project
+code context after hiding the target implementation, together
+with one of the nine requirement inputs. Figure 6 presents
+their Pass@1 results.
+Clarifying SCIs with CIDER improves the code-generation
+pass rate of both LLMs. With CIDER clarification, GPT-5.6
+Sol’s Pass@1 increases from 25.42% under SCI to 27.12%,
+and DeepSeek-V4 Flash’s increases from 23.73% to 27.12%,
+corresponding to gains of 1.70 and 3.39 percentage points.
+With the code context held constant, these results indicate that
+the project-specific implementation information supplied by
+CIDER can help the models generate code that better meets
+task requirements. Among automatic clarification methods,
+CIDER ties with HippoRAG2 on GPT-5.6 Sol (27.12%) and
+ranks first on DeepSeek-V4 Flash (27.12%), followed by
+HippoRAG2 (25.42%).
+The downstream benefit of automatic clarification varies
+with the clarification source and the coding model. As
+shown in Figure 6, GraphRAG Local clarification lowers
+Pass@1 from 25.42% to 23.73% on GPT-5.6 Sol and matches
+the SCI-only result of 23.73% on DeepSeek-V4 Flash. Base
+LLM clarification matches the SCI-only result on GPT-5.6
+Sol (25.42%) but lowers Pass@1 on DeepSeek-V4 Flash from
+23.73% to 20.34%.
+Human reference clarification further improves the code-
+generation pass rate. It achieves 30.51% for GPT-5.6 Sol
+and 35.59% for DeepSeek-V4 Flash, the highest result in
+each configuration. This further supports the value of clar-
+ifying task intentions before coding: with the code context
+held constant, more explicit and sufficient implementation
+requirements assist code generation. The gap between CIDER
+and human reference clarification indicates room to improve
+task interpretation, coverage of key implementation details,
+and organization of project information for downstream use.
+2) CIDER for Coding Agents: We examine CIDER’s value
+for coding agents through clarification quality and code gen-
+eration, selecting Codex and OpenCode, both configured with
+GPT-5.6 Sol. First, Codex and OpenCode independently gen-
+erate clarifications from the SCI, project code with the target
+implementation hidden, and documentation. We compare their
+clarifications with those produced by CIDER. In the subse-
+quent code-generation experiment, the SCI baseline uses the
+agent’s self-generated clarification, while the other conditions
+use human reference clarification or clarifications produced by
+CIDER and the six baselines. The corresponding agent then
+generates code.
+CIDER outperforms the evaluated agents in both clarifica-
+tion correctness and completeness. Using the metrics defined
+in Section IV-C1, we report the comparison in Table V.
+TABLE V
+SCI CLARIFICATION QUALITY OF CIDER AND TWO CODING AGENTS
+EVALUATED INDEPENDENTLY.
+Method
+Correctness
+Completeness
+Evidence
+faithfulness
+Codex
+1.93
+0.71
+2.89
+OpenCode
+2.58
+2.07
+2.18
+CIDER
+3.20
+3.26
+2.58
+CIDER achieves a correctness score of 3.20, exceeding
+Codex’s 1.93 and OpenCode’s 2.58, and obtains the highest
+completeness score of 3.26, compared with 0.71 and 2.07,
+respectively. Codex achieves the highest evidence faithfulness
+score of 2.89, compared with 2.58 for CIDER and 2.18
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+15
+0%
+10%
+20%
+30%
+40%
+50%
+Pass@1
+SCI
+SCI + Base LLM
+SCI + ALL Context
+SCI + Vanilla RAG
+SCI + GraphRAG Global
+SCI + GraphRAG Local
+SCI + HippoRAG2
+SCI + CIDER
+SCI + Human
+25.42%
+25.42%
+22.22%†
+25.42%
+25.42%
+23.73%
+27.12%
+27.12%*
+30.51%
+0%
+10%
+20%
+30%
+40%
+50%
+Pass@1
+23.73%
+20.34%
+22.22%†
+23.73%
+20.34%
+23.73%
+25.42%
+27.12%*
+35.59%
+(a) GPT-5.6 Sol
+(b) DeepSeek-V4 Flash
+Fig. 6. Pass@1 of direct LLM code generation under different clarification inputs. A dagger (†) marks illustrative ALL Context reference values for the 36
+tasks with available clarifications (excluding the 23 PocketFlow tasks). An asterisk (*) marks CIDER when it ranks first or ties for first among the automatic
+methods with measured results.
+for OpenCode. Thus, CIDER’s advantage lies in clarification
+correctness and information coverage, while Codex scores
+higher in evidence faithfulness. These results support the value
+of dedicated SCI clarification for providing more accurate and
+complete implementation requirements before coding.
+CIDER clarification improves the code-generation pass
+rate in both agent configurations. As shown in Figure 7,
+compared with the SCI baseline in which agents indepen-
+dently clarify the SCI using project code and documenta-
+tion before generating code, CIDER clarification increases
+Codex’s Pass@1 from 37.29% to 40.68% and OpenCode’s
+from 35.59% to 38.98%, both gains of 3.39 percentage points.
+Even when agents can access project code and documentation,
+CIDER clarification increases the proportion of tasks pass-
+ing all evaluation checks, supporting the value of supplying
+project-specific implementation information before coding.
+Compared with other automatic clarification methods,
+CIDER achieves the highest Pass@1 for Codex and jointly the
+highest for OpenCode. Codex achieves 40.68% with CIDER
+clarification, exceeding the 38.98% obtained with GraphRAG
+Local and GraphRAG Global, and the 37.29% obtained with
+Vanilla RAG and HippoRAG2. OpenCode achieves 38.98%
+with either CIDER or GraphRAG Local clarification, exceed-
+ing the 37.29% obtained with Vanilla RAG and HippoRAG2,
+and the 35.59% obtained with Base LLM and GraphRAG
+Global. Together with the direct-generation results, CIDER
+achieves the highest or jointly highest result among automatic
+clarification methods in all four configurations.
+CIDER can serve as a clarification tool before coding,
+providing agents with more explicit implementation inputs.
+CIDER draws on project materials to identify the objects,
+constraints, and processing steps involved in a change, adding
+implementation information implicit in a brief SCI to the
+coding input. The pass-rate gains in both agent configurations
+support this use of CIDER. Human reference clarification
+achieves 42.37% for Codex and 40.68% for OpenCode, both
+higher than CIDER, indicating a remaining gap between
+automatic and human reference clarification.
+x Answer to RQ6: CIDER clarifications improve downstream
+code generation in the evaluated configurations. They increase
+Pass@1 over SCI-only input for both direct LLMs and over the
+agents’ own clarification before coding for both coding agents.
+Among the automatic clarification methods evaluated on all 59
+tasks, CIDER achieves the highest or jointly highest Pass@1 in all
+four configurations. These results support CIDER’s practical value
+in organizing project knowledge into implementation requirements
+for downstream coding. Human reference clarification achieves the
+highest Pass@1 in all four configurations, indicating further room
+to improve automatic clarification.
+VI. CASE STUDY
+We select an SCI from the ETRAP project, “support users
+in creating accounts and conducting transactions,” to examine
+how different methods connect a brief change intention to
+its project implementation context. This SCI contains two
+goals, account creation and transaction processing, but does
+not specify the account type, the creation procedure, or the
+processing and verification steps involved in transactions. In
+ETRAP, interpreting these goals requires connecting project
+knowledge about organizational NEAR accounts, smart con-
+tracts, database change data capture, and blockchain transac-
+tion evidence.
+The baselines provide some project context but still omit
+key implementation details. As shown in Figure 8, GraphRAG
+mainly describes ETRAP’s organizational compliance, au-
+ditability, and automatic transaction capture capabilities. Al-
+though this provides project background, it does not explain
+how to create an organizational account or detail the trans-
+action processing and verification steps. The two goals in
+the initial SCI therefore remain insufficiently clarified. Hip-
+poRAG2 provides a more specific result: it connects account
+creation to the onboard_organization script, organiza-
+tional NEAR accounts, and smart contract deployment, and
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+16
+0%
+10%
+20%
+30%
+40%
+50%
+Pass@1
+SCI
+SCI + Base LLM
+SCI + ALL Context
+SCI + Vanilla RAG
+SCI + GraphRAG Global
+SCI + GraphRAG Local
+SCI + HippoRAG2
+SCI + CIDER
+SCI + Human
+37.29%
+33.90%
+36.11%†
+37.29%
+38.98%
+38.98%
+37.29%
+40.68%*
+42.37%
+0%
+10%
+20%
+30%
+40%
+50%
+Pass@1
+35.59%
+35.59%
+33.33%†
+37.29%
+35.59%
+38.98%
+37.29%
+38.98%*
+40.68%
+(a) Codex
+(b) OpenCode
+Fig. 7. Pass@1 of agent code generation under different clarification inputs. A dagger (†) marks illustrative ALL Context reference values for the 36 tasks
+with available clarifications (excluding the 23 PocketFlow tasks). Both agents use GPT-5.6 Sol. SCI denotes the baseline in which the agent first clarifies
+the SCI using project code and documentation, then generates code. An asterisk (*) marks CIDER when it ranks first or ties for first among the automatic
+methods with measured results.
+Fig. 8. SCI clarification in ETRAP. Green highlights clarified implementation details, red marks missing clarification, and the yellow icon denotes partial
+clarification. Italicized “Missing” notes are author annotations.
+mentions Merkle trees, S3 storage, and blockchain anchoring
+for transaction processing. However, its answer still omits the
+CDC Agent’s processing responsibilities, sensitive data re-
+moval and batching steps, and specific verification tools. These
+omissions make it difficult for developers to fully understand
+how database changes become verifiable transaction records.
+CIDER first identifies information gaps to guide further
+retrieval. In the first iteration, CIDER returns need_more,
+indicating that the available information is insufficient to
+explain the account creation procedure and required scripts,
+transaction operations and supporting tools, credential and
+permission configuration, and the responsibilities of the mod-
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+17
+ules supporting these operations. It then proposes further
+retrieval about NEAR or organizational account creation,
+transaction operation interfaces, and ETRAP credential and
+access configuration. This step decomposes the broad concepts
+of “accounts” and “transactions” into specific questions that
+require project knowledge, giving subsequent retrieval clearer
+targets.
+Subsequent clarification expands the two abstract goals
+into concrete project operations and processing steps. In the
+second iteration, CIDER explicitly connects account creation
+to onboard_organization, explaining that this operation
+creates the organization’s NEAR account and deploys its smart
+contract. For transaction processing, the result explains how
+the CDC Agent handles PostgreSQL change events, removes
+sensitive data, batches transactions, and constructs Merkle
+trees. It also describes how hashes are stored on NEAR,
+metadata is saved to S3, and transactions are verified using
+tools such as etrap_verify_sdk.py. Account creation
+thus gains a concrete operational entry point and project object,
+while transaction processing is expanded into connected steps
+for change capture, data processing, blockchain anchoring, and
+verification. Compared with the baseline results, these details
+clarify which components the change involves and how they
+work together to support the original goals.
+Case implications. This case illustrates how iterative clarifica-
+tion driven by information gaps supplements project context.
+CIDER identifies unresolved questions in the first iteration and
+provides key implementation details for account creation and
+transaction processing in the subsequent result. By connecting
+project objects, processing steps, and tools left implicit in the
+brief SCI, it provides more specific grounds for subsequent
+implementation analysis.
+VII. DISCUSSION
+A. The Role of Automatic Schema Construction
+To further analyze why automatic schema construction
+helps SCI clarification, we use ETRAP, a blockchain auditing
+platform, as a case study. We examine whether the schema
+generated by CIDER reflects how project knowledge is or-
+ganized and how it supports knowledge extraction. ETRAP
+has only six short documents, making it feasible to read all
+the materials, summarize the project’s functional modules,
+and examine the specific concepts involved in each module.
+We then compare these human-summarized modules with the
+top-level concept clusters automatically generated by CIDER
+and examine how CIDER, GraphRAG, and HippoRAG2 cover
+these knowledge categories.
+Automatic schema construction provides domain guidance
+without requiring a manually predefined schema for each
+project. Specialized terminology and its context complicate
+knowledge extraction from domain documents [41]. In soft-
+ware projects, private component names, domain concepts,
+and implementation conventions make it difficult to reliably
+identify entities and their relationships using general-purpose
+language knowledge alone. A predefined knowledge schema
+makes domain concepts explicit and provides guidance for
+knowledge extraction. For example, Liu et al. [42] use a
+predefined schema to organize classes, methods, and param-
+eters extracted from API documentation and link them to
+descriptions of their functionality and usage constraints. Chen
+et al. [43] also show that incorporating relation constraints into
+the joint selection of candidate predictions can reduce conflicts
+and improve relation extraction precision.
+However, manually constructing schemas requires substan-
+tial involvement from knowledge engineers or domain ex-
+perts [44]. When moving to another project, component re-
+sponsibilities, data structures, and terminology may change,
+requiring the original categories to be adapted [45]. CIDER
+directly induces concept clusters and superclasses from the
+current project’s documents and uses concept descriptions to
+specify the knowledge represented by each category. Different
+projects can therefore reuse the same construction procedure
+while retaining their own knowledge categories, without re-
+quiring experts to define a schema from scratch for every
+project.
+The automatically generated schema reflects human-
+summarized functional modules and further distinguishes
+knowledge within them. As shown in Table VI, multiple
+concept clusters have corresponding human-summarized mod-
+ules. For example, Batch Processing Operations and Param-
+eters groups batching operations with parameters such as
+BATCH_SIZE and BATCH_TIMEOUT, corresponding to the
+CDC Agent Batch Processing Module. This association also
+illustrates how the schema can support clarification. When
+an SCI concerns changes to the batching strategy, the model
+can identify the relevant module and use the batch-size and
+waiting-time parameters to locate implementation evidence.
+Similarly, Storage Components and Data Operations includes
+PostgreSQL, Redis, and S3 and their associated operations,
+matching the storage functionality identified in the human
+summary.
+Some functional modules correspond to multiple con-
+cept clusters. For example, the human-summarized Data and
+Blockchain Verification Module involves separate schema
+clusters concerning data units, blockchain verification, and
+data verification with audit traceability. In the human summary,
+we group these concepts together because they jointly support
+verification. For knowledge extraction, organizing the data
+involved in verification, the verification operations, and the
+audit records separately helps the model identify more specific
+knowledge within the module. These correspondences indicate
+that CIDER can identify meaningful project knowledge cate-
+gories from documents without being given the human module
+labels in advance.
+Schema guidance helps extract project knowledge that may
+otherwise be missed, providing evidence for SCI clarifica-
+tion. We map the entities extracted by the three methods to
+the concept clusters listed in Table VI. A method is considered
+to cover a category if at least one of its extracted entities
+corresponds to that cluster. CIDER covers all categories in the
+table, whereas both GraphRAG and HippoRAG2 lack coverage
+of Data Units and Metadata and Compliance and Security
+Requirements. GraphRAG also lacks coverage of Batch Pro-
+cessing Operations and Parameters, while HippoRAG2 lacks
+coverage of ETRAP System Architecture. These differences
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+18
+TABLE VI
+SEMANTIC ASSOCIATIONS OF CIDER SCHEMA CLUSTERS AND CATEGORY COVERAGE IN ETRAP-MAIN.
+Human-Summarized Module
+Cluster in CIDER Schema
+GraphRAG
+HippoRAG2
+CIDER
+Data and Blockchain Verification Module
+Data Units and Metadata
+✗
+✗
+✓
+Blockchain Data Verification
+✓
+✓
+✓
+Data Verification and Audit Traceability
+✓
+✓
+✓
+NEAR Contract Module
+Compliance and Security Requirements
+✗
+✗
+✓
+Organizational Onboarding Deployment
+Module
+ETRAP System Architecture
+✓
+✗
+✓
+Transaction Platform and Organizational
+Entities
+✓
+✓
+✓
+CDC Agent Batch Processing Module
+Batch Processing Operations and Parameters
+✗
+✓
+✓
+Data Change Capture Module
+Data Operations and Blockchain
+Components
+✓
+✓
+✓
+Database storage module
+Storage Components and Data Operations
+✓
+✓
+✓
+—
+Document Structure and Appendices
+✗
+✓
+✓
+Each functional cluster is listed under one primary module. ✓/✗: covered/not covered. —: documentation structure without a separate functional-module label.
+are directly relevant to SCI clarification. For example, even if
+a model identifies the component that needs to be modified,
+missing parameters or security constraints can still prevent it
+from explaining how the change should be implemented and
+which conditions must be satisfied.
+RQ3 and RQ4 complement this observation from different
+perspectives. Across the eight projects in RQ3, CIDER extracts
+more entities and relations than the baselines (Figure 3). Under
+the document-matching metrics adopted in this study, it also
+achieves the lowest mean entity and relation hallucination
+rates, at 2.74% and 3.09%, respectively (Figure 4). RQ4
+directly compares clarification results with and without auto-
+matic schema construction. Removing this component reduces
+mean correctness from 2.85 to 2.14 and mean completeness
+from 2.96 to 2.21. Taken together, these results support
+CIDER’s ability to automatically construct a project-specific
+schema that helps the model interpret domain knowledge and
+improves the accuracy and coverage of knowledge extraction,
+thereby providing a reliable knowledge graph for subsequent
+SCI clarification.
+B. Threats to Validity
+Internal Validity: Internal validity concerns the threats
+that arise from the design and execution of our study. These
+threats mainly stem from choices made in the experimental
+process. First, the dataset was manually constructed, and the
+annotations may therefore be affected by subjective judgment.
+To mitigate this threat, we involved three Ph.D. students, each
+with three years of software development experience. Two
+students who had not participated in the design of CIDER
+constructed the instances from project documents, and the third
+reviewed them for task clarity, consistency, evidence trace-
+ability, evidential support, and the need for clarification. The
+corresponding annotator and reviewer discussed and revised
+instances that failed the initial review. Only instances that met
+all criteria by agreement were retained; unresolved instances
+were discarded.
+External Validity: External validity concerns the threats to
+generalizing our findings. First, our dataset is drawn from
+seven public GitHub projects and one internal industrial
+project. Although these projects cover multiple domains,
+including blockchain, cloud computing, finance, and agent
+frameworks, and contain relatively rich engineering docu-
+ments, their scale and domain coverage are still limited.
+Therefore, further validation is needed on other types of
+software projects, particularly additional industrial projects
+with different documentation styles, knowledge organization
+patterns, and business contexts, as well as projects with limited
+high-quality documentation. Second, external validity may
+also be affected by model selection. To control experimental
+cost, we used DeepSeek-V3 [37] as the clarification model.
+As a result, the observed performance may be partly tied to
+the capabilities and limitations of this specific model, and the
+findings may vary when other foundation models are used.
+VIII. RELATED WORK
+A. Requirements Clarification
+Intent clarification generally aims to transform vague
+natural-language intents into clearer and more actionable spec-
+ifications. In requirements engineering, this often proceeds
+through elicitation, negotiation, refinement, or reformulation
+of user requirements. Early work by Knauss et al. [7] char-
+acterizes clarification as a continuous activity intertwined
+with project communication, rather than a one-time step in
+requirements elicitation. In conversational information seek-
+ing, Aliannejadi et al. [46] studied how to select clarifying
+questions based on the initial query and conversation history
+to better understand users’ information needs.
+Another line of work reduces ambiguity by constraining
+how requirements are expressed. Giannakopoulou et al. [47]
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+19
+proposed FRET, which uses a restricted natural language to
+support requirements specification, formal interpretation, and
+interactive analysis. Veizaga et al. [48] subsequently devel-
+oped Rimay, a controlled natural language that specifies the
+structure and required information of functional requirements,
+helping analysts explicitly describe actors, conditions, and
+system responses. Building on this approach, Paska [49]
+detects quality problems in natural-language requirements and
+recommends suitable Rimay patterns to assist analysts in
+revising unclear or incomplete statements. These methods
+provide explicit structures for expressing requirements and
+identifying deficiencies in their formulation.
+With the development of LLMs, researchers have increas-
+ingly explored automatic question generation and interactive
+requirements refinement. ClarifyGPT [50] uses code consis-
+tency checking to detect ambiguous requirements, generates
+targeted clarification questions, and incorporates user feed-
+back into code generation. Wu and Fard [51] introduced
+HumanEvalComm to evaluate whether LLMs can ask clarify-
+ing questions when requirements are inconsistent, ambiguous,
+or incomplete. They also proposed Okanagan, which uses
+multiple rounds of question asking and feedback to clarify
+task descriptions. Related advances in task-oriented dialogue
+include ASKToACT [52], which clarifies missing information
+needed for tool invocation and incorporates self-correction,
+and the framework by Steindl et al. [53], which structures
+dialogue processing around state tracking and self-checking.
+ASK [54] combines aspect-based and document-retrieval-
+based clarification to address different sources of ambiguity
+in user queries. More recently, ClarifySTL [55] detects vague
+or ambiguous requirements, elicits supplementary information
+through interaction, and transforms the clarified requirements
+into signal temporal logic specifications.
+However, the above methods clarify user requirements by
+interacting with stakeholders or controlled languages to resolve
+ambiguities. In the context of SCI clarification, the main
+challenge is not the absence of user intent, but the lack
+of project-specific implementation context. Developers must
+identify concrete reference objects from brief change descrip-
+tions, locate affected components, extract dispersed constraints
+and design rationales from heterogeneous documents, and infer
+feasible implementation paths. Since these methods are not
+designed for such document-grounded clarification processes,
+they cannot directly support developers in clarifying SCI.
+B. Requirements Question Answering
+Another related line of work supports requirements under-
+standing through question answering or interactive assistance.
+Engineers often need to consult specifications, regulations, and
+domain documents to interpret requirements. Earlier work on
+privacy-policy QA explored how to help users find relevant
+information in lengthy specialized documents. Ravichander et
+al. [56] introduced PrivacyQA to study evidence identification
+and answerability for user questions about mobile application
+privacy policies. Ahmad et al. [57] subsequently proposed
+PolicyQA, which formulates privacy-policy QA as a reading
+comprehension task with short answer spans, reducing the
+need for users to locate the desired information within long
+retrieved passages or lists of sentences.
+In requirements engineering, Abualhaija et al. [58] inves-
+tigated automated QA for compliance requirements across
+multiple regulatory documents, combining relevant passage
+retrieval with answer extraction. Their COREQQA tool [59]
+helps engineers interpret compliance requirements by locating
+answers in legal and regulatory documents. Extending QA
+support to natural-language requirements analysis, QAssist
+[60] applies BERT [61] and T5 [62] to identify relevant
+information in requirements and external domain knowledge,
+and to answer engineers’ questions.
+More recently, Yang et al. [63] evaluated LLM-based re-
+quirements QA in industrial aerospace software. Their study
+considers questions involving text, tables, and formulas, and
+compares zero-shot, few-shot, and retrieval-augmented set-
+tings. The results highlight both the potential of LLMs for
+requirements understanding and the remaining difficulties as-
+sociated with domain-specific knowledge and hallucinated
+answers.
+These studies show the value of external document evidence
+for requirements understanding. However, these methods are
+also insufficient for SCI clarification. They are designed to
+answer explicit questions or retrieve requirement-related ev-
+idence, which assumes that engineers already know what to
+ask. In contrast, SCIs are often brief and underspecified, and
+developers may not know in advance which project-specific
+details are missing. Moreover, QA methods typically provide
+isolated answers rather than synthesizing dispersed evidence
+from multimodal documents with obscure terminology into a
+coherent understanding of affected components, constraints,
+and implementation paths.
+IX. CONCLUSION
+This paper proposes CIDER to help developers understand
+SCIs. The method models heterogeneous project documen-
+tation as a project-specific knowledge graph and employs
+an iterative retrieval-and-clarification mechanism to transform
+brief SCIs into project-specific implementation requirements
+by synthesizing project context. Experimental results show that
+CIDER consistently outperforms direct LLM-based methods
+and existing RAG approaches in clarification quality, evidence
+retrieval, and graph reliability. These findings suggest that
+combining structured knowledge modeling with iterative ev-
+idence refinement can more effectively support SCI clarifi-
+cation in real-world software project development. In future
+work, we plan to advance the method of generating change
+plans based on clarified change requirements, moving towards
+a fully automated process from change intent to change code
+generation.
+X. DATA AVAILABILITY
+The source code and evaluation scripts are included in the
+anonymous replication package, available at https://doi.org/
+10.5281/zenodo.21038874. Due to confidentiality agreement
+restrictions, we are unable to disclose the internal company
+data. Therefore, we only release the dataset collected and
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+20
+curated from GitHub, which includes processed documents
+from seven projects and 217 manually constructed instances
+for evaluation.
+REFERENCES
+[1] K. H. Bennett and V. T. Rajlich, “Software maintenance and evolution:
+a roadmap,” in Proceedings of the Conference on The Future
+of Software Engineering, ser. ICSE ’00.
+New York, NY, USA:
+Association for Computing Machinery, 2000, p. 73–87. [Online].
+Available: https://doi.org/10.1145/336512.336534
+[2] V. Rajlich, “Software evolution and maintenance,” in Future of Software
+Engineering Proceedings, ser. FOSE 2014.
+New York, NY, USA:
+Association for Computing Machinery, 2014, p. 133–144. [Online].
+Available: https://doi.org/10.1145/2593882.2593893
+[3] S. Dasanayake, S. Aaramaa, J. Markkula, and M. Oivo, “Impact of
+requirements volatility on software architecture: How do software teams
+keep up with ever-changing requirements?” Journal of software: evolu-
+tion and process, vol. 31, no. 6, p. e2160, 2019.
+[4] B. Nuseibeh and S. M. Easterbrook, “Requirements engineering: a
+roadmap,” in International Conference on Software Engineering, 2000.
+[Online]. Available: https://api.semanticscholar.org/CorpusID:1646308
+[5] G. Lucassen, F. Dalpiaz, J. M. E. van der Werf, and S. Brinkkemper,
+“Improving agile requirements: the quality user story framework and
+tool,” Requirements engineering, vol. 21, no. 3, pp. 383–403, 2016.
+[6] M. B. Zanjani, G. Swartzendruber, and H. Kagdi, “Impact analysis
+of change requests on source code based on interaction and commit
+histories,” in Proceedings of the 11th Working Conference on Mining
+Software Repositories, 2014, pp. 162–171.
+[7] E. Knauss, D. Damian, J. Cleland-Huang, and R. Helms, “Patterns
+of continuous requirements clarification,” Requirements Engineering,
+vol. 20, no. 4, pp. 383–403, 2015.
+[8] J. Coughlan, M. Lycett, and R. D. Macredie, “Communication issues in
+requirements elicitation: a content analysis of stakeholder experiences,”
+Information and Software Technology, vol. 45, no. 8, pp. 525–537, 2003.
+[9] A. Ferrari, P. Spoletini, and S. Debnath, “How do requirements evolve
+during elicitation? an empirical study combining interviews and app
+store analysis,” Requir. Eng., vol. 27, no. 4, p. 489–519, Dec. 2022.
+[Online]. Available: https://doi.org/10.1007/s00766-022-00383-7
+[10] S. Debnath, P. Spoletini, and A. Ferrari, “From ideas to expressed needs:
+an empirical study on the evolution of requirements during elicitation,”
+in 2021 IEEE 29th International Requirements Engineering Conference
+(RE).
+IEEE, 2021, pp. 233–244.
+[11] D. Jin, Z. Jin, Z. Fang, L. Li, X. Yang, Y. He, and X. Chen, “ReqElic-
+itGym: An evaluation environment for interview competence in con-
+versational requirements elicitation,” arXiv preprint arXiv:2602.18306,
+2026.
+[12] D. Pagano and W. Maalej, “User feedback in the AppStore: An empirical
+study,” in 2013 21st IEEE International Requirements Engineering
+Conference (RE).
+IEEE, 2013, pp. 125–134.
+[13] E. Guzman and W. Maalej, “How do users like this feature? a fine
+grained sentiment analysis of app reviews,” in 2014 IEEE 22nd Inter-
+national Requirements Engineering Conference (RE).
+IEEE, 2014, pp.
+153–162.
+[14] X. Hou, Y. Zhao, Y. Liu, Z. Yang, K. Wang, L. Li, X. Luo, D. Lo,
+J. Grundy, and H. Wang, “Large language models for software engi-
+neering: A systematic literature review,” ACM Transactions on Software
+Engineering and Methodology, vol. 33, no. 8, pp. 1–79, 2024.
+[15] M. Chen, J. Tworek, H. Jun, Q. Yuan, H. P. D. O. Pinto, J. Kaplan,
+H. Edwards, Y. Burda, N. Joseph, G. Brockman et al., “Evaluating large
+language models trained on code,” arXiv preprint arXiv:2107.03374,
+2021.
+[16] C. E. Jimenez, J. Yang, A. Wettig, S. Yao, K. Pei, O. Press, and
+K. Narasimhan, “SWE-bench: Can language models resolve real-world
+GitHub issues?” arXiv preprint arXiv:2310.06770, 2023.
+[17] S. B. Hossain, N. Jiang, Q. Zhou, X. Li, W.-H. Chiang, Y. Lyu,
+H. Nguyen, and O. Tripp, “A deep dive into large language models
+for automated bug localization and repair,” Proceedings of the ACM on
+Software Engineering, vol. 1, no. FSE, pp. 1471–1493, 2024.
+[18] L. Yang, C. Yang, S. Gao, W. Wang, B. Wang, Q. Zhu, X. Chu, J. Zhou,
+G. Liang, Q. Wang et al., “On the evaluation of large language models in
+unit test generation,” in Proceedings of the 39th IEEE/ACM International
+Conference on Automated Software Engineering, 2024, pp. 1607–1619.
+[19] P. Lewis, E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal,
+H. Küttler, M. Lewis, W.-t. Yih, T. Rocktäschel et al., “Retrieval-
+augmented generation for knowledge-intensive NLP tasks,” Advances in
+neural information processing systems, vol. 33, pp. 9459–9474, 2020.
+[20] G. Izacard, P. Lewis, M. Lomeli, L. Hosseini, F. Petroni, T. Schick,
+J. Dwivedi-Yu, A. Joulin, S. Riedel, and E. Grave, “Atlas: Few-shot
+learning with retrieval augmented language models,” Journal of
+Machine Learning Research, vol. 24, no. 251, pp. 1–43, 2023. [Online].
+Available: https://jmlr.org/papers/v24/23-0037.html
+[21] V. Karpukhin, B. Oguz, S. Min, P. Lewis, L. Wu, S. Edunov, D. Chen,
+and W.-t. Yih, “Dense passage retrieval for open-domain question
+answering,” in Proceedings of the 2020 conference on empirical methods
+in natural language processing (EMNLP), 2020, pp. 6769–6781.
+[22] G. Izacard and E. Grave, “Leveraging passage retrieval with generative
+models for open domain question answering,” in Proceedings of the 16th
+conference of the european chapter of the association for computational
+linguistics: main volume, 2021, pp. 874–880.
+[23] D. Edge, H. Trinh, N. Cheng, J. Bradley, A. Chao, A. Mody, S. Truitt,
+D. Metropolitansky, R. O. Ness, and J. Larson, “From local to global: A
+graph RAG approach to query-focused summarization,” arXiv preprint
+arXiv:2404.16130, 2024.
+[24] B. J. Gutiérrez, Y. Shu, W. Qi, S. Zhou, and Y. Su, “From RAG
+to memory: Non-parametric continual learning for large language
+models,” in Proceedings of the 42nd International Conference on
+Machine Learning, ser. Proceedings of Machine Learning Research,
+vol. 267.
+PMLR, 2025, pp. 21 497–21 515. [Online]. Available:
+https://proceedings.mlr.press/v267/gutierrez25a.html
+[25] Z. Guo, L. Xia, Y. Yu, T. Ao, and C. Huang, “LightRAG: Simple and
+fast retrieval-augmented generation,” in Findings of the Association for
+Computational Linguistics: EMNLP 2025.
+Association for Computa-
+tional Linguistics, 2025, pp. 10 746–10 761.
+[26] O.
+Sainz,
+I.
+García-Ferrero,
+R.
+Agerri,
+O.
+Lacalle,
+G.
+Rigau,
+and
+E.
+Agirre,
+“GoLLIE:
+Annotation
+guidelines
+improve
+zero-shot
+information
+extraction,”
+in
+The
+Twelfth
+International
+Conference
+on
+Learning
+Representations,
+2024.
+[Online]. Available: https://proceedings.iclr.cc/paper_files/paper/2024/
+hash/cda04d7ea67ea1376bf8c6962d8541e0-Abstract-Conference.html
+[27] ByteDance
+Seed
+Team,
+“Introduction
+to
+techniques
+used
+in
+Seed1.6,”
+https://seed.bytedance.com/en/blog/
+introduction-to-techniques-used-in-seed1-6,
+2025,
+accessed:
+2026-
+06-09.
+[28] R. Smith, “An overview of the Tesseract OCR engine,” in Proceed-
+ings of the Ninth International Conference on Document Analysis and
+Recognition (ICDAR 2007), vol. 2.
+IEEE Computer Society, 2007, pp.
+629–633.
+[29] P. He, J. Zhu, Z. Zheng, and M. R. Lyu, “Drain: An online log
+parsing approach with fixed depth tree,” in 2017 IEEE 24th International
+Conference on Web Services.
+IEEE, 2017, pp. 33–40.
+[30] T. H. Haveliwala, “Topic-sensitive PageRank,” in Proceedings of the
+11th international conference on World Wide Web, 2002, pp. 517–526.
+[31] A. B. Sai, A. K. Mohankumar, and M. M. Khapra, “A survey of
+evaluation metrics used for NLG systems,” ACM Computing Surveys
+(CSUR), vol. 55, no. 2, pp. 1–39, 2022.
+[32] A. Mastropaolo, M. Ciniselli, M. Di Penta, and G. Bavota, “Evaluat-
+ing code summarization techniques: A new metric and an empirical
+characterization,” in Proceedings of the IEEE/ACM 46th International
+conference on software engineering, 2024, pp. 1–13.
+[33] Y. Liu, D. Iter, Y. Xu, S. Wang, R. Xu, and C. Zhu, “G-Eval: NLG
+evaluation using GPT-4 with better human alignment,” in Proceedings
+of the 2023 conference on empirical methods in natural language
+processing, 2023, pp. 2511–2522.
+[34] Z. Xiang, C. Wu, Q. Zhang, S. Chen, Z. Hong, X. Huang, and J. Su,
+“When to use graphs in RAG: A comprehensive analysis for graph
+retrieval-augmented
+generation,”
+arXiv
+preprint
+arXiv:2506.05690,
+2025.
+[35] C. J. Willmott and K. Matsuura, “Advantages of the mean absolute error
+(MAE) over the root mean square error (RMSE) in assessing average
+model performance,” Climate Research, vol. 30, pp. 79–82, 2005.
+[36] L. I.-K. Lin, “A concordance correlation coefficient to evaluate repro-
+ducibility,” Biometrics, vol. 45, no. 1, pp. 255–268, 1989.
+[37] A. Liu, B. Feng, B. Xue, B. Wang, B. Wu, C. Lu, C. Zhao, C. Deng,
+C. Zhang, C. Ruan et al., “DeepSeek-V3 technical report,” arXiv preprint
+arXiv:2412.19437, 2024.
+[38] Alibaba Cloud, “Model studio embedding documentation,” https://help.
+aliyun.com/zh/model-studio/embedding, 2026.
+[39] OpenAI, “GPT-5.1 model documentation,” https://developers.openai.
+com/api/docs/models/gpt-5.1, 2026, accessed: 2026-03-16.
+
+
+IEEE TRANSACTIONS ON SOFTWARE ENGINEERING
+21
+[40] J. Li, T. Huang, T. Zhao, Y. Wang, Y. Zhang, A. Hu, K. Zhang,
+L. Wang, Z. Sheng, K. Liu, G. Li, and Z. Jin, “Revisiting LLMs on new
+feature implementation in real-world software development practices,”
+in Proceedings of the 41st IEEE/ACM International Conference on
+Automated Software Engineering, ser. ASE ’26. ACM, 2026, pp. 2728–
+2740.
+[41] Z. van Cauter and N. Yakovets, “Ontology-guided knowledge graph
+construction from maintenance short texts,” in Proceedings of the
+1st Workshop on Knowledge Graphs and Large Language Models.
+Association for Computational Linguistics, 2024, pp. 75–84.
+[42] M. Liu, X. Peng, A. Marcus, Z. Xing, W. Xie, S. Xing, and Y. Liu, “Gen-
+erating query-specific class API summaries,” in Proceedings of the 27th
+ACM Joint Meeting on European Software Engineering Conference and
+Symposium on the Foundations of Software Engineering.
+Association
+for Computing Machinery, 2019, pp. 120–130.
+[43] L. Chen, Y. Feng, S. Huang, B. Luo, and D. Zhao, “Encoding implicit
+relation requirements for relation extraction: A joint inference approach,”
+Artificial Intelligence, vol. 265, pp. 45–66, 2018.
+[44] B. Zhang, Y. He, L. Pintscher, A. Meroño-Peñuela, and E. Simperl,
+“Schema generation for large knowledge graphs using large language
+models,” in Findings of the Association for Computational Linguistics:
+EMNLP 2025.
+Association for Computational Linguistics, 2025,
+pp. 12 561–12 580. [Online]. Available: https://aclanthology.org/2025.
+findings-emnlp.671/
+[45] H.
+Ye,
+H.
+Gui,
+X.
+Xu,
+X.
+Chen,
+H.
+Chen,
+and
+N.
+Zhang,
+“Schema-adaptable knowledge graph construction,” in Findings of the
+Association for Computational Linguistics: EMNLP 2023.
+Association
+for
+Computational
+Linguistics,
+2023,
+pp.
+6408–6431.
+[Online].
+Available: https://aclanthology.org/2023.findings-emnlp.425/
+[46] M. Aliannejadi, H. Zamani, F. Crestani, and W. B. Croft, “Asking
+clarifying questions in open-domain information-seeking conversations,”
+in Proceedings of the 42nd international acm sigir conference on
+research and development in information retrieval, 2019, pp. 475–484.
+[47] D. Giannakopoulou, A. Mavridou, J. Rhein, T. Pressburger, J. Schumann,
+and N. Shi, “Formal requirements elicitation with FRET,” in Interna-
+tional Working Conference on Requirements Engineering: Foundation
+for Software Quality (REFSQ-2020), no. ARC-E-DAA-TN77785, 2020.
+[48] A. Veizaga, M. Alferez, D. Torre, M. Sabetzadeh, and L. Briand, “On
+systematically building a controlled natural language for functional
+requirements,” Empirical Software Engineering, vol. 26, no. 4, 2021.
+[49] A. Veizaga, S. Y. Shin, and L. C. Briand, “Automated smell detection and
+recommendation in natural language requirements,” IEEE Transactions
+on Software Engineering, vol. 50, no. 4, pp. 695–720, 2024.
+[50] F. Mu, L. Shi, S. Wang, Z. Yu, B. Zhang, C. Wang, S. Liu, and Q. Wang,
+“ClarifyGPT: A framework for enhancing LLM-based code generation
+via requirements clarification,” Proceedings of the ACM on Software
+Engineering, vol. 1, no. FSE, pp. 2332–2354, 2024.
+[51] J. J. Wu and F. H. Fard, “HumanEvalComm: Benchmarking the com-
+munication competence of code generation for LLMs and LLM agents,”
+ACM Transactions on Software Engineering and Methodology, vol. 34,
+no. 7, 2025.
+[52] X. Zhang, Y. Shen, Z. Zheng, L. Wu, W. Zhang, Y. Yan, Q. Peng,
+J. Wang, and W. Lu, “AskToAct: Enhancing LLMs tool use via self-
+correcting clarification,” in Proceedings of the 2025 Conference on
+Empirical Methods in Natural Language Processing, 2025, pp. 13 484–
+13 511.
+[53] S. Steindl, A. Kestler, U. Schäfer, and B. Ludwig, “An improved, strong
+baseline for pre-trained large language models as task-oriented dialogue
+systems,” in Findings of the Association for Computational Linguistics:
+EMNLP 2025, 2025, pp. 11 388–11 398.
+[54] R. Sahay, L. S. Tekumalla, P. Aggarwal, A. Jain, and A. Saladi, “ASK:
+Aspects and retrieval based hybrid clarification in task oriented dialogue
+systems,” in Proceedings of the 63rd Annual Meeting of the Association
+for Computational Linguistics (Volume 6: Industry Track), 2025, pp.
+881–895.
+[55] Y. Fang, Z. Jin, J. An, J. Li, H. Chen, X. Chen, and N. Zhan,
+“ClarifySTL: An interactive LLM agent framework for STL transforma-
+tion through requirements clarification,” ACM Transactions on Software
+Engineering and Methodology, Aug. 2026, published online.
+[56] A. Ravichander, A. W. Black, S. Wilson, T. Norton, and N. Sadeh,
+“Question answering for privacy policies: Combining computational and
+legal perspectives,” in Proceedings of the 2019 Conference on Empirical
+Methods in Natural Language Processing and the 9th International
+Joint Conference on Natural Language Processing (EMNLP-IJCNLP).
+Association for Computational Linguistics, 2019, pp. 4947–4958.
+[57] W. Ahmad, J. Chi, Y. Tian, and K.-W. Chang, “PolicyQA: A reading
+comprehension dataset for privacy policies,” in Findings of the Associ-
+ation for Computational Linguistics: EMNLP 2020.
+Association for
+Computational Linguistics, 2020, pp. 743–749.
+[58] S. Abualhaija, C. Arora, A. Sleimi, and L. C. Briand, “Automated ques-
+tion answering for improved understanding of compliance requirements:
+A multi-document study,” in 2022 IEEE 30th International Requirements
+Engineering Conference (RE).
+IEEE, 2022, pp. 39–50.
+[59] S. Abualhaija, C. Arora, and L. C. Briand, “Coreqqa: a compliance
+requirements understanding using question answering tool,” in Proceed-
+ings of the 30th ACM Joint European Software Engineering Conference
+and Symposium on the Foundations of Software Engineering, 2022, pp.
+1682–1686.
+[60] S. Ezzini, S. Abualhaija, C. Arora, and M. Sabetzadeh, “AI-based
+question answering assistance for analyzing natural-language require-
+ments,” in 2023 IEEE/ACM 45th International Conference on Software
+Engineering (ICSE).
+IEEE, 2023, pp. 1277–1289.
+[61] J. Devlin, M.-W. Chang, K. Lee, and K. Toutanova, “BERT: Pre-training
+of deep bidirectional transformers for language understanding,” in Pro-
+ceedings of the 2019 conference of the North American chapter of the
+association for computational linguistics: human language technologies,
+volume 1 (long and short papers), 2019, pp. 4171–4186.
+[62] C. Raffel, N. Shazeer, A. Roberts, K. Lee, S. Narang, M. Matena,
+Y. Zhou, W. Li, and P. J. Liu, “Exploring the limits of transfer learning
+with a unified text-to-text transformer,” Journal of machine learning
+research, vol. 21, no. 140, pp. 1–67, 2020.
+[63] L. Yang, Y. Luo, H. Gao, Y. Fan, J. Zhang, X. Li, X. Dong, B. Gu,
+Z. Jin, and M. Yang, “Evaluating large language models for requirements
+question answering in industrial aerospace software,” in Companion Pro-
+ceedings of the 33rd ACM International Conference on the Foundations
+of Software Engineering, 2025, pp. 366–377.

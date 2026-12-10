@@ -41,7 +41,7 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-09</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-10</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
     <strong class="dpr-home-dashboard-count">共 27 篇</strong>
@@ -51,7 +51,7 @@
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>11</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>16</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-09 05:33:43 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-10 08:39:54 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -62,9 +62,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日盘点27篇论文，精读11篇、速读16篇，重点聚焦智能体可靠通信与无服务器工作流。</p>
-<p>最值得看的是两篇9.0分精读：FormalClaw用验证约束协议提升Agent通信可靠性，ShadowTool让工作流推进先于Agent决策；速读中的长期对话记忆与情节记忆方向也可顺带关注。</p>
-<p>普通读者可先读这两篇精读摘要，再围绕“Agent通信与记忆”挑8.0分速读扩展。</p>
+<p>今天处理27篇论文，精读11篇、速读16篇，重点聚焦长期对话记忆与上下文压缩。最值得看的是两篇9.0分精读：D-ACR做对话感知的长期记忆检索，LEAN用目标对齐训练做轻量证据提取与上下文压缩。普通读者可先读这两篇，再按兴趣补速读中的贝叶斯图记忆、ReMAS多智能体工作流和RACE规则演化。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -76,9 +74,9 @@
     <strong class="dpr-home-dashboard-count">11 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="FormalClaw: Reliable Agent Communication through Verification-Grounded Protocol">FormalClaw: Reliable Agent Communication through Verification-Grounded Protocol</span></li><li><span class="dpr-home-dashboard-paper-title" title="ShadowTool: Advancing Serverless Workflows Ahead of Agent Decisions">ShadowTool: Advancing Serverless Workflows Ahead of Agent Decisions</span></li><li><span class="dpr-home-dashboard-paper-title" title="Nomi-Mem: Hippocampus-Neocortex-Inspired Sparse-Dense Memory Self-Organization for LLM Agents">Nomi-Mem: Hippocampus-Neocortex-Inspired Sparse-Dense Memory Self-Organization for LLM Agents</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="D-ACR: Dialogue-Aware Context Retrieval for Long-Term Conversational Memory">D-ACR: Dialogue-Aware Context Retrieval for Long-Term Conversational Memory</span></li><li><span class="dpr-home-dashboard-paper-title" title="LEAN: Lightweight Evidence Extraction for Advanced Context Compression through Goal-aligned Training">LEAN: Lightweight Evidence Extraction for Advanced Context Compression through Goal-aligned Training</span></li><li><span class="dpr-home-dashboard-paper-title" title="Nomi-Mem: Hippocampus-Neocortex-Inspired Sparse-Dense Memory Self-Organization for LLM Agents">Nomi-Mem: Hippocampus-Neocortex-Inspired Sparse-Dense Memory Self-Organization for LLM Agents</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">memory <strong>4</strong></span><span class="dpr-home-dashboard-tag">agentdev <strong>3</strong></span><span class="dpr-home-dashboard-tag">communicatio <strong>2</strong></span><span class="dpr-home-dashboard-tag">context <strong>1</strong></span><span class="dpr-home-dashboard-tag">organization <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">memory <strong>5</strong></span><span class="dpr-home-dashboard-tag">agentdev <strong>2</strong></span><span class="dpr-home-dashboard-tag">context <strong>2</strong></span><span class="dpr-home-dashboard-tag">knowledgebas <strong>1</strong></span><span class="dpr-home-dashboard-tag">organization <strong>1</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -89,9 +87,9 @@
     <strong class="dpr-home-dashboard-count">16 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Compare Before You Pack: Single-Pass Joint Evidence Selection for Long-Term Conversational Memory">Compare Before You Pack: Single-Pass Joint Evidence Selection for Long-Term Conversational Memory</span></li><li><span class="dpr-home-dashboard-paper-title" title="CORA: Cognitive Representations for Recurrent Episodic Memory in Reinforcement Learning">CORA: Cognitive Representations for Recurrent Episodic Memory in Reinforcement Learning</span></li><li><span class="dpr-home-dashboard-paper-title" title="Towards Trustworthy AI Agents through Ontologies, Knowledge Graphs and Agent Memory Management. A Joint Statement from the Olympia AI Data Infrastructure Summit 2026">Towards Trustworthy AI Agents through Ontologies, Knowledge Graphs and Agent Memory Management. A Joint Statement from the Olympia AI Data Infrastructure Summit 2026</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Bayesian Graphical Memory for Active Evidence Retrieval in Large Language Models">Bayesian Graphical Memory for Active Evidence Retrieval in Large Language Models</span></li><li><span class="dpr-home-dashboard-paper-title" title="ReMAS: Cross-Scenario Reusable Workflow Design for Multi-Agent Systems">ReMAS: Cross-Scenario Reusable Workflow Design for Multi-Agent Systems</span></li><li><span class="dpr-home-dashboard-paper-title" title="RACE: Rule-evolving Agentic Context Engineering">RACE: Rule-evolving Agentic Context Engineering</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">memory <strong>6</strong></span><span class="dpr-home-dashboard-tag">communicatio <strong>3</strong></span><span class="dpr-home-dashboard-tag">knowledgebas <strong>3</strong></span><span class="dpr-home-dashboard-tag">agentdev <strong>2</strong></span><span class="dpr-home-dashboard-tag">organization <strong>2</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">agentdev <strong>6</strong></span><span class="dpr-home-dashboard-tag">knowledgebas <strong>3</strong></span><span class="dpr-home-dashboard-tag">organization <strong>3</strong></span><span class="dpr-home-dashboard-tag">communicatio <strong>2</strong></span><span class="dpr-home-dashboard-tag">context <strong>1</strong></span><span class="dpr-home-dashboard-tag">memory <strong>1</strong></span></div>
 </section>
 </div>
 

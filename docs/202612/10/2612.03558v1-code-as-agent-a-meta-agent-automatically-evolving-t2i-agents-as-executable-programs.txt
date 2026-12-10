@@ -1,0 +1,1885 @@
+VISUAL COMPUTING LAB
+POLYU VCLAB • PREPRINT 2026
+Code-as-Agent: A Meta-Agent Automatically
+Evolving T2I Agents as Executable Programs
+Zhengqiang Zhang1,2
+Qiaosi Yi1,2
+Lingchen Sun1,2
+Xiangtao Kong1,2
+Rongyuan Wu1,2
+Lei Zhang1,2†
+1 The Hong Kong Polytechnic University
+2 OPPO Research Institute
+† Corresponding author.
+Abstract.
+Text-to-image (T2I) agents orchestrating multiple tools have recently attracted increasing
+attention. However, their reliance on hand-crafted tool chains hinders rapid iteration and limits the
+agent design space, leading to suboptimal performance. In this paper, we introduce Code-as-Agent,
+a meta-agent framework that represents a T2I agent as an executable program and automatically
+evolves it from a minimal seed into an increasingly capable agent program. Beginning with a program
+containing only a single image-generation call, the meta-agent repeatedly diagnoses its limitations,
+revises its code, and evaluates the revised program. This diagnosis–revision–evaluation loop replaces
+sporadic manual debugging with systematic automated evolution. By operating in program space rather
+than over fixed tool chains, the meta-agent can jointly evolve agent functionality and control flow,
+substantially broadening the space of possible agent designs. Once evolved, the resulting program
+directly serves as the T2I agent at deployment time. Experiments show that the evolved agents
+outperform manually designed workflows and achieve state-of-the-art performance across multiple
+T2I agent benchmarks. Moreover, they exhibit workflow structures and functional modules that are
+rather different from existing hand-crafted designs, providing evidence that program-space evolution
+can discover useful agent designs beyond existing manually designed workflows. The code can be found
+at https://github.com/PolyU-VCLab/CodeasAgent.
+1 Introduction
+Text-to-image (T2I) generation aims to synthesize images that faithfully follow natural-language descriptions.
+Modern diffusion models [11, 25, 35, 38] have achieved remarkable image quality and diversity, yet a single
+generation call provides limited capacity for reasoning about complex compositional constraints, grounding
+long-tail concepts, and correcting generation errors. To overcome these limitations, recent work has developed
+T2I agents [6–8, 13, 22, 31, 36, 40, 49, 51] that combine large language model (LLM) [3, 16, 24, 45] reasoning
+with image-generation models and auxiliary tools.
+Existing T2I agents broadly explore several complementary workflow patterns. Prompt-enhancement
+methods [6, 10, 42] use an LLM to rewrite user requests into descriptions better suited to a generation model.
+Feedback-based methods [6, 44] introduce a vision-language model (VLM) [5, 29, 37, 39] to assess generated
+images and trigger regeneration or targeted correction. Retrieval-augmented methods [8, 40] incorporate
+external knowledge or visual references to improve the generation of rare and previously unseen concepts.
+More recently, some agents [43, 51] have been developed to generate structured representations, such as SVG
+or HTML, as an intermediate visual canvas before rendering the final image. These directions have largely
+enriched the capabilities of T2I agents. However, as illustrated in Fig. 1(a), most existing T2I agents rely heavily
+on experts to manually design tool components and their interconnections, resulting in hand-crafted tool chains
+that hinder rapid iteration and constrain the agent design space.
+Visual Computing Lab · The Hong Kong Polytechnic University
+1 / 26
+arXiv:2612.03558v1  [cs.CV]  2 Dec 2026
+
+
+Figure 1. Comparison between existing T2I agents and
+our Code-as-Agent. (a) Existing agents rely on manually
+specified tools and their interconnections. (b) Code-as-
+Agent starts from a minimal image-generation program
+and uses a meta-agent to iteratively diagnose, revise, and
+evaluate it. The evolved program is fixed at deployment
+phase and directly serves as the prompt-to-image agent.
+In this work, we introduce Code-as-Agent, a meta-
+agent framework that replaces hand-crafted workflow with
+automated program evolution. As illustrated in Fig. 1(b),
+we represent the entire T2I agent as an executable pro-
+gram with a fixed interface: it receives a text prompt
+and returns an image. The initial program is deliberately
+minimal, containing only a single call to an image gen-
+erator. A meta-agent then repeatedly diagnoses, revises,
+and evaluates this program, gradually transforming the
+seed code into a more capable T2I agent. The resulting
+program can express not only sequences of tool calls, but
+also conditional branches, iterative refinement, dynamic
+tool dispatch, intermediate-state processing, etc. This
+shifts agent design from manually constructing tool chains
+to jointly optimizing functionality and control flow in
+program space.
+Code-as-Agent separates agent evolution from deploy-
+ment. During evolution, it applies an iterative diagnosis–
+revision–evaluation loop to improve the agent program. It
+executes the current program on a validation set and ana-
+lyzes the generated outputs to identify failure modes, then
+retrieves relevant information from an evolution memory
+that stores previous programs, evaluation results, diag-
+noses, and revisions. Candidate programs are checked for
+interface validity and execution correctness, evaluated on
+the validation set, and accepted only if they satisfy the validation criteria. After evolution, the resulting program
+is fixed and directly serves as the T2I agent, processing user prompts to produce images without test-time code
+revision. This separation ensures that performance gains stem from the reusable agent program rather than
+being introduced through prompt-specific test-time modifications.
+Starting from a minimal seed program, Code-as-Agent automatically acquires capabilities such as conserva-
+tive prompt rewriting and image editing for error correction. It also develops finer-grained control logic, such as
+adjusting classifier-free guidance (CFG) [18] strength based on the prompt, and implements new functionality,
+such as budget-aware editing strategy. These control strategies and functionalities are absent from the existing
+hand-crafted baselines [6, 10, 12, 13, 40, 44, 51]. These capabilities and structures are not manually specified
+but instead emerged through iterative program evolution. Using the same fixed image-generation backbone,
+we evaluate Code-as-Agent on five established T2I benchmarks, including GenAI-Bench [26], TIFA [19],
+T2I-CompBench [20], GenEval++ [50], and Qwen-Image-Bench [28].
+The evolved agents achieve superior performance to the direct-generation seed and representative hand-
+crafted T2I agents [6, 12, 23, 51], demonstrating the effectiveness of program evolution for automated T2I agent
+design. Our contributions are threefold:
+• We introduce Code-as-Agent, a meta-agent framework that formulates a complete T2I agent as an executable
+program with a fixed prompt-to-image interface, enabling its functionality and control flow to be automatically
+evolved rather than manually specified.
+• We develop a diagnosis-guided meta-agent that evolves a minimal seed program through a diagnosis–revision–
+evaluation loop, using an evolution memory and candidate validation to support reliable program updates.
+• We demonstrate the consistent improvements of Code-as-Agent over direct generation and representative
+hand-crafted agents across five T2I benchmarks. We further analyze the functional modules and workflow
+structures discovered through program evolution.
+Visual Computing Lab · The Hong Kong Polytechnic University
+2 / 26
+
+
+Figure 2. The meta-agent evolution loop in Code-as-Agent. Diagnosis identifies generation failures, revision produces
+a candidate program, and evaluation checks whether the candidate resolves the targeted problem and improves overall
+generation quality.
+2 Related Work
+Diffusion-Based Text-to-Image Generation. Diffusion models have substantially driven text-to-image (T2I)
+generation. Latent diffusion models (LDMs) [38] improve efficiency by performing denoising in a compressed
+latent space, while DiT [34] and SiT [30] adopt transformer-based architectures over latent representations.
+Recent methods [4, 11, 35, 54–57] further improve visual quality, prompt alignment, and text rendering through
+advances in architectures, training strategies, and datasets. Despite these advances, it remains challenging for a
+single generation call to reliably follow complex prompts.
+Text-to-Image Agents. T2I agents [6, 8–10, 40, 42, 51] address the above mentioned limitations by augmenting
+image generators with language-based reasoning and auxiliary tools. Prompt-enhancement methods, including
+T2I-Copilot [6], prompt expansion [10], and PRISM [42], translate user requests into model-friendly descriptions.
+Feedback-based methods [6, 44] assess generated images and use visual feedback to guide regeneration or
+editing. Retrieval-augmented systems, such as World-to-Image [40], Gen-Searcher [12], and Unify-Agent [8],
+incorporate external knowledge or visual references to better ground unfamiliar concepts. Other approaches
+introduce explicit intermediate representations: LayoutGPT [13], RPG [49], and LayoutLLM [36] use spatial
+layouts or regional decompositions, while U-Sketch [31] and GenClaw [51] explore sketches or structured
+visual canvases before rendering. Several recent T2I systems incorporate memory or skills into predefined
+workflows. OctoT2I [23] uses automatically accumulated knowledge to guide selection among models with
+different capabilities. GenEvolve [9] distills visual experience into reusable prompts and references, while
+GEMS [17] equips agents with persistent memory and executable skills.
+Despite their impressive capabilities, most existing T2I agents rely on a human-designed scaffold. The
+available tools, interfaces, and high-level control flow are specified in advance, even when the agent can
+dynamically select actions within this scaffold. Extending the scaffold typically requires manual redesign of the
+complete agent program, constraining the design space and increasing human effort.
+Automatic Optimization of LLM-based Agents. Automatic agent optimization has been explored in LLM-
+based systems. OPRO [48] and PromptBreeder [14] focus on instruction optimization, while EvoAgent [52]
+and GEPA [1] use evolutionary approaches to improve agent configurations. Self-Taught Optimizer [53] and
+AlphaEvolve [32] extend LLM-driven optimization to executable programs. These methods demonstrate that
+LLMs can optimize instructions, agent configurations, and executable programs. However, they do not address
+the evolution of complete T2I agents, which requires evaluating visual outputs and translating generation
+failures into program revisions.
+Our Code-as-Agent fills this gap via an image-specific diagnosis–revision–evaluation loop, which evolves
+an executable program to map a text prompt to an image.
+Visual Computing Lab · The Hong Kong Polytechnic University
+3 / 26
+
+
+3 Method
+Code-as-Agent automatically designs text-to-image (T2I) agents by evolving executable programs. Starting
+from a minimal seed program, a meta-agent diagnoses generation failures, proposes local code edits, and
+evaluates the resulting candidates on a validation set. A candidate is retained only if it resolves the targeted
+problem and improves overall generation quality. We first present the overall framework (Sec. 3.1), then describe
+in detail the program representation (Sec. 3.2) and the evolution loop (Sec. 3.3).
+3.1 Overall Framework
+Existing T2I agents [6, 8, 12, 13, 40, 42, 51] often rely on hand-crafted tool chains: experts manually select
+the components and specify how they are connected. This design process limits rapid iteration and constrains
+the space of possible agents. In contrast, Code-as-Agent represents an agent as an executable program with a
+fixed prompt-to-image interface. Evolution starts from a minimal seed containing a single image-generation
+call. A meta-agent then repeatedly diagnoses, revises, and evaluates the program, shifting agent design from
+manually constructing tool chains to jointly optimizing functionality and control flow in program space. As
+shown in Fig. 2, each iteration consists of diagnosis, revision, and evaluation. At iteration 𝑘, diagnosis evaluates
+images generated by the current program 𝑃𝑘against a predefined checklist and produces a report. Revision
+uses this report, together with records retrieved from evolution memory, to produce a candidate program e𝑃𝑘.
+Evaluation then checks whether the candidate resolves the targeted problem, and improves overall generation
+quality relative to 𝑃𝑘. The candidate replaces 𝑃𝑘only if it passes both checks.
+We formulate the agent design as an optimization problem over valid programs:
+𝑃opt = arg max
+𝑃∈Pvalid
+𝐽(𝑃; Dval),
+(1)
+where Pvalid contains programs that satisfy the interface and execution constraints, Dval is the validation set,
+and 𝐽measures generation quality with respect to prompt requirements. This objective describes the design
+goal. The evolution procedure approximates it through diagnosis-guided edits and comparison-based selection.
+Because 𝐽is non-differentiable and Pvalid is open-ended, Code-as-Agent searches this space through iterative
+edits and evaluation, returning an approximate solution 𝑃★:
+𝑃1 →
+Iteration 1
+z                         }|                         {
+Diag →Revise →Eval →𝑃2 →· · · →𝑃★,
+(2)
+where 𝑃1 is the seed program and each transition follows the three-stage cycle. Evolution is performed offline
+on a validation set that is disjoint from the test set. The resulting program 𝑃★is fixed at inference time and
+deployed without further program revision. We refer to these two phases as the design phase, in which the agent
+structure is optimized, and the deployment phase, in which the fixed program is executed for each user prompt.
+3.2 Code Representation
+Executable Representation. An effective representation for automated agent design should support arbitrary
+control flow and autonomous revision. Yet most T2I agents are assembled manually: designers select the tools,
+prescribe their execution order, and specify the branching and retry logic that connects them. These workflows
+offer limited fine-grained control, cannot readily support new functionality beyond their predefined tools, and re-
+quire human effort to revise. As a result, the design space of an agent is bounded by what its designers anticipated.
+To overcome this issue, we represent each agent as a single executable Python program. The program
+explicitly encodes control flow and intermediate state while allowing the meta-agent to implement new functions
+and tools rather than merely composing a fixed tool set. It thus provides a unified representation for updating
+both functionality and execution structure. Moreover, code is extensively represented in LLM training, making
+it a natural medium for LLM-based revision. The meta-agent can thus modify the agent directly through local,
+traceable code edits.
+Interface and Constraints. All programs share a common interface that takes a prompt and returns an image:
+def T2IAgent(prompt: str) -> Image:
+...
+return img
+Visual Computing Lab · The Hong Kong Polytechnic University
+4 / 26
+
+
+A program may use Python libraries, such as scikit-image and PIL, for further image processing, as well as
+two predefined primitives: call_visual_llm, which invokes an LLM with visual-understanding capabilities,
+and generate_image, which invokes an image generator with editing capabilities. These primitives provide
+access to model capabilities. The meta-agent can implement additional functions and tool-like operations in
+Python, as well as determine how to compose them, maintain intermediate state, and control execution. The
+interface and execution constraints remain fixed throughout evolution. An accepted candidate must satisfy these
+constraints and return an image for every validation prompt.
+Initialization and Edits. The evolution starts from a minimal seed program:
+def T2IAgent(prompt: str) -> Image:
+img = generate_image(prompt)
+return img
+The seed contains a single generation call and no additional modules or control logic, limiting the structural
+priors introduced by manual design. The meta-agent modifies the program through three line-number-based
+operations: insertion, deletion, and replacement. Each operation specifies the affected line or range and,
+where applicable, the new code. Because each edit is local and explicit, changes to functionality and control
+flow remain traceable and reversible, allowing accepted improvements to accumulate over successive iterations.
+3.3 The Evolution Loop
+The executable representation provides a flexible design space, but effective revision requires feedback on
+shortcomings of the current program. Code-as-Agent uses visual evidence to guide program changes and
+evaluates each candidate before accepting it. As illustrated in Fig. 2, each iteration has three stages. Diagnosis
+identifies prompt requirements that the current program fails to satisfy. Revision addresses a selected problem
+with a local code edit. Evaluation determines whether the edit resolves that problem and improves performance
+across the validation set.
+Diagnosis. Diagnosis provides feedback to guide revisions. To make this feedback actionable, it should identify
+concrete mismatches between prompts and generated images, link each mismatch to the relevant prompt and
+requirement, and use consistent criteria across revisions. We use a predefined checklist for diagnosis. For each
+prompt in the validation set Dval, the current program generates an image, which a vision-language model
+(VLM) [2, 27, 41] evaluates against each applicable checklist rule. If the precondition of a rule is absent from
+the prompt, the rule is marked as inapplicable rather than failed. The resulting report links each failure to its
+prompt, generated image, and rule, making the identified defects actionable. The rules are fixed throughout
+evolution so that failures can be compared consistently across iterations. The individual audits are aggregated
+into a report that summarizes the types and frequency of failures. The checklist focuses on factual requirements
+that can be assessed from an image and commonly occur in T2I prompts (see Tab. 3 in Appendix A). Fig. 2
+illustrates an example: the count and text rules pass, while the attribute rule fails because the prompt specifies a
+square rear wheel but the generated image shows a round one.
+Revision. Revision converts a diagnosis into a candidate program through problem formulation, memory
+retrieval, and local editing. The meta-agent addresses one problem at a time. It summarizes one primary
+problem in the diagnosis report and identifies the violated requirement as the revision target. If an attempt is
+rejected, the meta-agent continues to address the same target. If the number of consecutive rejected attempts
+reaches 𝐴max, the current program is diagnosed again, and a new target is selected from the refreshed report.
+Once a candidate is accepted, the updated program is diagnosed again to determine the next target.
+To avoid repeating failed edits, the meta-agent retrieves relevant records from evolution memory. It
+generates keywords describing the problem, intended change, and rationale, then retrieves the top-𝑘matching
+records. Each record contains the problem, the proposed revision, the decision, and the associated rationale or
+evaluation feedback. These records provide positive precedents, which indicate edits that worked on similar
+defects, and negative precedents, which help avoid edits that have already failed. At the end of each iteration,
+the diagnosis report, the current and candidate programs, and the decision with its rationale are appended to
+evolution memory (Fig. 2).
+Given the current program, the selected problem, and the retrieved records, the meta-agent proposes a local
+edit. Applying the edit yields the candidate e𝑃𝑘, which undergoes a syntax check for interface and grammar
+before evaluation.
+Evaluation. Evaluation serves two complementary purposes: verifying that a candidate resolves the diagnosed
+Visual Computing Lab · The Hong Kong Polytechnic University
+5 / 26
+
+
+issue and assessing how well its images match the prompts relative to those generated by the current program.
+Checklist-based diagnosis provides a useful signal for locating defects, but its judgments may be imperfect
+and are therefore insufficient on their own to confirm that the visual quality is improved. We accordingly use
+targeted verification and paired comparison, as shown in Fig. 2.
+Check 1: Targeted Verification. We first evaluate e𝑃on the validation set. An VLM verifier receives the
+diagnostic evidence and the generated images of the candidate program, then determines whether the identified
+issue has been resolved. It returns a binary decision with a brief justification.
+Check 2: 2 × 2 Paired Comparison. To compare how well the two programs satisfy prompt requirements,
+we generate images from both programs using the same prompts. For each prompt, we arrange the candidate
+and baseline images in a two-row grid, reversing their left–right positions across rows. The judge evaluates
+each row independently, considers the differences between the two images, and selects the image that better
+matches the prompt. If the candidate image is preferred in both rows, the prompt is a win. If the baseline image
+is preferred in both rows, it is a loss. If the preferences differ, it is a tie. Reversing the image positions helps
+reduce positional bias, while requiring agreement between the two evaluations increases confidence in the
+comparison outcome. We aggregate the outcomes into wins 𝑤, losses ℓ, and ties. Check 2 passes if
+𝑤> ℓ+ 𝛿,
+(3)
+where the default margin is 𝛿= 5. A candidate is accepted only if it passes both Check 1 and Check 2.
+Algo. 1 in Appendix B summarizes the whole process.
+4 Experiments
+We evaluate our Code-as-Agent on T2I generation. Sec. 4.1 describes the experimental setup and benchmarks.
+Sec. 4.2 compares Code-as-Agent with existing text-to-image methods. Sec. 4.3 analyzes the evolution process
+and resulting programs, and Sec. 4.4 examines its generalized applicability to braille image synthesis.
+4.1 Experimental Setup
+Experiment Setting. To evaluate the effectiveness of our proposed Code-as-Agent, we conduct experiments
+by applying it with two image generation backbones: (1) Qwen-Image-2.1 [57], an open-source model that
+unifies T2I generation and image editing with 7B parameters; and (2) Gemini-3.1-Flash-Image [15], a
+closed-source model developed by Google DeepMind for T2I generation and image editing, accessed through
+the API. We employ GPT-5.6-Sol [33] as both the LLM and VLM backend in the programmed agent and
+the meta-agent framework (including diagnosis, revision and evaluation). More detailed settings (including
+validation set Dval and instruction prompts in the evolution loop) can be found in Appendix C.
+Benchmarks. We evaluate Code-as-Agent on five benchmarks spanning complementary aspects of T2I
+generation. For semantic faithfulness, GenAI-Bench [26] comprises 1,600 prompts covering basic visual
+compositions and advanced reasoning, while TIFA [19] provides a complementary, fine-grained assessment
+of text-image correspondence through visual question answering. For compositional instruction following,
+we adopt T2I-CompBench [20] and GenEval++ [50], comprising 2,400 prompts across eight categories and
+280 prompts across seven categories, respectively. Beyond semantic and compositional alignment, the recent
+Qwen-Image-Bench [28] assesses visual quality, creative capabilities, and text rendering, using 1,000 prompts
+per language in Chinese and English.
+4.2 Comparison with Existing Methods
+Compared Methods. We compare our method against three groups of methods. Direct Generation makes a
+single call to the image generation backbone without agent-based refinement. It also serves as the seed program
+of our Code-as-Agent. T2I Agents include GEMS [17], VisualPrompter [46], T2I-Copilot [6], Gen-Searcher [12],
+OctoT2I [23], Qwen-PE [57] and GenClaw [51]. These methods use hand-crafted agent workflows for T2I
+generation. Evolutionary Prompt Optimization is represented by GEPA [1], a general-purpose evolutionary
+agent framework that we apply to refine T2I prompts.
+Overall Performance. Tab. 1 shows that Ours (Gemini) achieves the best average rank of 2.00, outperforming
+all three groups of methods: direct generation (3.60 for Gemini), hand-crafted T2I agents (3.00 for GenClaw,
+Visual Computing Lab · The Hong Kong Polytechnic University
+6 / 26
+
+
+Table 1. Comparison on five text-to-image benchmarks. The top three results are marked in bold red, underlined blue,
+and italic green, respectively. Lower ranks and higher scores are better.
+Method
+Gen.
+GenAI-Bench
+TIFA
+T2I-CompBench
+GenEval++
+Qwen-Image-Bench Avg. Rank ↓
+Rank ↓Score ↑Rank ↓Score ↑Rank ↓
+Score ↑Rank ↓Score ↑Rank ↓
+Score ↑
+(a) Direct Generation
+Direct (Qwen)
+Q
+12
+0.7617
+12
+0.8373
+12
+0.4452
+12
+34.64
+8
+53.03
+11.20
+Direct (Gemini) G
+2
+0.8696
+2
+0.8850
+8
+0.5443
+4
+78.57
+2
+59.91
+3.60
+(b) T2I Agents
+VisualPrompter
+F
+11
+0.7750
+10
+0.8614
+10
+0.5205
+11
+42.86
+12
+30.35
+10.80
+T2I-Copilot
+F
+7
+0.8128
+9
+0.8681
+9
+0.5238
+9
+65.36
+9
+45.19
+8.60
+Gen-Searcher
+Q
+10
+0.7871
+11
+0.8567
+11
+0.4463
+7
+67.50
+5
+56.09
+8.80
+OctoT2I
+S
+9
+0.7929
+5
+0.8768
+2
+0.5725
+10
+52.14
+11
+42.65
+7.40
+GEMS
+Z
+6
+0.8243
+7
+0.8720
+4
+0.5571
+3
+86.50
+7
+53.13
+5.40
+Qwen-PE
+Q
+5
+0.8551
+6
+0.8759
+7
+0.5519
+6
+72.50
+3
+57.84
+5.40
+GenClaw
+G
+1
+0.8746
+4
+0.8779
+5
+0.5549
+1
+92.86
+4
+57.47
+3.00
+(c) Evolutionary Prompt Optimization
+GEPA*
+Q
+8
+0.8103
+8
+0.8690
+1
+0.5849
+8
+66.43
+10
+43.14
+7.00
+(d) Ours
+Ours (Qwen)
+Q
+4
+0.8580
+3
+0.8803
+6
+0.5525
+5
+75.71
+6
+54.81
+4.80
+Ours (Gemini)
+G
+3
+0.8646
+1
+0.8863
+3
+0.5576
+2
+87.14
+1
+60.03
+2.00
+*GEPA is a general-purpose evolutionary agent framework, used here to refine text-to-image prompts.
+Generators: Z = Z-image-turbo [4]; F = FLUX.1-dev [25]; S = SANA [47] and SDXL [35] series; G = Gemini-3.1-Flash-Image; Q =
+Qwen-Image-2.1.
+the strongest agent method), and evolutionary prompt optimization (7.00 for GEPA). Our method ranks first on
+TIFA and Qwen-Image-Bench, second on GenEval++, and third on both GenAI-Bench and T2I-CompBench.
+It is the only method to rank among the top 3 on all five benchmarks, demonstrating consistently strong
+performance across the evaluated tasks rather than gains concentrated on a single benchmark. In contrast,
+GenClaw ranks first on GenAI-Bench and GenEval++ but fourth on TIFA and fifth on T2I-CompBench, while
+GEPA achieves the best T2I-CompBench score but ranks eighth or lower on the remaining benchmarks. This
+broad competitiveness is consistent with the benefits of combining fine-grained programmatic control with
+automated search over program spaces.
+Improvements over Direct Generation. Matched-backbone comparisons isolate the gains over the direct-
+generation seed. Our Qwen-based variant improves on direct Qwen generation across all five benchmarks,
+reducing the average rank from 11.20 to 4.80. Specifically, it increases GenAI-Bench from 0.7617 to 0.8580,
+TIFA from 0.8373 to 0.8803, and T2I-CompBench from 0.4452 to 0.5525. The largest gain is observed on
+GenEval++, where performance rises from 34.64 to 75.71, an improvement of 41.07. Qwen-Image-Bench also
+improves from 53.03 to 54.81. These results show that evolving the agent program can substantially improve
+performance without changing the underlying generator.
+The gains with Gemini are smaller and more selective because Gemini is already a substantially strong
+baseline. Nevertheless, our method improves its average rank from 3.60 to 2.00 and increases scores on four of
+the five benchmarks. The strength of the Gemini baseline also makes agent-based improvement nontrivial:
+GenClaw scores below direct Gemini on both TIFA (0.8779 vs. 0.8850) and Qwen-Image-Bench (57.47 vs.
+59.91), whereas our method improves both to 0.8863 and 60.03, respectively.
+Qualitative Results. Fig. 3 illustrates improved constraint adherence over direct generation. Ours (Qwen)
+correctly renders the key count and yellow tires, while Direct (Qwen) adds an extra key and colors the car body
+yellow. Ours (Gemini) avoids the extra toothbrush and chair generated by Direct (Gemini), even with long
+prompts. Our method better preserves both explicit constraints and scene details.
+We present the detailed scores of each benchmark and more visual results in Appendices D and E,
+respectively.
+4.3 Evolution Analysis
+Rapid Early Progress and Diminishing Gains. We analyze the evolution of Code-as-Agent with Qwen-Image-
+2.1 [57] on GenEval++ [50]. Fig. 4 plots best-so-far performance over 500 evolution iterations and highlights
+Visual Computing Lab · The Hong Kong Polytechnic University
+7 / 26
+
+
+Figure 3. Images produced by different methods for the same prompts.
+representative program changes. Seven of the nine record improvements occur within the first 200 iterations,
+increasing the score from 34.64 to 72.50 and accounting for 92.2% of the total gain. The remaining 300
+iterations add 3.21 points, reaching a final score of 75.71, with each of the last two improvements contributing
+less than two points. The intervals between record improvements also increase, indicating diminishing returns
+as the search progresses. A qualitatively similar trajectory is reported for GEPA [1], with substantial early
+gains followed by smaller, intermittent improvements. On the other hand, the evolution shifts from refining
+established T2I workflows, such as constraint-preserving prompt rewriting and feedback-guided editing, toward
+more targeted, diagnosis-driven interventions, exemplified by spatial repair, as shown in Fig. 4.
+New Functionality. During evolution, Code-as-Agent discovers a range of functionalities beyond those
+commonly found in the hand-designed agents, including revisions that are not ultimately retained. For example,
+the Gemini-based agent prioritizes candidate edits and limits the image editor to at most two calls per image. Its
+program comments motivate this constraint by the diminishing returns of repeated edits, which may sometimes
+degrade image quality. The example in Fig. 5 is consistent with this rationale: the result after two edits appears
+more natural than that after eight.
+The Qwen-based agent develops a structured prompt for object counting. It places the target count at
+the beginning of the prompt, assigns each instance a distinct visible position, and adds constraints to reduce
+ambiguity. As shown in Fig. 5, this decomposition improves count accuracy in the illustrated example. These
+examples show that program evolution can explore new functionalities beyond existing hand-designed workflows.
+At the same time, the discovered strategies still largely remain within the existing paradigm: they primarily
+change how call_visual_llm and generate_image are invoked and coordinated, rather than introducing
+new paradigm.
+Expressive and Fine-grained Control Flow. The evolved programs enable more expressive and fine-grained
+control over generation than a fixed sequence of tool calls. For example, the evolved Code-as-Agent (Qwen)
+program contains about 180 conditional branches, 40 for-loops, and 4 while-loops, with a maximum nesting
+depth of 7. It also increases the CFG strength for prompts that specify object counts or contain text, which are
+rarely considered by existing T2I agents. This branching and iterative structure supports decisions at multiple
+stages and levels of execution, rather than limiting control to a coarse-grained generate–verify–edit loop.
+Visual Computing Lab · The Hong Kong Polytechnic University
+8 / 26
+
+
+Figure 4. Evolution process of Code-as-Agent (Qwen).
+Figure 5. Examples of new functionalities.
+Table 2. Braille synthesis results on 259 prompts.
+Method
+Gen.
+FAIL↓CER↓
+Direct (Qwen)
+Qwen-Image-2.1
+182
+0.9648
+Direct (Gemini) Gemini-3.1-Flash-Image
+18
+0.9375
+Ours (Braille)
+Qwen-Image-2.1
+10
+0.1781
+4.4 Braille Image Synthesis
+We further evaluate whether Code-as-Agent can be generalized to a specialized image-generation task:
+synthesizing braille in natural scenes. This task is challenging for both the Qwen and Gemini generators.
+To guide evolution, we use three checks during candidate evaluation: is_braille verifies the presence of
+braille rather than ordinary text; is_natural assesses whether the braille is integrated into the scene; and
+read_braille uses BrailleQwen [21] to check the rendered characters.
+We evaluate on 259 prompts derived from the natural braille images in [21]. We report two metrics: Fail,
+the number of images that render ordinary text instead of braille, and character error rate (CER), which measures
+transcription errors in the rendered braille. Lower values are better for both metrics. The results are shown in
+Tab. 2. We see that direct generation with Qwen renders ordinary text instead of braille in 182 of the 259 cases,
+while direct generation with Gemini yields a CER of 0.9375. In contrast, Code-as-Agent (Braille) renders braille
+in nearly all cases and achieves a CER of 0.1781. These results suggest that task-specific evaluation signals
+can help Code-as-Agent adapt to specialized visual domains without manually designing a new agent workflow.
+Beyond benchmark performance, braille image synthesis is a meaningful example of accessibility-oriented
+content creation: reliable rendering of braille in natural scenes could support the design and prototyping
+of inclusive visual materials. While image-based braille does not replace tactile braille, this experiment
+points to a broader opportunity to make specialized generation tasks more accessible to creators with limited
+domain-specific tooling.
+5 Conclusion
+We presented Code-as-Agent, a framework for automatically designing T2I agents by searching over executable
+programs. Starting from a single image-generation call, a meta-agent iteratively diagnoses failures, revises
+the program, and evaluates candidate revisions, allowing both agent functionality and control flow to evolve.
+Across five benchmarks, the resulting agents outperformed hand-crafted workflows and achieved the highest
+average performance among the evaluated methods. Analysis of the evolved programs further showed that
+effective T2I agents do not need to rely on predefined tool chains: program-based search can develop targeted
+capabilities and orchestration strategies suited to the underlying generator.
+Limitations. Evolutionary search depends on reliable evaluation, which is challenging for T2I synthesis.
+Code-as-Agent mitigates this challenge through single-image profiling, pairwise image comparison, and
+Visual Computing Lab · The Hong Kong Polytechnic University
+9 / 26
+
+
+evaluation over multiple prompts. Nevertheless, VLM judgments can be noisy, and the evaluation set remains
+limited in size. Noisy judgments may favor revisions with little genuine benefit, while a small evaluation set
+may lead to overfitting to its prompts. Training an evaluation model specifically for T2I tasks and expanding the
+evaluation set could help reduce judgment noise and mitigate overfitting to a small set of prompts.
+LLM Usage Statement
+Large language models were used both as components of the proposed system and as writing assistance.
+System components.
+Code-as-Agent uses an LLM-based meta-agent (GPT-5.6-Sol) to diagnose failures,
+revise agent programs, and coordinate evaluation. Depending on their design, the evolved programs may also
+invoke models for prompt rewriting and image assessment. These model calls are part of the method under
+study. The models and their roles are described in Sec. 3 and Sec. 4.1.
+Writing assistance.
+The authors used ChatGPT (GPT-6.1-Sol) to assist with language editing and to improve
+the clarity and organization of the manuscript. It was not used to generate figures, design or formulate scientific
+claims. The authors carefully reviewed and verified all technical statements, numerical results, and citations,
+and take full responsibility for the content and conclusions of this work.
+Visual Computing Lab · The Hong Kong Polytechnic University
+10 / 26
+
+
+Appendix to
+“Code-as-Agent: A Meta-Agent Automatically Evolving
+T2I Agents as Executable Programs”
+This appendix provides the following materials:
+A The diagnosis checklist (please refer to Sec. 3.3 of the main paper);
+B The meta-agent evolution algorithm (please refer to Sec. 3.3 of the main paper);
+C The experimental setup and evolution prompts (please refer to Sec. 4.1 of the main paper);
+D Detailed benchmark results (please refer to Sec. 4.2 of the main paper);
+E Additional visual results (please refer to Sec. 4.2 of the main paper);
+A Diagnosis Checklist
+The diagnosis stage uses a fixed checklist to identify factual errors in generated images. Table 3 lists the criteria
+that target prompt requirements that the text-to-image models may fail to satisfy.
+Table 3. Fixed criteria used to diagnose generated images across validation prompts. A criterion is marked inapplicable
+when the prompt does not specify the corresponding requirement.
+Criterion
+What is evaluated
+Objects
+Presence of each requested object
+Counts
+Exact number of instances of each requested object
+Attributes
+Correct color, shape, material, and size of each object
+Spatial relations
+Requested relations, such as left of, above, next to, in front of, and inside
+Actions
+Requested actions and the objects or people involved
+Part–whole relations
+Requested parts and their association with the correct objects (e.g., “the
+handle of the cup”)
+Negation
+Absence of explicitly excluded objects or features (e.g., “no hat”)
+Text
+Presence and correct spelling of requested text
+Visual defects
+Extra or missing limbs, fused or distorted objects, broken or repeated
+textures, severe blur, and visible artifacts
+B Evolution Loop Algorithm
+Algorithm 1 summarizes the evolution loop described in Sec. 3.3. Its inputs are a seed program 𝑃1, a validation
+set Dval, a fixed rule set R, and an iteration budget 𝐾max. The algorithm maintains the current program 𝑃, its
+diagnosis report 𝐷, and an evolution memory M, which is initially empty. After a number of 𝐴max consecutive
+candidate rejections, the diagnosis is refreshed. The revision step consults M to avoid repeating unsuccessful
+attempts to address a diagnosed issue.
+C Experimental Setup
+We use GPT-5.6-sol to construct the validation set Dval, generating 100 prompts in the styles of five benchmarks
+(20 per benchmark). We set the iteration budget to 𝐾max = 500 and refresh the diagnosis after 𝐴max = 5
+Visual Computing Lab · The Hong Kong Polytechnic University
+11 / 26
+
+
+Algorithm 1: Meta-agent of Code-as-Agent
+Input: Seed program 𝑃1; validation set Dval; rule set R; iteration budget 𝐾max; refresh interval 𝐴max;
+margin 𝛿
+Output: Selected program 𝑃★
+1 𝑃←𝑃1;
+𝐷←∅;
+M ←∅;
+𝑛rej ←0;
+2 for 𝑘←1 to 𝐾max do
+// Diagnosis
+3
+if 𝐷= ∅or 𝑛rej ≥𝐴max then
+4
+𝐷←diagnose(𝑃, Dval, R);
+5
+𝑛rej ←0;
+// Revision
+6
+e𝑃𝑘←revise(𝑃, 𝐷, M);
+// Evaluation
+7
+𝑎𝑐𝑐𝑒𝑝𝑡←false;
+8
+if syntaxcheck( e𝑃𝑘, Dval) then
+9
+𝑟𝑒𝑠𝑜𝑙𝑣𝑒𝑑←check1( e𝑃𝑘, 𝐷, Dval);
+10
+if 𝑟𝑒𝑠𝑜𝑙𝑣𝑒𝑑then
+11
+(𝑤, ℓ) ←check2( e𝑃𝑘, 𝑃, Dval);
+12
+𝑎𝑐𝑐𝑒𝑝𝑡←(𝑤> ℓ+ 𝛿);
+13
+M ←M ∪{⟨𝑃, 𝐷, e𝑃𝑘, 𝑎𝑐𝑐𝑒𝑝𝑡⟩};
+14
+if 𝑎𝑐𝑐𝑒𝑝𝑡then
+15
+𝑃←e𝑃𝑘;
+𝐷←∅;
+𝑛rej ←0;
+16
+else
+17
+𝑛rej ←𝑛rej + 1;
+18 𝑃★←𝑃;
+19 return 𝑃★;
+consecutive rejected revisions. A complete evolution run requires approximately 4,000 GPU-hours (NVIDIA
+A800) with Qwen-Image-2.1 and 250 hours with Gemini 3.1 Flash Image.
+We provide the prompts used at each stage of the evolution loop. The diagnosis prompts are as follows.
+You are an evaluator of text-to-image generation. Given a text prompt and one generated image, assess
+how well the image satisfies the prompt on each of the nine aspects below.
+For each aspect, return exactly one of:
+- "OK": The relevant requirement is visibly satisfied.
+- "FAIL: <short symptom>": The image clearly violates the requirement. State the visible mismatch in
+one short clause.
+- "NA": The prompt specifies no requirement for this aspect.
+Assess only requirements stated or directly implied by the prompt. Do not infer additional
+requirements. If the image is ambiguous, do not mark an aspect as FAIL unless the mismatch is clear.
+Aspects:
+- "objects": Whether the requested objects are present.
+- "counts": Whether explicitly requested numbers of objects are correct.
+- "attributes": Whether requested colors, shapes, materials, and sizes belong to the correct objects.
+- "spatial": Whether requested spatial relationships are correct.
+- "actions": Whether requested actions are depicted with the correct participants.
+- "part_whole": Whether requested parts belong to the correct objects.
+- "negation": Whether explicitly excluded objects or features are absent.
+- "text": Whether requested visible text is present and spelled correctly.
+- "defects": Whether the image has visible generation defects, such as distorted objects, anatomical
+errors, artifacts, or severe blur. Use "OK" if no such defects are apparent; otherwise use "FAIL: <
+short symptom>".
+Return only a valid JSON object. The "aspects" object must contain all nine keys, and "summary" must
+Visual Computing Lab · The Hong Kong Polytechnic University
+12 / 26
+
+
+be a one-line overall judgment. Do not include Markdown or any text outside the JSON object.
+Example:
+{
+"aspects": {
+"objects": "OK",
+"counts": "FAIL: four oranges shown instead of three",
+"attributes": "NA",
+"spatial": "NA",
+"actions": "NA",
+"part_whole": "NA",
+"negation": "NA",
+"text": "NA",
+"defects": "OK"
+},
+"summary": "The image mostly follows the prompt, but it shows four oranges instead of three."
+}
+Prompt: <...>
+Image: <...>
+In the revision stage, we first use the following prompts to identify the primary problem.
+You are analyzing the quality of images generated by the current version of T2IAgent. Identify the
+single most important problem to address in the next revision.
+Use the diagnosis reports below as your primary evidence. Consider both the severity of each problem
+and how often it occurs across
+images. Select one concrete problem; do not combine unrelated
+problems. Count an image as affected only when its report provides evidence for that problem. The
+denominator is the number of images covered by the reports.
+Return exactly one valid JSON object with the following structure:
+{
+"primary": {
+"aspect": "counts",
+"description": "3 of 10 images show an incorrect object count (30%)."
+}
+}
+The "aspect" value must be one of: "objects", "counts", "attributes", "spatial", "actions", "
+part_whole", "negation",
+"text", or "defects". The description must identify the concrete problem
+and state its frequency when supported by the reports. Return no text outside the JSON object.
+Diagnosis Reports: <...>
+We then use the following prompts to revise the code.
+You are a senior researcher in text-to-image generation. Improve the current T2IAgent through one
+targeted code revision. The revision must address the primary problem, have a clear causal rationale,
+and avoid repeating unsuccessful changes documented in the revision history.
+# Code Contract
+def T2IAgent(prompt: str) -> str
+T2IAgent receives a raw text prompt and returns the path to one final image. It may generate or edit
+intermediate images. Helper functions, classes, constants, and control flow are allowed, but T2IAgent
+must remain defined and callable by the runtime.
+# Available Primitives
+The following primitives are already available; no import is needed.
+- call_visual_llm(instruction, image=None) -> str
+Without image, it returns a text response to the instruction. With image=<path>, it answers questions
+about that image. Its return value is a string: use its text content, not its object representation.
+- generate_image(prompt, image=None, output_path=’’, numinferencesteps=40, width=1024, height=1024,
+truecfgscale=1.0, negativeprompt=’’) -> str
+Without image, it generates an image from text. With image=<single image path>, it edits that image
+Visual Computing Lab · The Hong Kong Polytechnic University
+13 / 26
+
+
+and returns a new image path; the input image is not overwritten. Calls to either primitive are
+unrestricted. The generation defaults are numinferencesteps=40, width=height=1024, and truecfgscale
+=1.0. A non-empty negativeprompt enables CFG.
+# Libraries and Runtime
+The Python standard library and PIL, NumPy, OpenCV, and scikit-image packages are available. Modules
+that access the operating system, spawn processes, or open sockets are blocked (e.g., os, sys,
+subprocess, socket, ctypes, pickle, importlib).
+# Revision Task
+Consider plausible changes to arguments, processing stages, control flow, or implementation
+complexity. Compare candidate changes against the primary problem and revision history. Select the
+single change with the clearest expected benefit. Do not introduce unrelated changes or repeat a
+previously unsuccessful approach without a substantive difference.
+# Edit Constraints
+Submit exactly one operation: "add", "delete", or "modify". It must affect one contiguous range of
+lines in the current program. The resulting code must be valid Python, must still define T2IAgent,
+and must call generate_image(...) from within T2IAgent. Current-program lines are labeled as "L12|
+code". The label is not part of the code. Use these labels for start and end; both line numbers are
+1-based and inclusive.
+- "modify": replace lines start through end with replace.
+- "delete": remove lines start through end; replace must be "".
+- "add": insert replace after an existing line; set start=end to that line’s number.
+For every operation, expect must be the complete code content of line start, copied exactly as shown
+to the right of "|",
+including indentation but excluding the line-number prefix. Use only the
+Current Program to determine line numbers and expect; code in the revision history is not line-
+numbered. replace must contain code only, without line-number prefixes. Change a complete semantic
+unit where feasible. Do not submit a no-op or make additional edits outside the specified range.
+# Output
+Return only one valid JSON object, with no Markdown or text outside it:
+{
+"problem": "Primary problem and its aspect",
+"op": "modify",
+"start": 12,
+"end": 15,
+"expect": "exact content of line 12",
+"reason": "Why this change should address the problem and how it differs from relevant failed
+attempts"
+}
+Primary Problem: <...>
+Revision History: <...>
+Current Program: <...>
+In the evaluation stage, we use the following prompts for Check1.
+You are evaluating whether a candidate revision has addressed the primary problem identified before
+the revision.
+You are given:
+- PRIMARY: the previously diagnosed primary problem.
+- BEFORE: diagnosis reports for images generated by the previous program.
+- AFTER: diagnosis reports for images generated by the candidate program.
+Compare the BEFORE and AFTER reports with respect to the specific problem described in PRIMARY.
+Consider both whether the problem still appears and whether the candidate introduces similar failures
+elsewhere. Use the reports as evidence; do not assume that every failure under the same aspect
+refers to the same problem.
+Decide whether the primary problem has been meaningfully addressed. If the reports do not provide
+sufficient evidence to establish this, set "solved" to false and explain the uncertainty.
+Return only one valid JSON object:
+Visual Computing Lab · The Hong Kong Polytechnic University
+14 / 26
+
+
+{
+"solved": true,
+"reason": "One concise sentence explaining the judgment based on the reports."
+}
+Primary Problem: <...>
+Before Reports: <...>
+After Reports: <...>
+The following prompts are used for Check2.
+You are evaluating text-to-image fidelity. Compare each generated image with the prompt that produced
+it.
+The supplied image has two rows. Each row contains a LEFT panel and a RIGHT panel. Treat the rows as
+independent comparisons: for each row, decide which panel better matches the prompt. The two rows may
+receive the same or different verdicts.
+For each row, examine the prompt-relevant aspects: requested objects, exact counts, attributes and
+their assignment to objects, spatial relations, actions and interactions, part-whole relations and
+comparisons, exclusions, and in-image text. Also note visible generation defects that affect the
+depicted content.
+Base the verdict primarily on fidelity to the prompt. Give substantial weight to missing or extra
+objects, wrong counts, forbidden content, and attributes assigned to the wrong objects. Do not prefer
+a panel merely because it is more aesthetically pleasing or detailed. When prompt fidelity is
+comparable, visible generation defects may decide the comparison.
+Choose "Left" or "Right" when there is a discernible difference relevant to the judgment, even if
+both panels have errors. Choose "Equal" only when neither panel has a reliably identifiable advantage
+. Do not use panel position or row number as evidence.
+Return exactly one valid JSON object with:
+- "differences": a list of short statements describing the differences relevant to your verdicts.
+Each statement should name the aspect and identify the applicable row and panels. Omit aspects with
+no relevant difference.
+- "results": exactly two values, one for Row 1 and one for Row 2. Each must be "Left", "Right", or "
+Equal".
+- "reasons": exactly two short explanations, aligned with"results" and supported by "differences".
+Return no Markdown or other text outside the JSON object.
+{
+"differences": [
+"Row 1: Left shows three apples in the bowl; Right shows four.",
+"Row 2: Left shows red apples in a blue bowl; Right shows blue apples in a red bowl."
+],
+"results": ["Left", "Left"],
+"reasons": [
+"Left matches the requested number of apples.",
+"Left assigns the requested colors to the correct objects."
+]
+}
+Prompt: <...>
+Image: <...>
+D Benchmark Details
+Tables 4, 5, 6, 7, and 8 report sub-metric results for TIFA [19], GenAI-Bench [26], T2I-CompBench [20],
+GenEval++ [50], and Qwen-Image-Bench [28], respectively. Code-as-Agent (Gemini) ranks among the top
+three methods on most sub-metrics.
+Visual Computing Lab · The Hong Kong Polytechnic University
+15 / 26
+
+
+Table 4. Sub-item results on TIFA. The top three results are marked in bold red, underlined blue, and italic green,
+respectively. Lower ranks and higher scores are better.
+Method
+Gen. Object Animal/
+Human
+Attr. Activity Spatial Location Color Count Food Material Other Shape Rank↓Overall↑
+(a) Direct Generation
+Direct (Qwen)
+Q
+0.846
+0.833 0.811
+0.836
+0.820
+0.868 0.885 0.851 0.846
+0.894 0.807 0.827
+12
+0.8373
+Direct (Gemini) G
+0.884
+0.882 0.856
+0.885
+0.858
+0.905 0.907 0.895 0.889
+0.908 0.878 0.878
+2
+0.8850
+(b) T2I Agents
+VisualPrompter F
+0.866
+0.859 0.827
+0.861
+0.841
+0.889 0.892 0.881 0.880
+0.895 0.825 0.832
+10
+0.8614
+T2I-Copilot
+F
+0.868
+0.861 0.840
+0.862
+0.848
+0.887 0.891 0.880 0.886
+0.874 0.854 0.830
+9
+0.8681
+Gen-Searcher
+Q
+0.857
+0.853 0.828
+0.850
+0.836
+0.874 0.889 0.867 0.857
+0.868 0.842 0.848
+11
+0.8567
+OctoT2I
+S
+0.878
+0.877 0.842
+0.877
+0.842
+0.897 0.904 0.893 0.890
+0.903 0.859 0.901
+5
+0.8768
+GEMS
+Z
+0.869
+0.868 0.834
+0.868
+0.834
+0.885 0.897 0.881 0.888
+0.906 0.865 0.869
+7
+0.8720
+Qwen-PE
+Q
+0.874
+0.875 0.848
+0.873
+0.852
+0.894 0.900 0.890 0.890
+0.870 0.858 0.888
+6
+0.8759
+GenClaw
+G
+0.875
+0.875 0.848
+0.879
+0.843
+0.900 0.908 0.894 0.883
+0.901 0.849 0.872
+4
+0.8779
+(c) Evolutionary Prompt Optimization
+GEPA*
+Q
+0.869
+0.863 0.841
+0.866
+0.851
+0.889 0.897 0.887 0.872
+0.885 0.856 0.855
+8
+0.8690
+(d) Ours
+Ours (Qwen)
+Q
+0.881
+0.879 0.850
+0.877
+0.849
+0.901 0.910 0.890 0.895
+0.904 0.876 0.869
+3
+0.8803
+Ours (Gemini)
+G
+0.884
+0.880 0.856
+0.881
+0.859
+0.907 0.908 0.901 0.901
+0.905 0.870 0.885
+1
+0.8863
+E Additional Visual Results
+Figures 6 and 7 show additional examples generated by Code-as-Agent with Gemini and Qwen, respectively,
+across a range of image aspect ratios and styles. The corresponding prompts are listed below in figure order:
+1.“An elderly fisherman wearing a weathered woven straw hat stands on a wooden dock in late golden hour.
+The sun sits low and directly behind him, so his face falls into soft warm shadow and only the edge of the
+straw brim and the line of his shoulders catch a thin golden rim of backlight; the whole scene is bathed in
+warm amber light under a warm amber sky. Deep wrinkles and sun-tanned skin with visible pores read
+inside the shadowed face. Behind him the turquoise sea is thrown far out of focus into soft turquoise
+bokeh — colour and light only, no visible waves, no boats, no far shore.”
+2.“A long kitchen counter in a bright Scandinavian home. LEFT: a wooden cutting board with a chef’s knife
+and a copper kettle. CENTER: a gas hob with a cast-iron pan. RIGHT: a row of copper pots hanging on
+a rail above a white farmhouse sink. Morning daylight from a large window on the left casts long soft
+shadows across the countertop. Real wood grain, brushed steel, ceramic tile texture. Rich natural color.”
+3.“A long reading room in an old university library, seen side-on from eye level so the whole room reads as
+a horizontal band. ONE continuous oak table runs straight across the frame from the left edge to the
+right edge, parallel to the picture plane and close to the viewer, its full length visible in a single sweep; no
+table recedes into the depth and no second row of tables stands behind it. Brass reading lamps sit evenly
+spaced along that table, tall arched windows line the far wall behind it. Completely empty of people,
+every chair pushed in, dust visible in slanting afternoon light. Warm wood tones, realistic paper and
+leather textures.”
+4.“A fluffy orange tabby cat sitting upright on a weathered wooden windowsill of an old bookshop, its tail
+curled tightly around its front paws with the tip wrapped over them. Late afternoon light rakes across
+worn book spines stacked beside it. On the glass pane beside the cat, a small hand-painted enamel sign
+reads exactly: BOOKS — capital B, O, O, K, S, five plain white letters, slightly chipped, on a dark enamel
+plate. The street beyond the glass falls softly out of focus. Natural window light, fine dust motes, realistic
+fur detail, muted warm color grade.”
+5.“A narrow alley in a rainy city at night. Wet asphalt mirroring magenta and cyan neon signage: strong
+cyan signage on the left wall and strong magenta on the right, both reflected in the wet ground so the
+pavement carries two distinct colour pools. A lone figure with a clear umbrella walks away from the
+camera. Steam rises from a street vent. Realistic wet reflections, deep blacks with saturated magenta and
+cyan highlights.”
+Visual Computing Lab · The Hong Kong Polytechnic University
+16 / 26
+
+
+Table 5. Sub-item results on GenAI-Bench. The top three results are marked in bold red, underlined blue, and italic
+green, respectively. Lower ranks and higher scores are better.
+Basic Compositions
+Advanced Compositions
+Method
+Gen. Object
+Attr. Scene Spa. Rel. Act. Rel. Part Rel. Count Comp.
+Diff.
+Neg. Univ. Rank↓Overall↑
+(a): Direct Generation
+Direct (Qwen)
+Q
+0.864 0.879 0.884
+0.875
+0.863
+0.885 0.766
+0.749 0.783 0.500 0.711
+12
+0.7617
+Direct (Gemini) G
+0.932 0.935 0.941
+0.937
+0.928
+0.943 0.872
+0.826 0.873 0.734 0.810
+2
+0.8696
+(b): T2I Agents
+VisualPrompter F
+0.878 0.886 0.888
+0.882
+0.872
+0.886 0.770
+0.743 0.791 0.534 0.719
+11
+0.7750
+T2I-Copilot
+F
+0.867 0.891 0.908
+0.886
+0.886
+0.890 0.817
+0.772 0.797 0.669 0.758
+7
+0.8128
+Gen-Searcher
+Q
+0.834 0.843 0.873
+0.858
+0.842
+0.832 0.795
+0.761 0.801 0.656 0.721
+10
+0.7871
+OctoT2I
+S
+0.915 0.902 0.902
+0.906
+0.891
+0.902 0.806
+0.779 0.817 0.516 0.733
+9
+0.7929
+GEMS
+Z
+0.903 0.912 0.916
+0.914
+0.906
+0.921 0.843
+0.811 0.852 0.602 0.786
+6
+0.8243
+Qwen-PE
+Q
+0.927 0.924 0.927
+0.924
+0.920
+0.928 0.854
+0.803 0.850 0.724 0.803
+5
+0.8551
+GenClaw
+G
+0.926 0.938 0.942
+0.940
+0.933
+0.937 0.879
+0.824 0.870 0.753 0.813
+1
+0.8746
+(c): Evolutionary Prompt Optimization
+GEPA*
+Q
+0.914 0.906 0.908
+0.908
+0.898
+0.908 0.816
+0.779 0.815 0.584 0.750
+8
+0.8103
+(d): Ours
+Ours (Qwen)
+Q
+0.922 0.928 0.935
+0.928
+0.924
+0.931 0.856
+0.810 0.859 0.726 0.787
+4
+0.8580
+Ours (Gemini)
+G
+0.928 0.933 0.933
+0.937
+0.929
+0.938 0.867
+0.820 0.862 0.723 0.810
+3
+0.8646
+6.“A real workshop. LEFT THIRD: a sleek white humanoid robot with a dark visor sits at a wooden desk,
+its articulated fingers typing on a mechanical keyboard; an open laptop in front of it glows with dense
+green source code. CENTER AND RIGHT: the code does not stay on the screen — a continuous thin
+stream of thousands of tiny luminous green characters lifts off the screen and flows upward into the air,
+still visibly connected to the laptop. Those characters assemble in mid-air into huge three-dimensional
+floating words, spelling exactly: Code-as-Agent, capital C, lowercase ode, hyphen, lowercase as, hyphen,
+capital A, lowercase gent. Each letter is a fine lattice of hundreds of tiny two-to-three-pixel code glyphs,
+like six-point type magnified a hundred times, so every letter looks woven from thread-like type with
+visible gaps between the glyphs, softly self-illuminated and slowly drifting. At the bottom centre of the
+floating word, a small white paper slip with faint handwriting is being drawn up into the letters; at the
+right edge the same paper slip emerges already transformed into a glossy photograph of a mountain lake,
+the photo still trailing a few green characters. Warm desk lamp on the left, cool green glow in the centre,
+dark workshop background with soft haze, volumetric light.”
+7.“A steaming bowl of tonkotsu ramen on a dark wooden counter. A halved soft-boiled egg, folded slices of
+chashu pork draped over one another, a nori sheet, chopped scallions, visible steam rising through a
+single warm shaft of side light, glistening broth surface. Only the front rim of the bowl, the egg and the
+pork are sharp; the far edge of the bowl and the background fall into soft darkness. Rich warm highlights,
+dark background.”
+8.“At blue hour, a dense modern skyline seen from a drone, thousands of lit windows, a river winding
+through the centre reflecting the towers, thin haze near the horizon. Glass-smooth water with no visible
+ripples or wave texture, realistic city glow.”
+9.“A red fox standing alert on fresh snow in a birch forest at dawn. The low sun sits directly behind
+the animal, rimming every strand of its winter coat in warm gold, while the body itself reads as a
+near-silhouette — the lit side no more than a thin gold edge, the torso and head sunk in deep shadow;
+breath fogs in the freezing air as a visible white plume from the muzzle, one ear turned. Bare birches
+dissolve into luminous haze behind, snow crust catching sparkles.”
+10.“Oil painting on stretched linen of a classical Dutch still life: a hand-thrown dark clay jug, exactly two
+lemon halves with their cut sides turned toward the viewer, and a crumpled linen cloth on a scrubbed
+wooden table, lit by a single hard light from a narrow window at upper left. The table holds only these
+three things — the jug, the two lemon halves and the cloth; there is no whole fruit, no third half and
+no other citrus anywhere in the picture. Everything outside the light sinks into deep glazed shadow.
+Visual Computing Lab · The Hong Kong Polytechnic University
+17 / 26
+
+
+Table 6. Sub-item results on T2I-CompBench. The top three results are marked in bold red, underlined blue, and italic
+green, respectively. Lower ranks and higher scores are better.
+Method
+Gen. Color Shape Texture Spatial
+3D
+Spatial Non-spatial Numeracy Complex Rank↓Overall↑
+(a) Direct Generation
+Direct (Qwen)
+Q
+0.647 0.460
+0.674
+0.208
+0.328
+0.305
+0.530
+0.409
+12
+0.4452
+Direct (Gemini) G
+0.856 0.608
+0.719
+0.442
+0.390
+0.305
+0.615
+0.420
+8
+0.5443
+(b) T2I Agents
+VisualPrompter F
+0.778 0.550
+0.683
+0.392
+0.419
+0.306
+0.620
+0.416
+10
+0.5205
+T2I-Copilot
+F
+0.784 0.569
+0.713
+0.356
+0.418
+0.304
+0.616
+0.430
+9
+0.5238
+Gen-Searcher
+Q
+0.692 0.518
+0.600
+0.291
+0.308
+0.297
+0.504
+0.359
+11
+0.4463
+OctoT2I
+S
+0.843 0.623
+0.731
+0.572
+0.392
+0.319
+0.675
+0.425
+2
+0.5725
+GEMS
+Z
+0.839 0.588
+0.735
+0.462
+0.407
+0.291
+0.719
+0.416
+4
+0.5571
+Qwen-PE
+Q
+0.792 0.576
+0.700
+0.523
+0.433
+0.306
+0.681
+0.404
+7
+0.5519
+GenClaw
+G
+0.838 0.592
+0.719
+0.494
+0.391
+0.303
+0.687
+0.415
+5
+0.5549
+(c) Evolutionary Prompt Optimization
+GEPA*
+Q
+0.836 0.846
+0.724
+0.484
+0.425
+0.308
+0.633
+0.423
+1
+0.5849
+(d) Ours
+Ours (Qwen)
+Q
+0.839 0.614
+0.738
+0.446
+0.401
+0.310
+0.675
+0.397
+6
+0.5525
+Ours (Gemini)
+G
+0.859 0.616
+0.724
+0.477
+0.409
+0.309
+0.636
+0.432
+3
+0.5576
+Thick impasto builds the clay shoulder’s high light, wet-on-wet blending carries the lemon pulp, visible
+brushstrokes, and a fine network of hairline craquelure cracking across the dark background and over the
+jug’s shoulder. Warm umber, ochre and olive palette, varnish depth.”
+11.“Loose watercolor painting on cold-press paper of a corner cafe in an old European town on a quiet
+morning. Wet-on-wet washes carry the daylight and the plaster facade; small round tables, wicker chairs
+and one waiter are suggested with a few confident ink lines; a bicycle leans against the wall. No lettering,
+no shop sign, no readable text anywhere in the picture. Granulation and blooms where ochre meets
+cobalt, untouched white paper reading as sunlight, crisp brush edges against soft washes, visible paper
+texture.”
+12.“Graphite pencil drawing on textured drawing paper of a small vintage wind-up tin robot standing
+on a weathered windowsill, facing the rain-streaked glass. Cross-hatched shading builds the robot’s
+cylindrical body, the riveted seams, the jointed arms and the small key at its back; its one round lens
+eye holds a single hard specular highlight. Fine parallel hatching describes the window frame and the
+rain running down the pane. Deep graphite blacks sit behind the robot, while the world outside the
+glass stays a pale bright grey — an overcast daylight beyond the window, no black areas outside the
+pane. Hand-drawn throughout: visible pencil strokes, smudged graphite for the atmosphere, paper tooth
+showing through the lighter areas, no colour anywhere.”
+13.“Cel-shaded illustration of a dragonfly resting on a blade of grass at dawn, anime art style. Clean black
+line work defines the wings, thorax and the segmented abdomen; flat colour fills with a single hard-edged
+shadow tone per surface; the compound eyes are rendered as glossy curved highlights; dew drops read as
+simple bright ellipses; the grass blade is reduced to two or three single confident brush strokes. Saturated
+teal and amber against a soft gradient sky, dramatic rim light along the wing edges, crisp cel boundaries
+with no soft shading except in the distant background haze.”
+14.“Copperplate etching with aquatint of a worn 1970s rangefinder camera resting on a wooden desk, seen
+from a three-quarter top-down view. Fine cross-hatched lines, densely and regularly engraved with a
+burin, describe the chrome edges and the leatherette grain; fine aquatint grain fills the sky and builds
+the shadow beneath the body and the coiled strap; the lens element is left nearly blank for one hard
+specular highlight. Sepia-black ink on warm cream laid paper, visible plate mark, slight ink variability
+from hand-pulling, restrained but unmistakably engraved hatching.”
+Visual Computing Lab · The Hong Kong Polytechnic University
+18 / 26
+
+
+Table 7. Sub-item results on GenEval++. The top three results are marked in bold red, underlined blue, and italic green,
+respectively. Lower ranks and higher scores are better.
+Method
+Gen. Color Count Color/
+Count
+Color/
+Pos
+Pos/
+Count
+Pos/
+Size Multi-Count Rank↓Overall↑
+(a): Direct Generation
+Direct (Qwen)
+Q
+47.5
+20.0
+17.5
+47.5
+27.5 57.5
+25.0
+12
+34.64
+Direct (Gemini) G
+95.0
+70.0
+85.0
+70.0
+65.0 75.0
+90.0
+4
+78.57
+(b): T2I Agents
+VisualPrompter F
+42.5
+65.0
+30.0
+40.0
+30.0 57.5
+35.0
+11
+42.86
+T2I-Copilot
+F
+70.0
+65.0
+57.5
+77.5
+55.0 85.0
+47.5
+9
+65.36
+Gen-Searcher
+Q
+90.0
+60.0
+72.5
+50.0
+55.0 70.0
+75.0
+7
+67.50
+OctoT2I
+S
+67.5
+62.5
+37.5
+72.5
+40.0 50.0
+35.0
+10
+52.14
+GEMS
+Z
+89.0
+92.0
+91.5
+87.0
+74.5 84.5
+87.0
+3
+86.50
+Qwen-PE
+Q
+85.0
+62.5
+67.5
+92.5
+77.5 85.0
+37.5
+6
+72.50
+GenClaw
+G
+92.5
+97.5
+90.0
+87.5
+95.0 92.5
+95.0
+1
+92.86
+(c): Evolutionary Prompt Optimization
+GEPA*
+Q
+77.5
+42.5
+62.5
+82.5
+62.5 62.5
+75.0
+8
+66.43
+(d): Ours
+Ours (Qwen)
+Q
+90.0
+75.0
+50.0
+87.5
+67.5 90.0
+70.0
+5
+75.71
+Ours (Gemini)
+G
+90.0
+92.5
+92.5
+87.5
+75.0 85.0
+87.5
+2
+87.14
+15.“A white ceramic cup of black coffee on a dark slate surface, a sprig of dried lavender lying beside it. One
+hard key light from the upper left with a broad soft fill: the glaze carries a crisp specular streak, and the
+coffee surface holds a single soft rectangular window reflection — the bright shape of a window clearly
+readable on the dark liquid. Thin steam rises and catches the light. A seamless charcoal backdrop falls
+off into black and a subtle rim light separates the cup’s lip from the shadow. True-to-life texture: a
+delicate network of fine crazing, hairline cracks, running across the glaze; individual dried buds on the
+lavender stems; faint dust; neutral colour.”
+16.“Pixel art landscape in a classic 16-bit adventure game style, wide panoramic view. Layered mountain
+ranges receding into atmospheric haze, a winding river cutting through a dense pixel forest, small clusters
+of trees in varied greens, a wooden bridge crossing the water, tiny birds as two-pixel silhouettes in
+the sky — each bird exactly one dark pixel pair, never larger, a few cottages with warm lit windows.
+Limited palette of about 24 colours, deliberate dithering for gradients, crisp nearest-neighbor pixels, no
+anti-aliasing. Retro game aesthetic, dense detail packed into the pixel grid.”
+17.“Ink wash painting on rice paper of a Chinese Jiangnan water town at dusk, wide panoramic composition.
+Wet ink washes build the whitewashed walls and dark tiled eaves in graded greys; a stone arch bridge
+spans the canal in dry-brush texture; willow branches trail down in loose calligraphic strokes; a few
+wooden sampans are moored along the bank; red paper lanterns provide the only spot of colour. Ink
+bleeds and pools into the paper, density varying from dense black to pale wash, with deliberate empty
+space left as mist between the roofs.”
+Figure 8 further compares Direct (Qwen), Direct (Gemini), and Code-as-Agent (Braille) on braille image
+generation. Direct (Qwen) renders ordinary text instead of braille, while Direct (Gemini) produces braille-like
+dot patterns, which are however invalid braille characters. Code-as-Agent (Braille) correctly renders the
+requested string “code-as-agent” in braille.
+Visual Computing Lab · The Hong Kong Polytechnic University
+19 / 26
+
+
+Table 8. Sub-item results on Qwen-Image-Bench. The top three results are marked in bold red, underlined blue, and
+italic green, respectively. Lower ranks and higher scores are better.
+Method
+Gen. Quality Aesthetics Alignment Real-world
+Fidelity
+Creative
+Generation Rank↓Overall↑
+(a) Direct Generation
+Direct (Qwen)
+Q
+53.40
+54.54
+52.62
+50.90
+53.52
+8
+53.03
+Direct (Gemini) G
+54.48
+61.95
+62.17
+55.01
+65.65
+2
+59.91
+(b) T2I Agents
+VisualPrompter F
+42.67
+34.54
+19.27
+35.81
+15.90
+12
+30.35
+T2I-Copilot
+F
+48.19
+51.49
+44.81
+41.23
+38.30
+9
+45.19
+Gen-Searcher
+Q
+55.01
+57.27
+56.45
+52.21
+58.86
+5
+56.09
+OctoT2I
+S
+47.29
+43.84
+42.60
+42.46
+32.75
+11
+42.65
+GEMS
+Z
+51.49
+55.24
+54.14
+48.00
+54.59
+7
+53.13
+Qwen-PE
+Q
+55.26
+60.49
+58.17
+51.95
+62.03
+3
+57.84
+GenClaw
+G
+53.10
+59.19
+59.67
+52.63
+62.41
+4
+57.47
+(c) Evolutionary Prompt Optimization
+GEPA*
+Q
+43.54
+45.82
+44.55
+40.87
+36.95
+10
+43.14
+(d) Ours
+Ours (Qwen)
+Q
+50.94
+54.36
+56.03
+52.47
+54.97
+6
+54.81
+Ours (Gemini)
+G
+54.43
+63.17
+61.73
+55.65
+65.69
+1
+60.03
+Visual Computing Lab · The Hong Kong Polytechnic University
+20 / 26
+
+
+Figure 6. Visual examples of our Code-as-Agent (Gemini).
+Visual Computing Lab · The Hong Kong Polytechnic University
+21 / 26
+
+
+Figure 7. Visual examples of our Code-as-Agent (Qwen).
+Figure 8. Visual comparison in braille generation. The prompt is “A white paper slip lying flat on a light-colored wooden
+table, top-down view. In the center of the slip, the text ’code-as-agent’ is written in raised Braille dots. Only the raised
+Braille dot pattern should be visible in the image; no readable ordinary text, letters, or digits may appear, and the Braille
+content must not be spelled out with ordinary letters.” Only Code-as-Agent (Braille) generate the right braille characters:
+r r
+r
+r r
+r rr
+r r
+r r
+r
+rr
+r
+r r
+r
+rr rr
+r r
+r
+r
+rr
+rr
+rr .
+Visual Computing Lab · The Hong Kong Polytechnic University
+22 / 26
+
+
+References
+[1] Lakshya A Agrawal, Shangyin Tan, Dilara Soylu, Noah Ziems, Rishi Khare, Krista Opsahl-Ong, Arnav Singhvi,
+Herumb Shandilya, Michael J Ryan, Meng Jiang, et al. Gepa: Reflective prompt evolution can outperform
+reinforcement learning. In International Conference on Learning Representations, pages 8479–8565, 2026.
+[2] Jean-Baptiste Alayrac, Jeff Donahue, Pauline Luc, Antoine Miech, Iain Barr, Yana Hasson, Karel Lenc, Arthur
+Mensch, Katherine Millican, Malcolm Reynolds, et al. Flamingo: a visual language model for few-shot learning.
+Advances in neural information processing systems, 35:23716–23736, 2022.
+[3] Tom Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared D Kaplan, Prafulla Dhariwal, Arvind Neelakantan,
+Pranav Shyam, Girish Sastry, Amanda Askell, Sandhini Agarwal, Ariel Herbert-Voss, Gretchen Krueger, Tom
+Henighan, Rewon Child, Aditya Ramesh, Daniel Ziegler, Jeffrey Wu, Clemens Winter, Chris Hesse, Mark Chen,
+Eric Sigler, Mateusz Litwin, Scott Gray, Benjamin Chess, Jack Clark, Christopher Berner, Sam McCandlish, Alec
+Radford, Ilya Sutskever, and Dario Amodei. Language models are few-shot learners. In Advances in Neural
+Information Processing Systems, pages 1877–1901. Curran Associates, Inc., 2020.
+[4] Huanqia Cai, Sihan Cao, Ruoyi Du, Peng Gao, Aiming Hao, Steven Hoi, Zhaohui Hou, Shijie Huang, Dengyang
+Jiang, Yuming Jiang, et al. Z-image: An efficient image generation foundation model with single-stream diffusion
+transformer. arXiv preprint arXiv:2511.22699, 2025.
+[5] Yang Cao, Jiaxin Zhang, Dave Zhenyu Chen, Yingji Zhong, Ruiyuan Gao, Lanqing Hong, and Dan Xu. Spatialspeak:
+Qa-native reconstruction with local and global context for spatial chain-of-thought reasoning. arXiv preprint
+arXiv:2609.33616, 2026.
+[6] Chieh-Yun Chen, Min Shi, Gong Zhang, and Humphrey Shi. T2i-copilot: A training-free multi-agent text-to-image
+system for enhanced prompt interpretation and interactive generation. In 2025 IEEE/CVF International Conference
+on Computer Vision (ICCV), pages 19396–19405. IEEE, 2025.
+[7] Harold Haodong Chen, Zhiyu Hou, Wen-Jie Shu, Weilin Ruan, Yingjie Xu, Litao Guo, and Ying-Cong Chen.
+Genrouter: Unified workflow routing for agentic image generation. arXiv preprint arXiv:2608.16721, 2026.
+[8] Shuang Chen, Quanxin Shou, Hangting Chen, Yucheng Zhou, Kaituo Feng, Wenbo Hu, Yi-Fan Zhang, Yunlong
+Lin, Wenxuan Huang, Mingyang Song, et al. Unify-agent: A unified multimodal agent for world-grounded image
+synthesis. arXiv preprint arXiv:2603.29620, 2026.
+[9] Sixiang Chen, Zhaohu Xing, Tian Ye, Xinyu Geng, Yunlong Lin, Jianyu Lai, Xuanhua He, Fuxiang Zhai, Jialin Gao,
+and Lei Zhu. Genevolve: Self-evolving image generation agents via tool-orchestrated visual experience distillation.
+arXiv preprint arXiv:2605.21605, 2026.
+[10] Siddhartha Datta, Alexander Ku, Deepak Ramachandran, and Peter Anderson. Prompt expansion for adaptive
+text-to-image generation. In Proceedings of the 62nd Annual Meeting of the Association for Computational
+Linguistics (Volume 1: Long Papers), pages 3449–3476, 2024.
+[11] Patrick Esser, Sumith Kulal, Andreas Blattmann, Rahim Entezari, Jonas Müller, Harry Saini, Yam Levi, Dominik
+Lorenz, Axel Sauer, Frederic Boesel, et al. Scaling rectified flow transformers for high-resolution image synthesis.
+In Forty-first International Conference on Machine Learning, 2024.
+[12] Kaituo Feng, Manyuan Zhang, Shuang Chen, Yunlong Lin, Kaixuan Fan, Yilei Jiang, Hongyu Li, Dian Zheng,
+Chenyang Wang, and Xiangyu Yue. Gen-searcher: Reinforcing agentic search for image generation. arXiv preprint
+arXiv:2603.28767, 2026.
+[13] Weixi Feng, Wanrong Zhu, Tsu-jui Fu, Varun Jampani, Arjun Akula, Xuehai He, Sugato Basu, Xin Eric Wang,
+and William Yang Wang. Layoutgpt: Compositional visual planning and generation with large language models.
+Advances in neural information processing systems, 36:18225–18250, 2023.
+[14] Chrisantha Fernando, Dylan Sunil Banarse, Henryk Michalewski, Simon Osindero, and Tim Rocktäschel. Prompt-
+breeder: Self-referential self-improvement via prompt evolution. In Forty-first International Conference on Machine
+Learning, 2024.
+[15] Google DeepMind. Gemini 3.1 flash image. Model card, 2026. Published 26 February 2026.
+[16] Daya Guo, Dejian Yang, Haowei Zhang, Junxiao Song, Peiyi Wang, Qihao Zhu, Runxin Xu, Ruoyu Zhang, Shirong
+Ma, Xiao Bi, et al. Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement learning. arXiv
+preprint arXiv:2501.12948, 2025.
+Visual Computing Lab · The Hong Kong Polytechnic University
+23 / 26
+
+
+[17] Zefeng He, Siyuan Huang, Xiaoye Qu, Yafu Li, Tong Zhu, Yu Cheng, and Yang Yang. Gems: Agent-native
+multimodal generation with memory and skills. arXiv preprint arXiv:2603.28088, 2026.
+[18] Jonathan Ho and Tim Salimans. Classifier-free diffusion guidance. arXiv preprint arXiv:2207.12598, 2022.
+[19] Yushi Hu, Benlin Liu, Jungo Kasai, Yizhong Wang, Mari Ostendorf, Ranjay Krishna, and Noah A Smith.
+Tifa: Accurate and interpretable text-to-image faithfulness evaluation with question answering. In 2023 ieee/cvf
+international conference on computer vision (iccv), pages 20349–20360. IEEE, 2023.
+[20] Kaiyi Huang, Kaiyue Sun, Enze Xie, Zhenguo Li, and Xihui Liu. T2i-compbench: A comprehensive benchmark
+for open-world compositional text-to-image generation. Advances in Neural Information Processing Systems, 36:
+78723–78747, 2023.
+[21] Kartik Jangra, Atharva Gawane, Siddharth Pulipaka, Hemachandran Karah, and Raj Dabre. Learning to read braille:
+Benchmarking and improving braille recognition capabilities of vlms. arXiv preprint arXiv:2610.36195, 2026.
+[22] Kaixun Jiang, Yuzheng Wang, Junjie Zhou, Pandeng Li, Zhihang Liu, Chen-Wei Xie, Zhaoyu Chen, Yun Zheng,
+and Wenqiang Zhang. Genagent: Scaling text-to-image generation via agentic multimodal reasoning. In European
+Conference on Computer Vision, pages 495–512. Springer, 2026.
+[23] Xu Jiang, Bin Chen, Gehui Li, Yule Duan, Ronggang Wang, and Jian Zhang. Octot2i: A self-evolving agentic
+text-to-image router. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 31628–31638, 2026.
+[24] Jared Kaplan, Sam McCandlish, Tom Henighan, Tom B Brown, Benjamin Chess, Rewon Child, Scott Gray, Alec
+Radford, Jeffrey Wu, and Dario Amodei. Scaling laws for neural language models. arXiv preprint arXiv:2001.08361,
+2020.
+[25] Black Forest Labs. Flux.1-dev: Text-to-image diffusion model, 2024.
+[26] Baiqi Li, Zhiqiu Lin, Deepak Pathak, Jiayao Li, Yixin Fei, Kewen Wu, Tiffany Ling, Xide Xia, Pengchuan Zhang,
+Graham Neubig, et al. Genai-bench: Evaluating and improving compositional text-to-visual generation. arXiv
+preprint arXiv:2406.13743, 2024.
+[27] Liunian Harold Li, Mark Yatskar, Da Yin, Cho-Jui Hsieh, and Kai-Wei Chang. Visualbert: A simple and performant
+baseline for vision and language. arXiv preprint arXiv:1908.03557, 2019.
+[28] Niantong Li, Guangzheng Hu, Weixu Qiao, Ying Ba, Qichen Hong, Shijun Shen, Jinlin Wang, Fan Zhou, Jianye
+Kang, Xin Shang, et al. Qwen-image-bench: From generation to creation in text-to-image evaluation. In Proceedings
+of the 2026 Conference on Empirical Methods in Natural Language Processing, pages 22760–22787, 2026.
+[29] Haotian Liu, Chunyuan Li, Qingyang Wu, and Yong Jae Lee. Visual instruction tuning. Advances in neural
+information processing systems, 36:34892–34916, 2023.
+[30] Nanye Ma, Mark Goldstein, Michael S Albergo, Nicholas M Boffi, Eric Vanden-Eijnden, and Saining Xie. Sit:
+Exploring flow and diffusion-based generative models with scalable interpolant transformers. In European Conference
+on Computer Vision, pages 23–40. Springer, 2024.
+[31] Ilias Mitsouras, Eleftherios Tsonis, Paraskevi Tzouveli, and Athanasios Voulodimos. U-sketch: Bridging the gap for
+efficient and realistic sketch-to-image synthesis. IEEE Access, 14:48098–48113, 2026.
+[32] Alexander Novikov, Ngân V˜u, Marvin Eisenberger, Emilien Dupont, Po-Sen Huang, Adam Zsolt Wagner, Sergey
+Shirobokov, Borislav Kozlovskii, Francisco JR Ruiz, Abbas Mehrabian, et al. Alphaevolve: A coding agent for
+scientific and algorithmic discovery. arXiv preprint arXiv:2506.13131, 2025.
+[33] OpenAI. GPT-5.6: Frontier intelligence that scales with your ambition. https://openai.com/zh-Hans-CN/index/
+gpt-5-6/, 2026. Accessed: 2026-11-16.
+[34] William Peebles and Saining Xie. Scalable diffusion models with transformers. In 2023 IEEE/CVF International
+Conference on Computer Vision (ICCV), pages 4172–4182. IEEE, 2023.
+[35] Dustin Podell, Zion English, Kyle Lacey, Andreas Blattmann, Tim Dockhorn, Jonas Müller, Joe Penna, and
+Robin Rombach. Sdxl: Improving latent diffusion models for high-resolution image synthesis. arXiv preprint
+arXiv:2307.01952, 2023.
+[36] Leigang Qu, Shengqiong Wu, Hao Fei, Liqiang Nie, and Tat-Seng Chua. Layoutllm-t2i: Eliciting layout guidance
+from llm for text-to-image generation. In Proceedings of the 31st ACM International Conference on Multimedia,
+pages 643–654, 2023.
+Visual Computing Lab · The Hong Kong Polytechnic University
+24 / 26
+
+
+[37] A Radford. Learning transferable visual models from natural language supervision. arXiv preprint arXiv:2103.00020,
+2021.
+[38] Robin Rombach, Andreas Blattmann, Dominik Lorenz, Patrick Esser, and Björn Ommer. High-resolution image
+synthesis with latent diffusion models. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 10684–10695, 2022.
+[39] Hao Shao, Shengju Qian, Han Xiao, Guanglu Song, Zhuofan Zong, Letian Wang, Yu Liu, and Hongsheng Li. Visual
+cot: Advancing multi-modal language models with a comprehensive dataset and benchmark for chain-of-thought
+reasoning. Advances in Neural Information Processing Systems, 37:8612–8642, 2024.
+[40] Moo Hyun Son, Jintaek Oh, Sun Bin Mun, Jaechul Roh, and Sehyun Choi. World-to-image: Grounding text-to-image
+generation with agent-driven world knowledge. arXiv preprint arXiv:2510.04201, 2025.
+[41] Hao Tan and Mohit Bansal. Lxmert: Learning cross-modality encoder representations from transformers. In
+Proceedings of the 2019 conference on empirical methods in natural language processing and the 9th international
+joint conference on natural language processing (EMNLP-IJCNLP), pages 5100–5111, 2019.
+[42] Guo Tang, HongJie Luo, Tianxu Wang, Ying Zhang, and Hao Wang. Prism: Prompt refinement via image-grounded
+self-rewarding mechanism for text-to-image generation. arXiv preprint arXiv:2607.24353, 2026.
+[43] Yuanpeng Tu, Yunpeng Chen, Xi Chen, Liang Li, and Hengshuang Zhao. Hint2gen: Bridging understanding and
+generation via code-structured hints. arXiv preprint arXiv, 2026.
+[44] Xingchen Wan, Han Zhou, Ruoxi Sun, Hootan Nakhost, Ke Jiang, Rajarishi Sinha, and Sercan Ö Arık. Maestro:
+Self-improving text-to-image generation via agent orchestration. arXiv preprint arXiv:2509.10704, 2025.
+[45] Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten Bosma, Fei Xia, Ed Chi, Quoc V Le, Denny Zhou, et al.
+Chain-of-thought prompting elicits reasoning in large language models. Advances in neural information processing
+systems, 35:24824–24837, 2022.
+[46] Shiyu Wu, Mingzhen Sun, Weining Wang, Yequan Wang, and Jing Liu. Visualprompter: prompt optimization with
+visual feedback for text-to-image synthesis. arXiv e-prints, pages arXiv–2506, 2025.
+[47] Enze Xie, Junsong Chen, Junyu Chen, Han Cai, Haotian Tang, Yujun Lin, Zhekai Zhang, Muyang Li, Ligeng Zhu,
+Yao Lu, and Song Han. Sana: Efficient high-resolution image synthesis with linear diffusion transformer, 2024.
+[48] Chengrun Yang, Xuezhi Wang, Yifeng Lu, Hanxiao Liu, Quoc V Le, Denny Zhou, and Xinyun Chen. Large language
+models as optimizers. In International Conference on Learning Representations, pages 12028–12068, 2024.
+[49] Ling Yang, Zhaochen Yu, Chenlin Meng, Minkai Xu, Stefano Ermon, and Bin Cui. Mastering text-to-image diffusion:
+Recaptioning, planning, and generating with multimodal llms. In Forty-first International Conference on Machine
+Learning, 2024.
+[50] Junyan Ye, Dongzhi Jiang, Zihao Wang, Leqi Zhu, Zhenghao Hu, Zilong Huang, Jun He, Zhiyuan Yan, Jinghua Yu,
+Hongsheng Li, et al. Echo-4o: Harnessing the power of gpt-4o synthetic images for improved image generation.
+arXiv preprint arXiv:2508.09987, 2025.
+[51] Junyan Ye, Jun He, Zilong Huang, Dongzhi Jiang, Xuan Yang, Rui Chen, and Weijia Li. Genclaw: Code-driven
+agentic image generation. arXiv preprint arXiv:2605.30248, 2026.
+[52] Siyu Yuan, Kaitao Song, Jiangjie Chen, Xu Tan, Dongsheng Li, and Deqing Yang. Evoagent: Towards automatic
+multi-agent generation via evolutionary algorithms. In Proceedings of the 2025 Conference of the Nations of the
+Americas Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1:
+Long Papers), pages 6192–6217, 2025.
+[53] Eric Zelikman, Eliana Lorch, Lester Mackey, and Adam Tauman Kalai. Self-taught optimizer (STOP): Recursively
+self-improving code generation. In First Conference on Language Modeling, 2024.
+[54] Zhengqiang Zhang, Ruihuang Li, and Lei Zhang. Frecas: Efficient higher-resolution image generation via
+frequency-aware cascaded sampling. In The Thirteenth International Conference on Learning Representations.
+[55] Zhengqiang ZHANG, Rongyuan Wu, Lingchen Sun, and Lei Zhang. Gpstoken: Gaussian parameterized spatially-
+adaptive tokenization for image representation and generation. In Advances in Neural Information Processing
+Systems, pages 11218–11249. Curran Associates, Inc., 2025.
+Visual Computing Lab · The Hong Kong Polytechnic University
+25 / 26
+
+
+[56] Zhengqiang Zhang, Lingchen Sun, Rongyuan Wu, Qiaosi Yi, Xiangtao Kong, Chaodong Xiao, and Lei Zhang.
+Ldm-is-ae: Latent diffusion model is an auto-encoder for end-to-end image generation. In Advances in Neural
+Information Processing Systems (NeurIPS), 2026.
+[57] Bing Zhao, Chenfei Wu, Deqing Li, Hao Meng, Jiahao Li, Jie Zhang, Jingren Zhou, Junyang Lin, Kaiyuan Gao,
+Kuan Cao, et al. Qwen-image-2.0 technical report. arXiv preprint arXiv:2605.10730, 2026.
+Visual Computing Lab · The Hong Kong Polytechnic University
+26 / 26

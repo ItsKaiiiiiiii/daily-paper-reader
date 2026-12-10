@@ -1,0 +1,1056 @@
+A Neuro-Symbolic Framework for
+Knowledge Graph Construction from Text
+Gandharva Naveen1, Abdulsobur Oyewale1,2, Ronit Banerjee1,3, Aakash
+Thatte1, Ananya Ananya1,4, Ziwei Xu1, Diego Moussallem1, Yogesh Kulkarni1,
+and Tommaso Soru1,2
+1 DBpedia Association, Leipzig, Germany
+2 Liber AI Research, London, UK
+3 Keysight Technologies, Kolkata, India
+4 Stanford University, CA, USA
+Abstract Large Language Models have recently shown to be able
+to generate fluent and consistent triples from text. However, the
+Knowledge Graph Construction task remains challenging with an
+underlying ontology and knowledge graph. In this paper, we present
+the Neural Extraction Framework (NEF), a hybrid neuro-symbolic
+pipeline
+for
+extracting
+grounded
+RDF
+triples
+from
+unstructured
+text. NEF decomposes the task into four stages: LLM-based triple
+extraction, deterministic entity linking through a surface-form index,
+embedding-based
+predicate
+retrieval
+over
+the
+ontology,
+and
+an
+ontology-aware disambiguation step that selects the final grounded triple
+from validated candidates. We evaluate NEF on the DBpedia–WebNLG
+task from the Text2KGBench benchmark, where it achieves a macro F1 of
+0.628, outperforming the matched GPT-4o six-shot baseline as well as all
+the other systems considered in our comparison. By combining relevant
+few-shot retrieval, symbolic grounding, and bounded self-correction, our
+approach yields a practical and reproducible architecture for knowledge
+graph augmentation.
+Keywords: knowledge
+graph
+construction
+·
+semantic
+parsing
+·
+neuro-symbolic AI · large language models
+1
+Introduction
+Ontology-driven triple extraction has progressed from rule-based semantic
+parsing pipelines [3,5] to neural sequence-to-sequence extractors such as
+REBEL and GENRE, as applied in the DBpedia Neural Extraction project.
+Both families leave the same problem open: the former break down under
+long-range
+syntactic
+dependencies
+and
+subtle
+discourse
+phenomena,
+the
+latter struggle with anaphora and discourse deixis, producing disconnected
+or type-incorrect triples. Systematic evaluation through the Text2KGBench
+benchmark [10] subsequently confirmed that ontological consistency and
+hallucination suppression remain unsolved for both open-source and proprietary
+models under strict schema-conformance requirements.
+arXiv:2612.04731v1  [cs.CL]  2 Dec 2026
+
+
+2
+Naveen et al.
+In this paper, we address these limitations through the Neural Extraction
+Framework (NEF), a modular, four-stage pipeline that couples the reasoning
+capabilities of large generative models with deterministic symbolic grounding.
+NEF replaces prior extraction modules with a structured LLM prompt
+that enforces anaphora resolution, typed object annotation, and predicate
+conciseness before any grounding is attempted. Extracted textual tuples are
+then processed through a deterministic surface-form index that maps subject
+and object mentions to ranked DBpedia URIs without generative decoding, a
+pre-computed embedding index over the full DBpedia ontology that retrieves
+semantically compatible predicate candidates via cosine similarity, and finally
+an ontology-aware LLM disambiguation stage that selects the final RDF triple
+from validated candidate sets while consulting domain and range constraints.
+By restricting LLM involvement to extraction and candidate selection—rather
+than URI generation—NEF bounds the failure mode of a hallucinating model
+to selection errors over a pre-defined output space, rather than unconstrained
+fabrication.
+The main contributions of this work are as follows:
+1. We present the Neural Extraction Framework (NEF), a reproducible
+design pattern for constrained knowledge graph construction that composes
+established components, deterministic entity linking, embedding-based
+predicate retrieval, and ontology-aware selection, into a pipeline in which
+the LLM never generates URIs.
+2. We show that an asymmetric admission policy, grounding subjects strictly
+while carrying typed literal objects forward, recovers dates, counts, and
+measurements that entity-only pipelines discard.
+3. We describe an embedding-based predicate alignment stage over the full
+DBpedia ontology, paired with a selection pass that consults rdfs:domain
+and rdfs:range to resolve near-synonyms that cosine similarity alone ranks
+incorrectly.
+4. We evaluate NEF on the Text2KGBench benchmark [10], improving a
+matched GPT-4o six-shot baseline from 0.570 to 0.628 macro F1.
+2
+Related Work
+Recent advances in large language models (LLMs) have revitalized research in
+ontology-guided knowledge graph (KG) construction from unstructured text.
+Traditional pipelines, such as LODifier [3], established foundational methods
+by combining deep semantic parsing, named entity recognition, and word sense
+disambiguation to generate RDF triples linked to DBpedia and WordNet. While
+influential, these early systems often lacked tight ontological alignment and were
+not specifically optimized for schema-driven KG augmentation.
+A more targeted effort by Exner and Nugues [5] demonstrated the feasibility
+of mapping triples extracted from Wikipedia text directly into the DBpedia
+ontology. By integrating semantic role labeling and coreference resolution, their
+system aligned 189,000 triples with the DBpedia namespace. However, their
+
+
+A Neuro-Symbolic Framework for Knowledge Graph Construction from Text
+3
+approach relied on rigid rule-based modules that frequently struggled with
+long-range context and nuanced discourse phenomena.
+Ananya et al. [2] presented an agentic text-to-KG approach in which a large
+language model coordinates external extraction tools to produce semantic triples
+from unstructured text. This makes it a relevant precursor to agentic text2kg
+pipelines, but unlike the studies above, it was not evaluated on Text2KGBench.
+The
+Text2KGBench
+benchmark
+[10]
+introduced
+ontology-constrained
+datasets and hallucination-detection metrics, exposing the persistent difficulty
+LLMs face in producing type-consistent, grounded outputs. Plu et al. [12]
+later refined it through Text2KGBench-LettrIA by restructuring the 19
+DBpedia-WebNLG
+domain
+ontologies
+and
+re-annotating
+sentences
+under
+stricter typing guidelines, showing that smaller fine-tuned open-weight models
+can outperform larger proprietary baselines on cleaner, schema-aligned data.
+The DBpedia-WebNLG portion of Text2KGBench has been employed in
+markedly different ways. [12] re-annotated all 4,860 sentences against 19 refined,
+hierarchically typed ontologies and reported a macro-F1 of 0.88 on entities and
+0.83 on object relations for a fine-tuned Mistral-Small-3.2 (24B), outperforming
+closed-source one-shot baselines such as Gemini 2.5 Pro and gpt-4.1-mini.
+Meng et al. [9] proposed an end-to-end framework combining domain
+ontology embeddings with pre-trained language models for joint node recognition
+and relation extraction, improving KG generation on both Wikidata-TekGen
+and DBpedia-WebNLG without prompts. Their work shows that explicit
+ontology structure can guide smaller models effectively, though its focus is
+end-to-end generation rather than the multi-stage grounding strategy of NEF.
+Freeman [6] studied ontology-guided triplet extraction on Text2KGBench,
+showing that prompt-based GPT-4o and GPT-3.5-Turbo systems outperform
+the original baselines and that a fine-tuned REBEL variant can match the
+stronger GPT results. The thesis also explored beam-search decoding, relational
+mapping, sentence entailment, and synthetic data generation, demonstrating the
+value of structured post-processing alongside in-context LLM pipelines, though
+its emphasis is benchmark performance rather than NEF’s explicit multi-stage
+grounding.
+Iga and Silaghi [7] adapted only the sports ontology into a 75-text
+“FootballSet” and probed Mixtral-8x7B, GPT-3.5-Turbo and GPT-4o under the
+TELeR prompt taxonomy, reaching a best triple-F1 of 0.65–0.69 with one-shot
+in-context learning while highlighting persistent difficulties with elaborate
+ontologies, format compliance, and out-of-distribution class types.
+Abolhasani et al. [1] repurposed the same 19 ontologies as an ontology-held-out
+testbed for TRACE-KG, a schema-induction framework that jointly builds a
+context-enriched graph and an induced schema; unlike NEF, it treats schema
+formation as part of the task, emphasising traceability and graph-level coherence
+over strict ontology alignment.
+
+
+4
+Naveen et al.
+3
+Approach
+The Neural Extraction Framework (NEF) is a four-stage pipeline that transforms
+raw unstructured text into ontology-grounded RDF triples by combining
+generative reasoning, deterministic symbolic lookup, and vector-space retrieval.
+Figure 1 gives an overview: (1) LLM-based triple extraction, (2) deterministic
+entity linking against a DBpedia surface-form index, (3) embedding-based
+predicate retrieval over the DBpedia ontology, and (4) a neural–symbolic
+disambiguation stage that commits to a final, provenance-annotated RDF
+triple.
+Running example. Throughout this section we illustrate each stage on the
+sentence “Trane, whose products include HVAC, was founded in La Crosse,
+Wisconsin on 1913-01-01.” This single sentence exercises every mechanism in
+the pipeline: an implicit coreference that must be resolved before extraction
+(whose →Trane), a subject mention whose surface form is ambiguous across
+five DBpedia resources (the manufacturer, two Norwegian sports clubs, a city in
+Kristiansand, and the jazz musician John Coltrane), an acronym whose canonical
+URI differs from its surface spelling (HVAC also indexes dbr:High_voltage),
+a multi-token toponym containing a comma (La Crosse, Wisconsin), a typed
+date literal (1913-01-01) that must never be linked to a DBpedia resource, and
+a pair of textual predicates (founded in, founded on) whose top cosine match in
+the ontology index is incorrect unless domain/range metadata is consulted.
+3.1
+Stage 1: LLM-based Triple Extraction
+Problem statement. Let D = (s1, . . . , sn) be an input document partitioned into
+sentences with si ∈Σ∗, the set of token sequences over a vocabulary Σ. The
+goal of extraction is to produce a set of typed textual tuples
+˜T(D) =
+
+(˜s, ˜p, ˜o, τ, c)
+ ˜s, ˜p, ˜o ∈Σ∗, τ ∈Tobj, c ∈[0, 1]
+	
+,
+(1)
+where Tobj = {entity, literal, number, date} is the object-type tag space and
+c is a self-reported confidence. Each tuple must also satisfy the well-formedness
+constraint
+1 ≤|˜p| ≤4
+and
+c ≥θc,
+(2)
+with token-count | · | and minimum confidence θc = 0.5.
+Model and prompt. NEF instantiates extraction with a large language model fext
+(GPT-4o in our main experiments; the implementation is model-agnostic and
+supports alternative reasoners such as Qwen-2.5-72B-Instruct via a pluggable
+abstraction over OpenRouter). Unlike earlier extractors based on REBEL or
+LLaMA, fext is invoked with a structured JSON prompt that enforces, through
+in-context instructions:
+1. Casing preservation. Subjects and objects must be written exactly as they
+appear in si; downstream entity linking relies on surface form.
+
+
+A Neuro-Symbolic Framework for Knowledge Graph Construction from Text
+5
+1. LLM
+extraction
+(Trane, products
+include,
+HVAC, entity)
+(Trane, founded
+in, La Crosse,
+Wisconsin, entity)
+(Trane, founded on,
+1913-01-01, date)
+2. Entity
+grounding
+Trane 7→dbr:Trane
+La Crosse,
+Wisconsin 7→
+dbr:La_Crosse,_
+Wisconsin
+1913-01-01
+kept as literal
+3. Predicate
+retrieval
+products include
+7→dbo:product
+founded in 7→
+dbo:location
+founded on 7→
+dbo:foundingDate
+4. Final
+selection
+domain/range-aware
+LLM judgment
+keep top valid
+candidate per tuple
+Running example
+Trane, whose products
+include HVAC, was
+founded in La Crosse,
+Wisconsin on 1913-01-01.
+Auxiliary indices
+surface forms, redirects,
+ontology labels,
+domains, and ranges
+Final RDF triples
+(dbr:Trane, dbo:product, dbr:HVAC)
+(dbr:Trane, dbo:location, dbr:La_Crosse,_Wisconsin)
+(dbr:Trane, dbo:foundingDate, 1913-01-01)
+Figure 1. The NEF pipeline applied to the running example: an LLM extracts typed
+tuples, a surface-form index grounds entities while literals pass through, embeddings
+retrieve predicate candidates, and an ontology-aware LLM selects the final triple.
+2. Anaphora and discourse deixis. Unambiguous pronouns and relativisers
+(he, she, it, this, whose, there, etc.) are resolved to the referent before triple
+generation; ambiguous cases are left un-extracted rather than guessed.
+3. Predicate conciseness. ˜p is restricted to one–four tokens (e.g. “founded
+in”, “wrote”, “includes”), which stabilises the cosine-retrieval stage.
+4. Typed
+objects. Each tuple carries an explicit object tag τ; dates
+are normalised to YYYY-MM-DD and numbers are stripped of thousands
+separators.
+5. Completeness
+pass.
+To
+maximise
+coverage,
+the
+LLM
+performs
+a
+completeness pass to recover triples missed in the initial analysis.
+Running example. Applying fext to our sentence yields three typed tuples,
+˜T =
+n
+(“Trane”, “products include”, “HVAC”, entity, 1.00),
+(“Trane”, “founded in”, “La Crosse, Wisconsin”, entity, 1.00),
+(“Trane”, “founded on”, “1913-01-01”, date, 1.00)
+o
+.
+All three tuples satisfy Eq. (2): each predicate is at most four tokens, each
+confidence exceeds θc, and the date is returned in normalised form. The
+
+
+6
+Naveen et al.
+relativiser whose has been resolved to Trane so that the three tuples share a
+single subject; the multi-token toponym La Crosse, Wisconsin has been kept as
+one mention rather than split at the comma.
+3.2
+Stage 2: Entity Linking and Normalisation
+Problem statement. Entity linking maps a mention m = (w1, . . . , wN) ∈Σ∗to
+a ranked list of DBpedia resources
+EL(m) =
+
+(e1, s1), . . . , (ek, sk)
+
+,
+ei ∈R, si ∈[0, 1], s1 ≥· · · ≥sk.
+(3)
+NEF implements EL deterministically: given the same mention and index, it
+always returns the same ranking.
+Grounding. Let Φ : Σ∗→{R →N} be the surface-form index mapping a surface
+form to candidate URIs with empirical co-occurrence counts, and let ρ : R →R
+be the redirect relation with fixpoint ρ∗. For an extracted mention m the linker
+first queries the exact surface form; only if that returns no candidates does it
+fall back to a small, deterministic variant set V(m) that includes case variants,
+underscore-normalised forms, and article-stripped forms. The resulting lookup
+set is
+C(m) =
+(
+{m},
+if Φ(m)̸ = ∅,
+V(m),
+otherwise,
+(4)
+which preserves alignment with the LLM output whenever possible but still
+recovers entities whose DBpedia keys differ only by superficial formatting.
+Support for each canonicalised candidate is aggregated as
+n(e | m) =
+X
+v∈C(m)
+Φ(v)
+ ρ∗(e)
+
+,
+(5)
+and scored relative to the best-supported canonical form,
+s(e | m) =
+n(e | m)
+max
+e′∈R n(e′ | m),
+EL(m) = top-k
+
+(e, s(e | m)) : s(e | m) ≥θel
+	
+, (6)
+with θel = 0.01 and k = 5. Before canonicalisation, redirect chasing is bounded
+to the top kraw = 20 raw URI candidates returned by Φ, which caps worst-case
+latency on highly ambiguous mentions without materially changing the head of
+the ranking. An LRU cache keeps the stage sub-millisecond on warm inputs.
+When an extracted mention is a bare four-digit year it bypasses Φ entirely and
+is minted directly as dbr:<year>.
+Agentic repair. If an entity-typed mention still yields no candidates after exact
+and variant lookup, NEF performs one bounded repair step that proposes a
+
+
+A Neuro-Symbolic Framework for Knowledge Graph Construction from Text
+7
+shorter corrected surface form from the sentence context and then re-runs the
+deterministic linker. We write the augmented linker as
+EL+(m, s) =
+
+
+
+
+
+EL(m),
+if EL(m)̸ = ∅,
+EL(r(m, s)),
+if EL(m) = ∅and EL(r(m, s))̸ = ∅,
+∅,
+otherwise,
+(7)
+where r(m, s) is a single repair call constrained to output only a minimal
+replacement surface form. This lets the pipeline recover from LLM hallucinations
+such as AWH_Engineering_College_at_Kerala without ever allowing the model
+to generate final DBpedia URIs directly.
+Admission policy. The filter is asymmetric between subject and object. A textual
+tuple (˜s, ˜p, ˜o, τ, c) is admitted to stage 3 iff
+EL+(˜s, s)̸ = ∅
+and
+ τ ∈{literal, number, date} ∨EL+(˜o, s)̸ = ∅
+
+.
+(8)
+In other words, subjects must always be grounded in R; objects may either
+be grounded or carried forward as typed literals in L. This preserves recall
+on triples whose object is a date, count, or measurement—a class of fact that
+infobox-driven KGs rely on heavily but that prior neural extractors routinely
+lose.
+Running example. For the three tuples from Stage 1,
+EL(“Trane”) =
+
+(dbr:Trane, 1.00), (dbr:SK_Trane, 0.30),
+(dbr:John_Coltrane, 0.21),
+(dbr:Trane_(Kristiansand), 0.12),
+(dbr:Sportsklubben_Trane, 0.02)
+
+,
+EL(“HVAC”) =
+
+(dbr:Heating,ventilation,and_air_conditioning, 1.00),
+(dbr:High_voltage, 0.02)
+
+,
+EL(“La Crosse, Wisconsin”) =
+
+(dbr:La_Crosse_Wisconsin, 1.00)
+
+,
+literal path:
+“1913-01-01” 7−→“1913-01-01”∧∧xsd:date.
+The subject mention Trane has five candidate senses but the target
+manufacturer is decisively top-ranked under Eq. (6); the acronym mention
+HVAC is similarly resolved against the alternative sense dbr:High_voltage.
+The comma-containing toponym resolves to a single DBpedia resource after the
+exact-match lookup of Eq. (4), and the date object skips Φ altogether under
+Eq. (8). All three tuples are admitted to Stage 3.
+3.3
+Stage 3: Predicate Embedding and Alignment
+Problem statement. Predicate alignment maps a textual relation phrase ˜p ∈Σ∗
+to a ranked list of ontology predicates PR(˜p) = [(p1, σ1), . . . , (pk, σk)] with pi ∈P
+
+
+8
+Naveen et al.
+and cosine similarity scores σi ∈[−1, 1]. Unlike entity linking, predicates are
+aligned by semantic similarity: the same relation can be phrased in many surface
+forms (“founded in”, “was established in”, “originated from”), and the ontology
+itself carries rich textual evidence in rdfs:label and rdfs:comment.
+Index construction. Let ϕ : Σ∗→Rd be the gemini-embedding-001 sentence
+encoder with d = 768. For each p ∈P we construct an embedding input
+λ(p) = “predicate: ”⊕split(local(p))⊕“. label: ”⊕ℓ(p)⊕“. comment: ”⊕κ(p), (9)
+where local(p) extracts the URI local name, split(·) performs a mechanical
+camel-case split, and ℓ(p), κ(p) are the English rdfs:label and rdfs:comment
+respectively (empty strings if absent). We then pre-compute
+E ∈R|P|×d,
+Ei,: = ϕ(λ(pi)),
+˜Ei,: = Ei,:/∥Ei,:∥2.
+(10)
+In our current deployment |P| = 2,889, covering every rdf:Property declared
+in the DBpedia ontology with an English label.
+Query-time retrieval. At runtime, given ˜p together with the subject mention,
+object mention, and object-type tag from Stage 1, NEF builds a single retrieval
+string in the same predicate/label/comment style as Eq. (9), substituting the
+natural-language phrase for the ontology local name and appending those Stage 1
+hints. Let q be the ℓ2-normalised encoding of this string. The similarity vector
+σ = ˜Eq ∈R|P| is obtained by one dense product, implemented over a FAISS
+index [4] for top-k1 search with k1 = 10. The shortlist is then re-ranked with
+lightweight ontology-aware features: token overlap between ˜p and each candidate
+label, and compatibility of the candidate’s rdfs:range with the object type. The
+top-k2 (k2 = 5) are passed to Stage 4. A candidate is confident iff its re-ranked
+score satisfies σi ≥θp, with default θp = 0.5.
+Running example. With k = 5, the three relation phrases produce (showing
+URIs abbreviated to their local names)
+PR(“products include”) =
+
+(produces, 0.653), (product, 0.644), (provides, 0.639),
+(production, 0.612), (discontinued, 0.612)
+
+,
+PR(“founded in”) =
+
+(foundingYear, 0.717), (foundingDate, 0.698), (foundedBy, 0.645),
+(foundationPlace, 0.632), (foundation, 0.631)
+
+,
+PR(“founded on”) =
+
+(basedOn, 0.691), (foundation, 0.682), (foundingYear, 0.670),
+(foundationPlace, 0.661), (foundingDate, 0.655)
+
+.
+Observe that the cosine top-1 is not the correct predicate for founded in
+(foundingYear, a gYear-valued relation) or for founded on (basedOn). For
+products include, cosine and schema agree: dbo:produces is both top-1 by
+similarity and type-compatible with the linked object. All three candidate sets
+clear θp, so Stage 4 resolves the remaining mismatches between lexical similarity
+and schema validity.
+
+
+A Neuro-Symbolic Framework for Knowledge Graph Construction from Text
+9
+3.4
+Stage 4: Disambiguation and Final Triple Construction
+Problem statement.
+Given the source sentence s ∈D, the top-k subject
+candidates Es = EL(˜s), the top-k object candidates Eo (either EL(˜o) or
+a singleton literal set {(˜o, 1.0)}), and the confident predicate candidates
+P ↑= {(pi, σi) ∈PR(˜p) : σi ≥θp}, the disambiguator selects
+fdis(s, Es, Eo, P ↑, µ) −→(e⋆, p⋆, o⋆) ∈T = R × P × (R ∪L),
+(11)
+where µ : P →(label × domain × range) supplies the ontology metadata for
+each predicate. When P ↑= ∅the candidate tuple is withheld and no triple is
+emitted. This preserves precision on the augmented graph at the cost of recall
+while keeping the output space within T .
+Neural–symbolic selection. fdis is implemented by a second LLM pass with a
+JSON-only protocol. The prompt lists each p ∈P ↑together with its rdfs:label,
+rdfs:domain, and rdfs:range, and it indexes Es, Eo so that the model
+returns {subject_index, predicate (URI), object_index} rather than free text.
+A post-parse validator enforces p⋆∈π1(P ↑), subject_index ∈{0, . . . , |Es| −1},
+and analogously for the object; out-of-range outputs are clamped. Two symbolic
+safeguards are then applied: (i) role-swap guard—if the selected subject URI
+belongs only to the object pool and vice versa, they are exchanged; (ii) collision
+guard—if e⋆= o⋆and |Eo| > 1, o⋆is replaced by the top-ranked alternative.
+Running example. The judge receives the three Stage-3 outputs together with
+ontology metadata and commits
+
+dbr:Trane, dbo:produces,
+dbr:Heating,_ventilation,_and_air_conditioning
+
+[σ = 0.653, rank 1/5],
+
+dbr:Trane, dbo:foundationPlace, dbr:La_Crosse,_Wisconsin
+
+[σ = 0.632, rank 4/5],
+
+dbr:Trane, dbo:foundingDate, “1913-01-01”∧∧xsd:date
+
+[σ = 0.845, rank 1/5].
+Three features of this output are worth highlighting. First, for founded in La
+Crosse, Wisconsin the judge reaches down to rank 4 to select dbo:foundationPlace
+(domain Organisation, range Place); the three higher-ranked candidates
+are rejected because their declared ranges (gYear, xsd:date, Person) are
+incompatible with the linked object dbr:La_Crosse,_Wisconsin. Second, the
+date literal for founded on survives end-to-end: the LLM never had the option
+to coerce “1913-01-01” into a spurious dbr: resource, a common failure mode
+of prior REBEL + GENRE pipelines. Third, for products include cosine and
+schema agree at rank 1, demonstrating that the judge does not gratuitously
+override the retriever when the top candidate is already type-valid. One of
+
+
+10
+Naveen et al.
+the three selected predicates falls below cosine top-1, illustrating that cosine
+similarity alone is insufficient when domain/range constraints disambiguate
+near-synonyms.
+3.5
+Design Rationale
+Three design choices shape NEF’s behaviour.
+Bounded symbolic grounding. Stage 2 ranking is deterministic (Eq. (6));
+the single generative fallback (Eq. (7)) influences only the surface form
+passed to the linker, never the final URI space.
+Asymmetric admission. The entity/literal split of Eq. (8) retains measurement
+style facts—dates, counts, durations—that entity-only pipelines silently
+drop.
+Ontology-aware neural judgement. Stage 4 is the only place the LLM sees
+domain and range, and it selects from pre-validated candidate sets, bounding
+model errors to selection rather than fabrication.
+4
+Evaluation
+4.1
+Benchmark and Setup
+We evaluate NEF on the DBpedia–WebNLG task of Text2KGBench [10], which
+provides 19 per-domain ontologies (e.g. university, building, meanoftransportation)
+together with disjoint training and test splits. Each test sentence is paired with
+a single ontology that constrains the set of allowed predicates; the gold set
+comprises 2,014 test sentences across the 19 domains. The benchmark stores
+triples in a custom JSON form {sub, rel, obj} where entity surface forms are
+underscore-joined like local names in a URI (e.g. AWH_Engineering_College)
+and literals are wrapped in double quotes; rel must be drawn from the
+predicate identifiers (pid) declared by the relevant ontology JSON. We score
+with the standard exact-triple-match Precision, Recall, and F1, and report
+macro averages5 over the 19 domains throughout. We chose the original
+Text2KGBench over its LettrIA variant [12] because it offers more prior
+approaches for comparison. Unless stated otherwise, results are produced
+with GPT-4o [11] accessed through the OpenAI API at temperature 0, with
+extraction parallelised at four concurrent sentences. The surface-form index
+used by the agent was built using Redis and contains the entity-link counts
+derived from Wikipedia anchor text against DBpedia [8]. For reproducibility,
+the source code of NEF can be found on Github.6
+5 Adopting the same metric found in related work.
+6 https://github.com/LiberAI/neural-extraction-framework
+
+
+A Neuro-Symbolic Framework for Knowledge Graph Construction from Text
+11
+4.2
+Adapting NEF to DBpedia–WebNLG
+Although NEF is dataset-agnostic, the DBpedia–WebNLG conventions require
+the following adaptations relative to a generic RDF extraction pipeline:
+1. Ontology-bounded predicate vocabulary. For each test sentence we expand the
+system prompt with the predicates of the matching ontology (its pid, label,
+domain, and range) so the model emits only rels that are valid for the target
+schema. A short clause biases the model towards the most specific predicate
+when several apply (e.g. city/state/country over the generic location).
+2. Surface-form output schema. Subjects and entity-typed objects are emitted
+as underscore-joined surface forms rather than full URIs; literals are emitted
+as quoted strings. The extraction prompt makes this format explicit and the
+few-shot examples reinforce it in context.
+3. Entity-versus-literal decisions via surface-form index. Per Text2KGBench
+convention, an entity-typed object whose surface form is not present in
+DBpedia is recorded as a quoted string literal (e.g. director: "Dr. G.
+P. Prabhukumar"), not as an underscored entity. We delegate this decision
+to the surface-form index grounding step: when a surface form returns no
+candidates, the object is wrapped as a literal; otherwise it is grounded to
+the disambiguated entity name.
+4.3
+Few-shot Configuration
+To match the in-context configuration of the principal prior baseline [6], we use a
+6-shot prompt against GPT-4o. Where the baseline draws six fixed examples per
+domain, we instead retrieve the six demonstrations per test sentence from the
+matching training split, using BM25 ranking with Maximal Marginal Relevance
+(MMR) for diversification:
+MMR(di) = λ ^
+BM25(di, q) −(1 −λ) max
+dj∈S Jaccard(di, dj),
+where q is the test sentence, S is the set of already-selected examples, ^
+BM25
+is BM25 normalised to [0, 1] via division by the per-query maximum, and
+Jaccard is computed over the same lower-cased alphanumeric tokenisation.
+We use λ = 0.5; ablations on three pilot domains (Table 1) showed that this
+setting outperforms both random sampling and pure BM25 (λ = 1.0) in macro
+F1.7 Because each domain’s training set is small and topically homogeneous
+(e.g. many sentences re-describe the same handful of universities), MMR is
+essential: pure BM25 frequently returns six near-duplicate examples about a
+single subject, suppressing predicate variety and biasing the model toward an
+over-fitted slate of predicates.
+7 Ablation results are provided in the attached source archive.
+
+
+12
+Naveen et al.
+4.4
+Main Results
+In Table 1, we report the ablation study on three DBpedia–WebNLG domains
+of Text2KGBench (266 test sentences from 1_university, 4_building and
+11_meanoftransportation). The top block reports run-to-run variance of
+the random few-shot baseline over three sampling seeds; the bottom block is
+cumulative, each row adding one component to the row above it. ∆is the
+change in macro F1 against the seed mean. All figures are exact-match triple
+scores computed by score.py; leading zeros are omitted and the best value in
+each column is set in bold. The completeness pass trades precision for recall: it
+raises micro recall marginally (.599 to .600) at a cost of 3.8 points of precision,
+yielding a net macro F1 decrease on these three domains. We retain it in the full
+system because the pilot domains under-represent multi-triple sentences, where
+recovering missed triples matters more.
+Table 1. Ablation on three DBpedia–WebNLG domains of Text2KGBench.
+Per-domain F1
+Micro-average
+Macro
+Configuration
+Univ. Build. Transp.
+P
+R
+F1
+F1
+∆
+Random few-shot (seed 0)
+.597
+.606
+.439
+.550
+.553
+.551
+.547
++.014
+Random few-shot (seed 1)
+.553
+.608
+.418
+.529
+.533
+.531
+.526
+−.007
+Random few-shot (seed 2)
+.565
+.573
+.444
+.530
+.531
+.530
+.527
+−.006
+mean
+.571
+.596
+.434
+.536
+.539
+.538
+.534
+—
+sd
+.023
+.019
+.014
+.012
+.012
+.012
+.012
++ BM25 retrieval
+.587
+.639
+.515
+.575
+.591
+.583
+.581
++.047
++ MMR (λ = 0.5)
+.611
+.645
+.516
+.588
+.599
+.593 .591 +.057
++ completeness pass
+.565
+.632
+.519
+.550
+.600
+.574
+.572
++.038
+Table 2 reports macro Precision, Recall, and F1 over all 19 DBpedia–WebNLG
+domains and contextualises NEF against published systems on the same task.
+We group prior work along three axes: zero-shot extractors and LLMs (REBEL,
+Vicuna, Alpaca-LoRA), fine-tuned sequence-to-sequence models (the T5 family
+of [9] and a fine-tuned REBEL), and in-context few-shot baselines [6] that share
+our paradigm. The closest comparable, sharing both the underlying model and
+the 6-shot configuration, is the prompt-tuned GPT-4o setup of [6] at 0.570
+macro F1.
+NEF reaches macro F1 of 0.628, an absolute improvement of +5.8 points
+(a +10.2% relative gain) over that closest comparable, and a substantially
+larger margin over every fine-tuned and zero-shot baseline in the table. The
+improvement comes despite using exactly the same model and shot count: the
+gains stem from per-sentence retrieval (Section 4.3), the agentic grounding
+mechanism built into Stage 2 of Section 3.2, and the DBpedia–WebNLG
+entity-vs.-literal decision rule of Section 4.2, none of which the comparable
+GPT-4o baseline exploits. Of the 2,014 test sentences only twelve (0.6 %)
+
+
+A Neuro-Symbolic Framework for Knowledge Graph Construction from Text
+13
+Table 2. Macro Precision, Recall, and F1 on the Text2KGBench DBpedia–WebNLG
+test set (19 ontologies, 2,014 sentences). All numbers are macro averages over the 19
+domains. Best per column in bold.
+System
+Approach
+P
+R
+F1
+REBEL (zero-shot, 2-beam) [6]
+zero-shot extractor
+0.070
+0.060
+0.060
+Alpaca-LoRA [10]
+zero-shot LLM
+0.320
+0.230
+0.250
+Vicuna [10]
+zero-shot LLM
+0.340
+0.270
+0.300
+T5-Small [9]
+fine-tuned seq2seq
+0.369
+0.371
+0.370
+T5-Base [9]
+fine-tuned seq2seq
+0.381
+0.383
+0.382
+T5-Large [9]
+fine-tuned seq2seq
+0.389
+0.390
+0.389
+REBEL (1-beam, fine-tuned) [6]
+fine-tuned extractor
+0.460
+0.370
+0.390
+GPT-3.5 Turbo, 5-shot [6]
+in-context, prompt-tuned
+0.520
+0.510
+0.510
+GPT-4o, 6-shot [6]
+in-context, prompt-tuned
+0.600
+0.560
+0.570
+NEF (ours, GPT-4o, 6-shot)
+in-context + agentic
+0.628
+0.630
+0.628
+Table 3. Per-domain macro Precision, Recall, and F1 for NEF, sorted by F1. N is the
+number of test sentences per domain.
+Domain
+N
+P
+R
+F1
+Domain
+N
+P
+R
+F1
+14_writtenwork
+127
+0.767
+0.769
+0.768
+17_artist
+84
+0.615
+0.603
+0.609
+13_food
+153
+0.734
+0.799
+0.765
+1_university
+71
+0.575
+0.636
+0.604
+19_film
+127
+0.740
+0.767
+0.753
+5_athlete
+107
+0.586
+0.569
+0.577
+16_city
+217
+0.728
+0.768
+0.747
+18_scientist
+149
+0.564
+0.557
+0.561
+9_astronaut
+68
+0.748
+0.713
+0.730
+11_meanoftransp.
+92
+0.528
+0.518
+0.523
+6_politician
+135
+0.733
+0.712
+0.722
+10_comicschar.
+36
+0.524
+0.514
+0.519
+3_airport
+79
+0.739
+0.705
+0.721
+7_company
+56
+0.503
+0.484
+0.494
+8_celestialbody
+72
+0.710
+0.704
+0.707
+2_musicalwork
+209
+0.435
+0.450
+0.443
+15_sportsteam
+110
+0.703
+0.656
+0.679
+12_monument
+19
+0.344
+0.400
+0.370
+4_building
+103
+0.659
+0.638
+0.648
+Macro avg
+2,014
+0.628
+0.630
+0.628
+returned an empty triple set due to malformed JSON in the LLM response; we
+treat these as zero-triple predictions in all reported scores rather than re-running
+them, to keep the protocol single-pass.
+4.5
+Per-Domain Breakdown
+Performance is far from uniform across the 19 ontologies (Table 3). Six domains
+exceed macro F1 ≥0.70, led by 14_writtenwork (0.768), 13_food (0.765), and
+19_film (0.753), and 13 of 19 domains beat the prior 0.57 baseline outright.
+The four hardest domains – 12_monument (0.370), 2_musicalwork (0.443),
+7_company (0.494), 10_comicscharacter (0.519) – pull the macro down by
+roughly 4–5 points; for 12_monument in particular, the test split contains only
+19 sentences, so a handful of literal-formatting mismatches translates into a
+large F1 swing.
+
+
+14
+Naveen et al.
+4.6
+Discussion
+First, NEF’s gains over the matched GPT-4o baseline come almost entirely
+from changes outside the model – per-sentence BM25+MMR retrieval (which
+adapts the in-context demonstrations to each test sentence and its predicates)
+and the agentic surface-form grounding loop with self-correction (which fixes
+both hallucinated entity surface forms and the entity-vs-literal decision that
+DBpedia–WebNLG inherits from DBpedia’s own conventions); Table 1 isolates
+the retrieval contribution. Second, the residual error is dominated by failure
+modes the model cannot solve from text alone: per-entity literal-vs-URI choices
+that follow DBpedia’s storage idiosyncrasies rather than any textual cue (e.g.
+country: "India" for some universities, country: India for others), and
+unit-normalisation conventions where the gold value differs from a faithful
+sentence reading (e.g. 125800.0 (millimetres) when the sentence states
+“125.8 metres”); a few small domains, notably 12_monument with only 19
+test sentences, also magnify per-sample variance. Third, the agentic design
+carries a cost: each sentence triggers up to three LLM calls (extraction,
+optional reformulation, disambiguation), but parallelisation and bounded
+redirect chasing in the surface-form index lookup keep end-to-end wall-clock
+comparable to single-pass baselines on a typical workstation. Finally, NEF’s
+architecture is benchmark-agnostic – the only DBpedia-specific components
+are the surface-form index and property vector store, which can be swapped
+for an analogous structure built from any other KG – so the same pipeline
+should transfer to Wikidata-TekGen and similar tasks with no methodological
+changes; the most promising next direction we did not pursue is predicate-aware
+retrieval that biases the few-shot pool toward training examples covering the
+predicates a sentence is most likely to need, which our error analysis suggests
+would primarily help the under-extracted domains.
+5
+Conclusion
+We presented the Neural Extraction Framework (NEF), a hybrid neural-symbolic
+pipeline for augmenting DBpedia with ontology-grounded RDF triples extracted
+from unstructured text. By decomposing the task into LLM-based extraction,
+deterministic entity linking through a surface-form index, embedding-based
+predicate
+retrieval,
+and
+ontology-aware
+disambiguation,
+NEF
+keeps
+the
+extraction
+process
+auditable
+while
+constraining
+hallucinating
+models
+to
+grounded candidate selection rather than unconstrained URI fabrication.
+On the Text2KGBench DBpedia–WebNLG benchmark, this design reaches a
+macro F1 of 0.628, improving over the matched GPT-4o six-shot baseline (0.570)
+and outperforming all other systems in our comparison. The gains are especially
+visible in domains such as writtenwork, food, film, and city, while the remaining
+errors are concentrated in cases shaped by DBpedia-specific literal-vs-entity
+choices, unit-normalisation conventions, and small-domain variance.
+These results suggest that NEF’s improvements come primarily from
+the surrounding pipeline design rather than from the base model alone:
+
+
+A Neuro-Symbolic Framework for Knowledge Graph Construction from Text
+15
+per-sentence retrieval, surface-form grounding, and bounded self-correction
+on grounding misses together yield a stronger system than prompt tuning
+by itself. Looking ahead, the modular design makes it straightforward to
+plug in stronger extractors, larger surface-form and embedding indices,
+and predicate-aware retrieval strategies, while extensions such as calibrated
+abstention and provenance-aware KG merging could make the framework even
+more useful in production settings.
+Credits and Declaration of use of Generative AI
+This manuscript was edited with the help of OpenAI Prism to reformulate
+sentences and perform proof-reading. The authors take full responsibility on the
+veracity and accuracy of its content. This research was partly funded through
+DBpedia’s participation in Google Summer of Code, from the 2021 edition
+through the 2026 edition.
+References
+1. Abolhasani, M.S., Ba, Y., He, Y., Pan, R.: Beyond predefined schemas: Trace-kg
+for context-enriched knowledge graphs from complex documents. arXiv preprint
+arXiv:2604.03496 (2026)
+2. Ananya, A., Tiwari, S., Mihindukulasooriya, N., Soru, T., Xu, Z., Moussallem, D.:
+Towards harnessing large language models as autonomous agents for semantic triple
+extraction from unstructured text. In: TEXT2KG/DQMLKG@ESWC (2024)
+3. Augenstein, I., Padó, S., Rudolph, S.: Lodifier: Generating linked data from
+unstructured text. In: Proceedings of the Extended Semantic Web Conference
+(ESWC) (2012)
+4. Douze, M., Guzhva, A., Deng, C., Johnson, J., Szilvasy, G., Mazaré, P.E., Lomeli,
+M., Hosseini, L., Jégou, H.: The faiss library. IEEE Transactions on Big Data
+(2025)
+5. Exner, P., Nugues, P.: Entity extraction from unstructured text to dbpedia rdf
+triples. In: Proceedings of the Extended Semantic Web Conference (ESWC) (2012)
+6. Freeman, A.: Ontology guided triplet extraction (2024)
+7. Iga, V.I.R., Silaghi, G.C.: Assessing large language models suitability for
+knowledge
+graph
+construction.
+Neurosymbolic
+Artificial
+Intelligence
+(2026).
+https://doi.org/10.1177/29498732261419317
+8. Lehmann, J., et al.: Dbpedia – a large-scale, multilingual knowledge base extracted
+from wikipedia. Semantic Web (2015)
+9. Meng, Z., Zhan, S., Xu, R., Mayer, W., Zhu, Y., Zhang, H.Y., He, C., He, K.,
+Cheng, D., Feng, Z.: Domain ontology-driven knowledge graph generation from
+text. ACM Transactions on Probabilistic Machine Learning 1(4), 1–18 (2025)
+10. Mihindukulasooriya, N., et al.: Text2kgbench: A benchmark for ontology-driven
+knowledge graph generation from text. arXiv preprint arXiv:2308.02357 (2023)
+11. OpenAI: Gpt-4o (2024), model reference
+12. Plu, J., Moreno Escobar, O., Trouillez, E., Gapin, A., Lisena, P., Ehrhart,
+T., Troncy, R.: Text2KGBench-LettrIA: A refined benchmark for Text2Graph
+systems. In: Joint Proceedings of KBC-LM and LM-KBC Challenge at ISWC
+2025. CEUR Workshop Proceedings, vol. 4041. CEUR-WS.org, Nara, Japan (2025),
+https://ceur-ws.org/Vol-4041/paper3.pdf

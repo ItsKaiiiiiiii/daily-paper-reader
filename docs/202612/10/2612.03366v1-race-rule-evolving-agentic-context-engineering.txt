@@ -1,0 +1,2158 @@
+RACE: Rule-evolving Agentic Context Engineering
+Zihao Chen1
+Xiangyue Zhao2
+Peilin Zhao1,∗
+1School of Artificial Intelligence, Shanghai Jiao Tong University
+2Peking Union Medical College
+peilinzhao@sjtu.edu.cn
+Abstract
+Large language model agents can solve increasingly complex tool-using tasks, yet
+adapting them to specialized domains remains difficult when model weights are
+fixed and task-specific supervision is limited. Recent context optimization methods
+improve agents by updating external prompts or playbooks based on past executions.
+However, existing methods often either rewrite monolithic playbooks, which risks
+eroding domain knowledge, or accumulate new guidance in an append-only manner,
+which inflates context length and dilutes relevant guidance. We introduce RACE
+(Rule-evolving Agentic Context Engineering), a framework that reconceptualizes
+playbook maintenance as rule-level evolutionary optimization: each rule is treated
+as an individual with empirically estimated utility, and the playbook evolves through
+principled variation, evaluation, and selection. Concretely, tree-structured rollouts
+expose contrastive behavioral evidence across execution branches for extracting
+reusable rule-level insights, an Upper Confidence Bound (UCB)-guided leave-out
+valuation estimates each rule’s empirical utility, and a gated protocol ensures that
+only beneficial edits survive. We evaluate RACE on three specialized tasks: our
+newly introduced GDVBENCH, a benchmark grounded in Gene-Disease Validity
+curation that requires agents to extract experimental evidence from scientific papers
+following expert-defined criteria; biomedical search-based question answering,
+where agents retrieve evidence from biomedical sources to answer domain-specific
+questions; and retrosynthesis planning, where agents use an available product
+library and a single-step retrosynthesis model to construct feasible synthesis routes.
+Across these tasks, RACE improves task performance while maintaining compact
+guidance, yielding a favorable trade-off between performance and context length.
+Code is available at https://github.com/ChenZihao0121/RACE.
+1
+Introduction
+Large language model (LLM) agents have achieved strong empirical success across a wide range
+of domains, including interactive search, long-document understanding, and scientific discovery,
+by combining language reasoning with sequential decision making and tool use [1–7]. In practical
+deployments, such agents are typically built on top of a general-purpose frontier or open-weight LLM
+that serves as the base model for planning, acting, and integrating external feedback [2, 4, 6]. However,
+adapting these agents to a target task via large-scale task-specific training is often impractical due to
+constraints on annotation, compute, latency, and maintenance. Recent works [8–14] have increasingly
+explored prompt learning, which improves task performance without updating model parameters,
+but instead by optimizing prompts, instructions, memory, or other forms of runtime context. These
+works show that LLM agents can improve on a target task through iterative reflection over their own
+executions. For example, GEPA [10] optimizes prompts by reflecting on sampled trajectories and
+∗Corresponding author.
+Preprint.
+arXiv:2612.03366v1  [cs.AI]  2 Dec 2026
+
+
+Base
+GEPA
+ACE
+RACE
+(Ours)
+35
+40
+45
+Score (%)
+36.94
+36.57
+45.80
+46.28
+GDVBench
+Base
+GEPA
+ACE
+RACE
+(Ours)
+45
+50
+55
+60
+45.8
+52.0
+56.0
+60.0
+Search-QA
+Base
+GEPA
+ACE
+RACE
+(Ours)
+60
+65
+70
+69.0
+58.5
+69.0
+72.0
+Retrosynthesis planning
+0
+9k
+18k
+0
+4k
+8k
+0
+3k
+7k
+Add. context tokens
+Score
+Tokens
+Figure 1: Overall evaluation across three tasks. We compare the Base agent, GEPA, ACE, and
+RACE (Ours) on GDVBench, Search-QA, and retrosynthesis planning.
+combining complementary updates from the Pareto-frontier of candidate prompts. ACE [11] further
+extends this idea by summarizing execution-time insights into a structured and evolving playbook.
+However, existing context optimization methods still inherit playbook maintenance paradigms that
+are poorly matched to long-horizon agent improvement. GEPA treats the optimized context largely as
+a prompt-as-document: each iteration can rewrite a monolithic artifact, which may produce concise
+updates but can also erode previously acquired task knowledge. ACE instead treats the playbook as
+a playbook-as-log: execution-time insights are appended from single sampled trajectories, which
+preserves earlier knowledge but produces an increasingly long and noisy context built on narrow
+behavioral evidence [15, 16]. Both paradigms lack an explicit rule-level mechanism for estimating
+which pieces of procedural knowledge actually improve downstream agent behavior. As a result,
+valuable rules may be silently overwritten in the document paradigm or buried among redundant
+entries in the log paradigm. These limitations suggest that context optimization for agents should not
+only decide what knowledge to add, but also maintain a selective population of rules whose utility
+can be empirically estimated, compared, and revised over time.
+In this paper, we present RACE (Rule-evolving Agentic Context Engineering), a context optimization
+framework that reconceptualizes playbook maintenance as rule-level evolutionary optimization.
+Rather than rewriting a monolithic prompt or accumulating an unbounded playbook log, RACE
+maintains an active rule population in which each rule carries an empirically estimated utility score,
+enabling selective refinement over wholesale rewriting or append-only accumulation. Each training
+episode implements an integrated evolutionary loop with three coupled stages. Tree-structured
+rollouts generate contrastive behavioral evidence from shared decision prefixes, exposing where
+and why agent behavior diverges. UCB-guided valuation empirically estimates rule utility through
+targeted leave-out evaluations, allowing the system to distinguish helpful rules from harmful or
+redundant ones. A gated acceptance protocol then commits only edits that demonstrably improve
+deterministic rollout performance. These stages are tightly coupled: without contrastive evidence,
+the LLM lacks grounded behavioral signals for extracting reusable insights; without per-rule utility
+estimates, the LLM lacks reliable guidance for preserving or revising rules; and without selective
+acceptance, noisy revisions can accumulate and destabilize the rule pool.
+Recent benchmark efforts have advanced the evaluation of AI systems for scientific reasoning
+by moving beyond narrow question-answer toward more realistic scientific reading and evidence
+assessment settings [17–20]. For example, CGBench [19] evaluates language models on discerning
+and classifying scientific evidence in clinical genetics artifacts. However, benchmarks tailored to
+realistic agentic workflows in clinical genetics remain limited. In particular, CGBench is primarily
+text-based, which may overlook important evidence conveyed through figures and other non-textual
+scientific artifacts. This gap motivates an agent-oriented benchmark that more faithfully reflects
+real-world use cases, where agents are required to understand scientific papers and use the extracted
+evidence to support downstream decision making in clinical genetics.
+To support this study, we further introduce GDVBENCH, a benchmark grounded in the ClinGen
+Gene-Disease Validity (GDV) workflow [21, 22]. In this setting, an agent is required to read scientific
+papers, curate experiment-level evidence, and assign structured classifications and scores according to
+the standard operating procedure (SOP). Beyond GDVBENCH, we evaluate our framework on diverse
+2
+
+
+benchmarks including PaperSearchQA [23], BioASQ [24, 25], Retro* [26], and ChEMBL-1000 [27].
+Across these settings, RACE consistently improves task performance over strong baselines while
+maintaining a compact additional context budget.
+Our contributions are as follows:
+• We propose RACE, a context optimization framework that maintains a utility-scored active
+rule pool and selectively refines it through contrastive trajectory evidence, bandit-guided
+rule valuation, and gated acceptance.
+• We introduce GDVBENCH, a benchmark based on the ClinGen GDV workflow, where
+agents must understand scientific papers, curate experimental evidence, and perform SOP-
+guided scoring and classification.
+• We demonstrate strong performance on GDVBENCH, PaperSearchQA, BioASQ, Retro*,
+and ChEMBL-1000, showing that our method improves accuracy while incurring only
+moderate additional context overhead.
+2
+Benchmark and Motivation
+2.1
+GDVBench
+SOP
+Gene
+Disease
+MOI
+SOP11  |  HGSNAT  |  MPS IIC  |  AR
+Scientific paper
+Agent
+Extracted Experimental Evidence
+Experimental Category
+Explanation
+Points
+Reason for Points
+(a)
+(b)
+(c)
+ClinGen GDV records
+SOP9 / SOP10 / SOP11
+Open-access papers
+Initial
+aligned
+records
+Programmatic
+filtering
+remove evidence
+requiring multiple
+papers
+LLM-based
+data cleaning
+remove evidence not
+verifiable from 
+papers
+Benchmark
+dataset
+Paper Parser
+(MinerU2.5)
+Paper PDF
+Structured text
+Page images
+Agent
+Toolbox
+Search 
+Get Page
+<answer>
+Experimental evidence
+</answer>
+<think>Need evidence for HGSNAT in MPS IIIC. First find disease model … </think>
+<tool_call>{"search": ["HGSNAT mouse model"]}</tool_call>
+<tool_call_results> … </tool_call_results >
+<think>Now inspect the figure page to verify the experiment type…</think>
+<tool_call>{"get_page": page 6, "instruction": "summarize Figure 6 and describe…"}</tool_call>
+…….
+Figure 2: Overview of GDVBench. (a) Task definition. Given an SOP, a gene, a disease, a
+mode of inheritance (MOI), and a scientific paper, the agent interacts with the paper content to
+extract experimental evidence for gene-disease validity curation. (b) Data collection pipeline. (c)
+Benchmark agent framework. Each paper PDF is parsed into structured text and page images.
+The agent interacts with the parsed paper through a toolbox before producing the final experimental
+evidence.
+Gene-disease Validity (GDV) curation is a core task in clinical genetics, where curators assess the
+strength of evidence supporting or refuting the claim that variation in a gene causes a particular
+monogenic disease. ClinGen [21, 22] formalizes this process through standard operating procedures
+(SOPs), under which genetic, experimental, and contradictory evidence from the literature is collected
+and used to assign a GDV classification [28, 29]. Recent work such as CGBench [19] frames this
+process as a challenging scientific reasoning task for language models, requiring models to extract
+relevant experimental results, follow detailed curation guidelines, and reason over evidence from
+scientific publications. Building on this setting, we introduce GDVBENCH, a benchmark focused on
+experimental evidence extraction for GDV curation.
+3
+
+
+As shown in Figure 2 (a), each instance contains an SOP, a gene, a disease, a mode of inheritance
+(MOI), and an open-access scientific paper. The agent is asked to interact with the paper and extract
+the experimental evidence. Figure 2 (b) summarizes our data construction pipeline. We collect
+SOPs, open-access papers, and gene-disease-MOI metadata from ClinGen GDV records, and align
+each record with its referenced paper. We then remove cases whose evidence relies on multiple
+papers and apply LLM-assisted cleaning to discard annotations that cannot be verified from the paper
+content, yielding ClinGen records paired with paper PDFs and experimental evidence annotations.
+As illustrated in Figure 2 (c), each PDF is parsed by MinerU2.5 [30] into structured text and page
+images. The agent uses a toolbox to interact with the paper: SEARCH retrieves relevant passages
+by keyword, while GET-PAGE inspects a specified page with a VLM instruction. Detailed data
+processing, annotation filtering, and tool implementation are provided in Appendix B.
+2.2
+Problem Statement
+Positive
+Negative
+Unmarked
+0
+20
+40
+60
+80
+100
+120
+140
+Number of bullets
+23
+8
+131
+Jaccard
+Precision
+Recall
+Tokens
+0.30
+0.35
+0.40
+0.45
+0.50
+0.55
+0.60
+0.65
+0.70
+Score
+0.4580
+0.5031
+0.6558
+0.4308
+0.4811
+0.5654
+Before
+After
+0
+2k
+5k
+7k
+10k
+12k
+15k
+17k
+20k
+Tokens
+17,507
+3,203
+Figure 3: Analysis of ACE playbooks and pruning effects. Left: statistics of bullets in the playbook
+after ACE training. Positive denotes bullets with helpful counts no smaller than harmful counts,
+Negative denotes bullets with harmful counts greater than helpful counts, and Unmarked denotes
+bullets without recorded feedback. Right: performance on GDVBench before and after removing
+Negative and Unmarked bullets from the playbook.
+ACE [11] improves agent behavior by iteratively maintaining a playbook of natural-language bullets
+distilled from past trajectories. A key component of ACE is its LLM-based evaluation mechanism:
+after rollouts, the model reviews the current playbook and identifies which bullets appear helpful or
+harmful for the outcome. These judgments are accumulated as bullet-level feedback, such as helpful
+and harmful counts, and are implicitly treated as signals of rule utility for subsequent playbook
+updates. However, this evaluation mechanism depends on the LLM’s own explicit recognition of
+bullet usage. A bullet is recorded as helpful or harmful only when the model can explicitly identify
+and attribute its effect during reflection. As a result, the recorded feedback provides only a surface-
+level proxy for utility, rather than a reliable estimate of a bullet’s actual contribution to downstream
+performance. Based on this observation, we identify two major limitations of ACE-style playbook
+optimization.
+Observation 1: Playbook bloat leads to increasing context overhead.
+As shown in Figure 3,
+the final ACE playbook contains only a small number of bullets with explicit positive or negative
+feedback, while the majority remain unmarked. These bullets nevertheless stay in the prompt context,
+causing substantial token overhead and making the playbook increasingly long and noisy.
+Observation 2: Explicit helpful/harmful feedback does not reliably reflect true utility.
+A
+natural strategy is to prune bullets that are either negatively marked or never positively supported
+by recorded feedback. However, Figure 3 shows that removing all Negative and Unmarked bullets
+greatly reduces token usage but also leads to clear performance degradation on GDVBench. This
+indicates that many useful bullets influence agent behavior implicitly, even though the LLM does not
+explicitly recognize them as helpful during rollouts.
+4
+
+
+Task Query
+Active Rule Pool
+…
+rule-01
+rule-02
+rule-03
+Agent
+Rollouts
+Env.
+UCB
+LCB
+UCB
+UCB
+LCB
+LCB
+Insight & Decision
+LLM decides 
+update opn
+MODIFY
+DELETE
+ADD
+Deterministic evaluation
+improved
+not improved 
+retry curation
+rule-01 (modified)
+rule-07 (deleted)
+UCB
+UCB
+UCB
+LCB
+LCB
+LCB
+rule-18 (new)
+Updated Rule Pool
+Rule valuation
+shared prefix
+𝑃!"#$%& = min(𝑐𝑎𝑝, 1 −𝑒'"#()∗+,-(#$%))
+UCB selects dynamic k 
+rules from active pool
+…
+…
+remove k rules
+Full-rule
+score
+Part-rule
+score
+vs.
+Update UCB/LCB
+next training step
+seed
+branch 1
+branch 2
+branch N
+Figure 4: Overview of our RACE framework. The agent renders an active rule pool, extracts
+insights from tree-structured rollouts, estimates rule utility through UCB-guided leave-out evaluation,
+and commits LLM edits through deterministic gating.
+3
+Method
+Problem setup.
+Given a training set Dtrain = {(xi, yi)}n
+i=1 and a frozen agent Aθ with base
+prompt p0, we seek a reusable rule pool R that maximizes the expected task score s(ˆy, y) ∈[0, 1]:
+R∗= arg max
+R
+E(x,y)∼D
+
+s(Aθ(x; p0, R), y)
+
+.
+(1)
+Unlike weight optimization, RACE updates only the external rule pool while keeping Aθ unchanged.
+Overall training workflow.
+As shown in Algorithm 1 and Figure 4, each training step starts from
+one example (x, y). RACE first selects a small subset of active rules S by bandit-guided leave-out
+selection and forms a sub-playbook R−by removing S. It then runs two processes in parallel: a
+branch rollout under the full playbook R, which returns a tree-structured trajectory T and the seed
+score vpre, and a deterministic leave-out rollout under R−, which returns vsub. The score difference
+is used to update the selected rules’ utilities. Finally, an LLM reflects over T , proposes rule edits,
+and accepts them only if a deterministic post-update rollout improves over vpre or solves the sample.
+Contrastive trajectory evidence.
+Instead of sampling only one independent trajectory, RACE
+constructs a rollout tree via online branching. A deterministic seed trajectory is decoded at tempera-
+ture 0; after each non-terminal step t, a child branch may be spawned (with nonzero temperature)
+that shares the prefix up to step t and continues independently. The branch probability grows with the
+gap since the last split:
+pbranch(t) = min(pmax, 1 −exp(−λdt)),
+(2)
+where dt counts turns since the last branch and λ, pmax are hyperparameters. The resulting tree
+collapses shared prefixes, letting the LLM compare branches that diverge at the same decision point
+and isolate which action or reasoning choice led to success or failure. The LLM outputs a compact
+reusable insight and a general rule-level lesson.
+Bandit-guided leave-out rule valuation.
+To estimate per-rule utility, RACE performs a lightweight
+leave-out evaluation alongside the main rollouts. Let M be the number of active rules. At each
+training step, we choose k = max(1, ⌊
+√
+M⌋) rules from the active pool according to an upper-
+confidence bound score [31]. For rule ri with mean estimate µi, pull count ni, and total pulls
+T= P
+j nj:
+bi = β
+q
+log(T +1)
+max(1,ni),
+UCBi = µi + bi,
+LCBi = µi −bi.
+(3)
+5
+
+
+Algorithm 1 RACE training loop
+Require: Training set Dtrain, initial playbook R0
+Ensure: Optimized playbook R
+1: R ←R0
+2: for each training example (x, y) ∈Dtrain do
+3:
+m ←|ACTIVERULES(R)|
+4:
+k ←max(1, ⌊√m⌋)
+5:
+S ←BANDITSELECT(R, k)
+6:
+R−←REMOVERULES(R, S)
+Parallel rollout and rule valuation:
+7:
+(T , vpre) ←BRANCHROLLOUT(R, x, y)
+8:
+vsub ←DETERMINISTICROLLOUT(R−, x, y)
+9:
+R ←UPDATERULESCORES(R, S, vpre, vsub)
+10:
+z ←REFLECT(T , y)
+11:
+for b = 1 to 3 do
+12:
+∆b ←DECIDERULEEDITS(R, z, x, y)
+13:
+eRb ←APPLYEDITS(R, ∆b)
+14:
+vpost ←DETERMINISTICROLLOUT( eRb, x, y)
+15:
+if vpost > vpre or vpost = 1 then
+16:
+R ←COMMITANDBOOTSTRAP( eRb, vpre, vpost)
+17:
+break
+18:
+end if
+19:
+end for
+20: end for
+21: return R
+Unpulled rules are prioritized for exploration. The selected rules are removed as a group and the
+agent is re-evaluated deterministically on the same sample. The grouped leave-out reward is
+q = clip(0.5 + 0.5(vpre −vsub), 0, 1) ,
+(4)
+and each selected rule is updated via EMA:
+µi ←(1 −α) µi + α q,
+ni ←ni + 1.
+(5)
+The rendered playbook displays LCBi as a conservative value score to guide downstream rule editing.
+Rule variation and gated selection.
+Each rule ri ∈R is a versioned record (id, section, text,
+lineage, µi, ni). The playbook shown to the agent contains only active family heads; modifying
+a rule retires the old version and creates a new one, preserving attribution for utility estimates. A
+LLM receives the playbook with Lower Confidence Bound (LCB) scores, the reflected insight, and
+the task context, then proposes ADD, MODIFY, or DELETE operations. Edits are accepted only if a
+deterministic post-update rollout satisfies vpost > vpre or vpost = 1; otherwise the LLM is retried up
+to B times, after which the pre-curation state is restored. Newly committed rules are initialized with
+µ0 = clip(0.5 + 0.5(vpost −vpre), 0, 1) and one pseudo-pull.
+4
+Experiments
+4.1
+Tasks and Baselines
+Tasks and datasets.
+We evaluate our method across three types of tool-using reasoning tasks.
+Our primary benchmark is GDVBench, an SOP-guided clinical genetics curation benchmark that
+requires agents to understand complex clinical and genomic documents and extract structured
+biomedical information following expert-defined standard operating procedures. We further evaluate
+on PaperSearchQA [23] and BioASQ [24, 25], two biomedical search-based question answering
+benchmarks where the agent must retrieve relevant evidence from a PubMed abstract corpus and
+synthesize the final answer. For these search-QA tasks, we use Search-R1 [3] as the base agent. Finally,
+we evaluate on Retro* [26] and ChEMBL-1000 [27], two retrosynthesis planning tasks in which the
+6
+
+
+Table 1: Main results on GDVBench. We report extraction quality, point-based scoring accuracy, and
+additional context tokens. For Jaccard, precision, recall, and trend accuracy, values are reported as
+percentages, and values in parentheses denote absolute changes relative to the base agent.
+Method
+Evidence extraction
+Point scoring
+Add. context tokens ↓
+Jacc. ↑
+Prec. ↑
+Rec. ↑
+Trend ↑
+MAE ↓
+Base agent
+36.94
+39.32
+69.13
+46.56
+0.2031
+–
+GEPA [10]
+36.57
+(-0.37)
+38.68
+(-0.64)
+63.58
+(-5.55)
+45.64
+(-0.92)
+0.1824
+(-0.0207)
+2083
+ACE [11]
+45.80
+(+8.86)
+50.31
+(+10.99)
+65.58
+(-3.55)
+48.89
+(+2.33)
+0.1715
+(-0.0316)
+17507
+RACE (Ours)
+46.28
+(+9.34)
+52.32
+(+13.00)
+64.23
+(-4.90)
+50.76
+(+4.20)
+0.1660
+(-0.0371)
+7643
+Table 2: Main results on biomedical search-based question answering benchmarks.
+For Pa-
+perSearchQA and BioASQ, we report answer accuracy and additional context token count. Accuracy
+values are reported as percentages, and values in parentheses denote absolute changes relative to the
+base agent.
+Method
+Search-QA
+Add. context
+tokens ↓
+PaperSearchQA Acc. ↑
+BioASQ Acc. ↑
+Avg. Acc. ↑
+Base agent
+53.5
+38.0
+45.75
+–
+GEPA [10]
+60.5 (+7.0)
+43.5 (+5.5)
+52.0 (+6.25)
+1325
+ACE [11]
+67.5 (+14.0)
+44.5 (+6.5)
+56.0 (+10.25)
+8284
+RACE (Ours)
+70.0 (+16.5)
+50.0 (+12.0)
+60.0 (+14.25)
+3532
+agent is given access to an available product library and must call a single-step retrosynthesis model
+to construct a feasible synthesis route. For these chemistry planning tasks, we use Retro-R1 [32] as
+the base agent.
+We construct controlled splits for each benchmark. For GDVBench, we sample 100 examples for
+training, 100 examples for validation, and 200 examples for testing. For PaperSearchQA, we preserve
+the original category proportions and sample 100 examples for training, 100 examples for validation,
+and 200 examples for testing. For BioASQ, we sample 200 examples stratified by question category
+for evaluation. For Retro*, we sample 50 examples for training, 50 for validation, and 100 for testing.
+For ChEMBL-1000, we sample 100 examples as the test set. Across all methods and benchmarks,
+we instantiate the LLM component with the same backbone, DeepSeek-V3.2 [33], to control for
+differences in model capability. More experiment details are provided in Appendix C.
+Baselines.
+We compare our method with two recent context optimization methods, GEPA [10] and
+ACE [11]. Both baselines aim to improve the behavior of a fixed agent by optimizing external textual
+guidance rather than updating model weights, making them directly comparable to our rule-pool
+learning setting. For a fair comparison, all methods are built on the same task-specific agents. We
+use the same training data, evaluation splits, and tool environments across methods unless otherwise
+specified.
+4.2
+Main Results
+Figure 1, Table 1, Table 2, and Table 3 summarize the main results across GDVBench, biomedical
+search-based question answering, and retrosynthesis planning. Overall, our method improves the base
+agent on most metrics and achieves particularly clear gains across the tasks. We report additional
+context tokens as the number of extra prompt tokens added before the agent starts working, relative
+to the base agent. Across settings where ACE has been evaluated, our method uses substantially
+fewer additional context tokens, suggesting that the learned active rule pool provides a more compact
+source of task guidance.
+7
+
+
+Table 3: Main results on retrosynthesis planning benchmarks. For Retro* and ChEMBL-1000, we
+report synthesis success rate as Pass@1 and additional context token count. Values in parentheses
+denote absolute changes relative to the base agent.
+Method
+Retrosynthesis planning
+Add. context
+tokens ↓
+Retro* (Pass@1) ↑
+ChEMBL-1000 (Pass@1) ↑
+Avg. ↑
+Base agent
+0.82
+0.56
+0.69
+–
+GEPA [10]
+0.64 (-0.18)
+0.53 (-0.03)
+0.585 (-0.105)
+1392
+ACE [11]
+0.79 (-0.03)
+0.59 (+0.03)
+0.69 (+0.00)
+6857
+RACE (Ours)
+0.83 (+0.01)
+0.61 (+0.05)
+0.72 (+0.03)
+2566
+Table 4: Offline playbook optimization time, summed over the recorded optimization steps.
+Task
+Steps
+ACE (h)
+RACE (h)
+RACE/ACE time
+GDVBench
+100
+14.23
+17.76
+1.25×
+Search-QA
+100
+4.17
+5.75
+1.38×
+Retrosynthesis
+50
+9.22
+12.23
+1.33×
+Task performance with shorter playbooks.
+On GDVBench, RACE uses 56.3% fewer playbook
+tokens than ACE and achieves a similar mean Jaccard score (46.28% versus 45.80%), with higher
+precision and lower recall (Table 1). On biomedical Search-QA, the RACE playbook is 57.4% shorter
+than ACE’s, and mean accuracy rises from 56.0% to 60.0%, with gains of 2.5 percentage points on
+PaperSearchQA and 5.5 points on BioASQ (Table 2). Retrosynthesis shows the largest reduction in
+playbook length (62.6%), with mean Pass@1 of 72% for RACE and 69% for ACE (Table 3). Of
+the three performance differences, only the Search-QA gain has a paired 95% confidence interval
+entirely above zero (Table 12).
+Offline optimization cost.
+Table 4 reports the time spent optimizing the playbook on each task.
+Over the same number of steps, RACE took 25% longer than ACE on GDVBench, 38% longer
+on Search-QA, and 33% longer on retrosynthesis. The cost is incurred once per learned playbook.
+Appendix D reports the additional context supplied when the frozen playbook is used at inference
+time.
+4.3
+Ablation Studies
+We examine three questions about the design of RACE. First, how do tree-structured trajectories and
+gated updates affect task performance? Second, does the final LCB ranking identify groups of rules
+that can be removed from a frozen playbook while retaining performance? Third, how do the scores
+shown to the curator and the policy used to select leave-out probes affect the learned playbook?
+Tree-structured trajectories and gated updates.
+Table 5 compares four configurations with the
+same UCB probing policy. Adding tree rollouts to UCB alone raised mean Search-QA accuracy
+from 56.25% to 57.75%. The gain came from PaperSearchQA, where accuracy rose from 65.0% to
+68.0%. On GDVBench, the same change yielded the highest recall among the four configurations
+(65.54%), while Jaccard fell from 45.94% to 44.79%. The effect of gating depended on whether the
+optimizer used tree rollouts. On Search-QA, adding the gate to UCB alone reduced mean accuracy
+from 56.25% to 55.75%. Adding it to UCB with tree rollouts raised mean accuracy from 57.75%
+to 60.00%. On GDVBench, the full configuration achieved the highest Jaccard (46.28%), precision
+(52.32%), and trend accuracy (50.76%), as well as the lowest normalized MAE (0.1660).
+Removing rules by their final LCB.
+We ranked the active rules in each frozen playbook by final
+LCB and divided them into three groups. Starting from the full playbook, we removed each group
+separately and evaluated the remaining rules without further updates. On all three source tasks,
+removing the low-LCB group yielded a higher score than removing the same number of high-LCB
+rules (14 each on GDVBench, 11 on PaperSearchQA, and 7 on Retro*), with a mean difference of
+3.69 percentage points when weighting tasks equally (Table 6). The largest gap was on Retro*, where
+8
+
+
+Table 5: Component ablation on Search-QA and GDVBench. All configurations use UCB-guided
+rule selection. All metrics except normalized MAE are percentages.
+Components
+Search-QA accuracy ↑
+GDVBench
+UCB
+selection
+Tree
+traj.
+Gated
+updates
+Paper
+SearchQA
+BioASQ
+Avg.
+Jacc.↑
+Prec.↑
+Rec.↑
+Trend↑
+Norm.
+MAE↓
+✓
+–
+–
+65.0
+47.5
+56.25
+45.94
+50.95
+64.54
+47.83
+0.1816
+✓
+✓
+–
+68.0
+47.5
+57.75
+44.79
+48.67
+65.54
+49.17
+0.1791
+✓
+–
+✓
+65.5
+46.0
+55.75
+43.31
+47.73
+61.71
+43.83
+0.1991
+✓
+✓
+✓
+70.0
+50.0
+60.0
+46.28
+52.32
+64.23
+50.76
+0.1660
+Table 6: Effect of removing rules from frozen playbooks. Full gives the original main result. Low,
+Middle, and High give the score after independently removing the corresponding third of rules ranked
+by final LCB.
+Group removed
+Task
+Full
+Low
+Middle
+High
+Low −High
+GDVBench (Jaccard)
+46.28
+45.58
+45.79
+43.01
++2.57
+PaperSearchQA (EM)
+70.00
+68.50
+66.00
+66.00
++2.50
+Retro* (Pass@1)
+83.00
+92.00
+90.00
+86.00
++6.00
+Equal-task mean
+66.43
+68.69
+67.26
+65.00
++3.69
+Pass@1 reached 92% after removing the low-LCB group and 86% after removing the high-LCB
+group, both above the full-playbook score of 83%. On GDVBench, removing the middle group
+yielded a slightly higher Jaccard score than removing the low group (45.79% versus 45.58%). These
+results support using final LCB as a coarse guide for pruning groups of rules on the source tasks.
+LCB feedback to the curator.
+Table 7 compares the original RACE run with five variants trained
+on the PaperSearchQA. We first held the UCB probing policy and the internal score update rule fixed
+and varied only the scores shown to the curator. Hiding the scores reduced mean exact match from
+60.00% to 55.50%. Shuffling the same LCB values across rules reduced it to 55.25%. The resulting
+playbooks contained 46 and 48 active rules, respectively, compared with 32 for full RACE. Because
+shuffling preserved the score values available at each step, the 4.75-point drop supports the value of
+showing the curator which score belongs to each rule.
+UCB selection for leave-out probes.
+We then kept the correct rule-specific LCB scores visible
+to the curator and varied how rules were selected for leave-out probes during training. Random
+probing sampled rules uniformly, greedy-EMA selected rules with the highest moving-average scores,
+and round-robin cycled through the active rules. UCB achieved 60.00% mean exact match across
+PaperSearchQA and BioASQ, compared with 55.75% for random probing, 56.25% for greedy-EMA,
+and 57.75% for round-robin (Table 7). Round-robin came closest to UCB, with a gap of 2.25
+percentage points. UCB also produced the smallest playbook, with 32 active rules compared with
+53–56 for the three alternatives.
+4.4
+Cross-Model General Studies
+Table 8 evaluates whether playbooks learned with DeepSeek-V3.2 transfer to other agents without
+further optimization. On Search-QA, both ACE and RACE improved over the base agent on
+Qwen3-8B [34] and Gemma-4-E4B-it. RACE outperformed ACE in three of the four model–dataset
+combinations. The exception was BioASQ on Gemma-4-E4B-it, where ACE achieved 33.5% and
+RACE achieved 32.5%.
+On GDVBench, we evaluated Qwen3.7-Plus with the base prompt and each transferred playbook. All
+three conditions used Qwen3-VL-Plus for page inspection and a 20-turn limit. The RACE playbook
+raised Jaccard from 42.85% to 48.99% and precision from 46.44% to 55.71%. ACE achieved the
+highest Jaccard (50.27%), while RACE had the lowest normalized MAE (0.1889).
+9
+
+
+Table 7: Effect of curator feedback and leave-out probing on Search-QA.
+Curator feedback
+Probe policy
+PaperSearchQA
+BioASQ
+Mean
+Rules
+Rule-specific LCB
+UCB
+70.0
+50.0
+60.00
+32
+Hidden scores
+UCB
+63.5
+47.5
+55.50
+46
+Shuffled LCB
+UCB
+62.0
+48.5
+55.25
+48
+Rule-specific LCB
+Random
+66.0
+45.5
+55.75
+56
+Rule-specific LCB
+Greedy-EMA
+65.5
+47.0
+56.25
+55
+Rule-specific LCB
+Round-robin
+67.0
+48.5
+57.75
+53
+Table 8: Transfer of frozen DeepSeek-V3.2 playbooks to three target models. Each row compares the
+base agent with ACE and RACE. Changes are in percentage points for all metrics except normalized
+MAE. Green indicates improvement and red indicates deterioration.
+Target model
+Dataset or metric
+Base agent
++ ACE [11]
++ RACE (Ours)
+Qwen3-8B
+PaperSearchQA acc. ↑
+43.0
+49.0 (+6.0)
+49.5 (+6.5)
+BioASQ acc. ↑
+31.5
+37.0 (+5.5)
+39.5 (+8.0)
+Gemma-4-E4B-it
+PaperSearchQA acc. ↑
+36.0
+44.5 (+8.5)
+46.5 (+10.5)
+BioASQ acc. ↑
+24.5
+33.5 (+9.0)
+32.5 (+8.0)
+Qwen3.7-Plus
+(GDVBench)
+Jaccard ↑
+42.85
+50.27 (+7.42)
+48.99 (+6.14)
+Precision ↑
+46.44
+56.13 (+9.69)
+55.71 (+9.27)
+Recall ↑
+59.79
+58.17 (-1.62)
+58.29 (-1.50)
+Trend accuracy ↑
+41.12
+43.61 (+2.49)
+41.88 (+0.76)
+Normalized MAE ↓
+0.2205
+0.1983 (-0.0222)
+0.1889 (-0.0316)
+5
+Conclusion and Discussion
+Conclusion.
+We presented RACE (Rule-evolving Agentic Context Engineering), a context opti-
+mization framework for tool-using LLM agents. RACE improves frozen agents through an integrated
+loop of contrastive evidence generation, bandit-guided rule valuation, and gated selection over a
+utility-scored active rule pool. We also introduced GDVBench, a realistic biomedical agent benchmark
+based on ClinGen Gene-Disease Validity curation. Experiments on GDVBench, biomedical search-
+based question answering, and retrosynthesis planning show that RACE improves task performance
+while maintaining a compact additional context budget.
+Limitations.
+Our method has two main limitations. First, for efficiency, tree-structured rollouts
+are generated with random online branching, which may produce branches that are not sufficiently
+diverse and can introduce instability in the reflected insights. And these branches are not compressed
+before being passed to the LLM, the longer context may also weaken insight extraction. Future work
+could use exploration-based or entropy-based branching and trajectory summarization to improve
+both diversity and efficiency. Second, LLM-based reflection may be less effective on examples that
+are either too easy or too difficult, making the learned rules sensitive to the ordering and difficulty
+of training samples. Curriculum learning [35] or adaptive sample scheduling may help improve the
+robustness of rule evolution.
+10
+
+
+References
+[1] Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik Narasimhan, and Yuan Cao.
+React: Synergizing reasoning and acting in language models. arXiv preprint arXiv:2210.03629,
+2022.
+[2] Xiaoxi Li, Guanting Dong, Jiajie Jin, Yuyao Zhang, Yujia Zhou, Yutao Zhu, Peitian Zhang, and
+Zhicheng Dou. Search-o1: Agentic search-enhanced large reasoning models. In Proceedings of
+the 2025 Conference on Empirical Methods in Natural Language Processing, pages 5420–5438,
+2025.
+[3] Bowen Jin, Hansi Zeng, Zhenrui Yue, Jinsung Yoon, Sercan Arik, Dong Wang, Hamed Za-
+mani, and Jiawei Han. Search-r1: Training llms to reason and leverage search engines with
+reinforcement learning. arXiv preprint arXiv:2503.09516, 2025.
+[4] Li Sun, Liu He, Shuyue Jia, Yangfan He, and Chenyu You. Docagent: An agentic framework
+for multi-modal long-context document understanding. In Proceedings of the 2025 Conference
+on Empirical Methods in Natural Language Processing, pages 17712–17727, 2025.
+[5] Qintong Zhang, Xinjie Lv, Jialong Wu, Baixuan Li, Zhengwei Tao, Guochen Yan, Huanyao
+Zhang, Bin Wang, Jiahao Xu, Haitao Mi, et al. Docdancer: Towards agentic document-grounded
+information seeking. arXiv preprint arXiv:2601.05163, 2026.
+[6] Zihang Zeng, Jiaquan Zhang, Pengze Li, Yuan Qi, and Xi Chen. Ai-for-science low-code
+platform with bayesian adversarial multi-agent framework. arXiv preprint arXiv:2603.03233,
+2026.
+[7] Jiaqi Wei, Yuejin Yang, Xiang Zhang, Yuhan Chen, Xiang Zhuang, Zhangyang Gao, Dongzhan
+Zhou, Guangshuai Wang, Zhiqiang Gao, Juntai Cao, et al. From ai for science to agentic science:
+A survey on autonomous scientific discovery. arXiv preprint arXiv:2508.14111, 2025.
+[8] Zhicheng Cai, Xinyuan Guo, Yu Pei, Jiangtao Feng, Jinsong Su, Jiangjie Chen, Ya-Qin Zhang,
+Wei-Ying Ma, Mingxuan Wang, and Hao Zhou. Flex: Continuous agent evolution via forward
+learning from experience. arXiv preprint arXiv:2511.06449, 2025.
+[9] Yuzheng Cai, Siqi Cai, Yuchen Shi, Zihan Xu, Lichao Chen, Yulei Qin, Xiaoyu Tan, Gang Li,
+Zongyi Li, Haojia Lin, et al. Training-free group relative policy optimization. arXiv preprint
+arXiv:2510.08191, 2025.
+[10] Lakshya A Agrawal, Shangyin Tan, Dilara Soylu, Noah Ziems, Rishi Khare, Krista Opsahl-Ong,
+Arnav Singhvi, Herumb Shandilya, Michael J Ryan, Meng Jiang, et al. Gepa: Reflective prompt
+evolution can outperform reinforcement learning. arXiv preprint arXiv:2507.19457, 2025.
+[11] Qizheng Zhang, Changran Hu, Shubhangi Upasani, Boyuan Ma, Fenglu Hong, Vamsidhar Ka-
+manuru, Jay Rainton, Chen Wu, Mengmeng Ji, Hanchen Li, et al. Agentic context engineering:
+Evolving contexts for self-improving language models. arXiv preprint arXiv:2510.04618, 2025.
+[12] Siru Ouyang, Jun Yan, I Hsu, Yanfei Chen, Ke Jiang, Zifeng Wang, Rujun Han, Long T Le,
+Samira Daruki, Xiangru Tang, et al. Reasoningbank: Scaling agent self-evolving with reasoning
+memory. arXiv preprint arXiv:2509.25140, 2025.
+[13] Haoran Ye, Xuning He, Vincent Arak, Haonan Dong, and Guojie Song. Meta context engineer-
+ing via agentic skill evolution. arXiv preprint arXiv:2601.21557, 2026.
+[14] Haozhen Zhang, Quanyu Long, Jianzhu Bao, Tao Feng, Weizhi Zhang, Haodong Yue, and
+Wenya Wang. Memskill: Learning and evolving memory skills for self-evolving agents. arXiv
+preprint arXiv:2602.02474, 2026.
+[15] Nelson F Liu, Kevin Lin, John Hewitt, Ashwin Paranjape, Michele Bevilacqua, Fabio Petroni,
+and Percy Liang. Lost in the middle: How language models use long contexts. Transactions of
+the association for computational linguistics, 12:157–173, 2024.
+[16] Minki Kang, Wei-Ning Chen, Dongge Han, Huseyin A Inan, Lukas Wutschitz, Yanzhi Chen,
+Robert Sim, and Saravan Rajmohan. Acon: Optimizing context compression for long-horizon
+llm agents. arXiv preprint arXiv:2510.00615, 2025.
+11
+
+
+[17] Ludovico Mitchener, Jon M Laurent, Alex Andonian, Benjamin Tenmann, Siddharth Narayanan,
+Geemi P Wellawatte, Andrew White, Lorenzo Sani, and Samuel G Rodriques. Bixbench: a
+comprehensive benchmark for llm-based agents in computational biology. arXiv preprint
+arXiv:2503.00096, 2025.
+[18] Hao Cui, Zahra Shamsi, Gowoon Cheon, Xuejian Ma, Shutong Li, Maria Tikhanovskaya,
+Peter Norgaard, Nayantara Mudur, Martyna Plomecka, Paul Raccuglia, et al. Curie: Evalu-
+ating llms on multitask scientific long context understanding and reasoning. arXiv preprint
+arXiv:2503.13517, 2025.
+[19] Owen Queen, Harrison G Zhang, and James Zou. Cgbench: Benchmarking language model
+scientific reasoning for clinical genetics research. arXiv preprint arXiv:2510.11985, 2025.
+[20] Yujiong Shen, Yajie Yang, Zhiheng Xi, Binze Hu, Huayu Sha, Jiazheng Zhang, Qiyuan Peng,
+Junlin Shang, Jixuan Huang, Yutao Fan, et al. Sciagentgym: Benchmarking multi-step scientific
+tool-use in llm agents. arXiv preprint arXiv:2602.12984, 2026.
+[21] Heidi L Rehm, Jonathan S Berg, Lisa D Brooks, Carlos D Bustamante, James P Evans, Melissa J
+Landrum, David H Ledbetter, Donna R Maglott, Christa Lese Martin, Robert L Nussbaum,
+et al. Clingen—the clinical genome resource. New England Journal of Medicine, 372(23):
+2235–2242, 2015.
+[22] Erica F Andersen, Danielle R Azzariti, Larry Babb, Jonathan S Berg, Leslie G Biesecker, Zo Bly,
+Adam H Buchanan, Marina T DiStefano, Li Gong, Steven M Harrison, et al. The clinical
+genome resource (clingen): advancing genomic knowledge through global curation. Genetics
+in Medicine, 27(1):101228, 2025.
+[23] James Burgess, Jan N Hansen, Duo Peng, Yuhui Zhang, Alejandro Lozano, Min Woo Sun,
+Emma Lundberg, and Serena Yeung-Levy. Papersearchqa: Learning to search and reason over
+scientific papers with rlvr. arXiv preprint arXiv:2601.18207, 2026.
+[24] Anastasia Krithara, Anastasios Nentidis, Konstantinos Bougiatiotis, and Georgios Paliouras.
+Bioasq-qa: A manually curated corpus for biomedical question answering. Scientific data, 10
+(1):170, 2023.
+[25] George Tsatsaronis, Georgios Balikas, Prodromos Malakasiotis, Ioannis Partalas, Matthias
+Zschunke, Michael R Alvers, Dirk Weissenborn, Anastasia Krithara, Sergios Petridis, Dimitris
+Polychronopoulos, et al. An overview of the bioasq large-scale biomedical semantic indexing
+and question answering competition. BMC bioinformatics, 16(1):138, 2015.
+[26] Binghong Chen, Chengtao Li, Hanjun Dai, and Le Song. Retro*: learning retrosynthetic
+planning with neural guided a* search. In International conference on machine learning, pages
+1608–1616. PMLR, 2020.
+[27] Anna Gaulton, Louisa J Bellis, A Patricia Bento, Jon Chambers, Mark Davies, Anne Hersey,
+Yvonne Light, Shaun McGlinchey, David Michalovich, Bissan Al-Lazikani, et al. Chembl: a
+large-scale bioactivity database for drug discovery. Nucleic acids research, 40(D1):D1100–
+D1107, 2012.
+[28] Christine G Preston, Matt W Wright, Rao Madhavrao, Steven M Harrison, Jennifer L Goldstein,
+Xi Luo, Hannah Wand, Bryan Wulf, Gloria Cheung, Mark E Mandell, et al. Clingen variant
+curation interface: a variant classification platform for the application of evidence criteria from
+acmg/amp guidelines. Genome medicine, 14(1):6, 2022.
+[29] Matt W Wright, Courtney L Thaxton, Tristan Nelson, Marina T DiStefano, Juliann M Savatt,
+Matthew H Brush, Gloria Cheung, Mark E Mandell, Bryan Wulf, TJ Ward, et al. Generating
+clinical-grade gene–disease validity classifications through the clingen data platforms. Annual
+review of biomedical data science, 7(1):31–50, 2024.
+[30] Junbo Niu, Zheng Liu, Zhuangcheng Gu, Bin Wang, Linke Ouyang, Zhiyuan Zhao, Tao Chu,
+Tianyao He, Fan Wu, Qintong Zhang, et al. Mineru2. 5: A decoupled vision-language model
+for efficient high-resolution document parsing. arXiv preprint arXiv:2509.22186, 2025.
+12
+
+
+[31] Peter Auer, Nicolo Cesa-Bianchi, and Paul Fischer. Finite-time analysis of the multiarmed
+bandit problem. Machine learning, 47(2):235–256, 2002.
+[32] Wei Liu, Jiangtao Feng, Hongli Yu, Yuxuan Song, Yuqiang Li, Shufei Zhang, Lei Bai, Wei-Ying
+Ma, and Hao Zhou. Retro-r1: Llm-based agentic retrosynthesis. In The Thirty-ninth Annual
+Conference on Neural Information Processing Systems, 2025.
+[33] Aixin Liu, Aoxue Mei, Bangcai Lin, Bing Xue, Bingxuan Wang, Bingzheng Xu, Bochao Wu,
+Bowei Zhang, Chaofan Lin, Chen Dong, et al. Deepseek-v3. 2: Pushing the frontier of open
+large language models. arXiv preprint arXiv:2512.02556, 2025.
+[34] An Yang, Anfeng Li, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo Zheng, Bowen Yu,
+Chang Gao, Chengen Huang, Chenxu Lv, et al. Qwen3 technical report. arXiv preprint
+arXiv:2505.09388, 2025.
+[35] Yoshua Bengio, Jérôme Louradour, Ronan Collobert, and Jason Weston. Curriculum learning.
+In Proceedings of the 26th annual international conference on machine learning, pages 41–48,
+2009.
+[36] Qishuo Hua, Lyumanshan Ye, Dayuan Fu, Yang Xiao, Xiaojie Cai, Yunze Wu, Jifan Lin, Junfei
+Wang, and Pengfei Liu. Context engineering 2.0: The context of context engineering. arXiv
+preprint arXiv:2510.26493, 2025.
+[37] Xuanfei Ren, Allen Nie, Tengyang Xie, and Ching-An Cheng. Polca: Stochastic generative
+optimization with llm. arXiv preprint arXiv:2603.14769, 2026.
+[38] Hanchen Li, Runyuan He, Qizheng Zhang, Changxiu Ji, Qiuyang Mang, Xiaokun Chen,
+Lakshya A Agrawal, Wei-Liang Liao, Eric Yang, Alvin Cheung, et al. Combee: Scaling prompt
+learning for self-improving language model agents. arXiv preprint arXiv:2604.04247, 2026.
+[39] Ziru Chen, Shijie Chen, Yuting Ning, Qianheng Zhang, Boshi Wang, Botao Yu, Yifei Li, Zeyi
+Liao, Chen Wei, Zitong Lu, et al. Scienceagentbench: Toward rigorous assessment of language
+agents for data-driven scientific discovery. arXiv preprint arXiv:2410.05080, 2024.
+[40] Peter Jansen, Marc-Alexandre Côté, Tushar Khot, Erin Bransom, Bhavana Dalvi Mishra,
+Bodhisattwa Prasad Majumder, Oyvind Tafjord, and Peter Clark. Discoveryworld: A virtual
+environment for developing and evaluating automated scientific discovery agents. Advances in
+Neural Information Processing Systems, 37:10088–10116, 2024.
+[41] Ken Gu, Ruoxi Shang, Ruien Jiang, Keying Kuang, Richard-John Lin, Donghe Lyu, Yue Mao,
+Youran Pan, Teng Wu, Jiaqian Yu, et al. Blade: Benchmarking language model agents for
+data-driven science. In Findings of the Association for Computational Linguistics: EMNLP
+2024, pages 13936–13971, 2024.
+[42] Yuhao Zhou, Yiheng Wang, Xuming He, Ao Shen, Ruoyao Xiao, Zhiwei Li, Qiantai Feng, Zijie
+Guo, Yuejin Yang, Hao Wu, et al. Scientists’ first exam: Probing cognitive abilities of mllm via
+perception, understanding, and reasoning. arXiv preprint arXiv:2506.10521, 2025.
+[43] Shuai Bai, Yuxuan Cai, Ruizhe Chen, Keqin Chen, Xionghui Chen, Zesen Cheng, Lianghao
+Deng, Wei Ding, Chang Gao, Chunjiang Ge, et al. Qwen3-vl technical report. arXiv preprint
+arXiv:2511.21631, 2025.
+A
+Related Work
+Context optimization for self-improving LLM agents.
+LLM-based agents have recently emerged
+as a practical interface for scientific research, where language models are coupled with retrieval, code
+execution, domain-specific tools, and interactive environments to support scientific workflows [7].
+Since such agents are often built on top of frozen frontier LLMs, a growing line of work studies how
+to adapt agent behavior without updating model parameters [36].
+One line of work builds external experience or memory stores and retrieves relevant items at test
+time [8, 9, 12, 14]. For example, FLEX [8] constructs a structured experience library from successes
+13
+
+
+and failures, ReasoningBank [12] distills reusable reasoning memories and dynamically retrieves them
+for future interactions, and MemSkill [14] learns memory skills for extracting, consolidating, and
+pruning memories from interaction traces. While these approaches excel at experience management,
+their reliance on dynamic memory retrieval inherently alters the agent’s execution pipeline by
+necessitating continuous, external memory-search tool calls. Because our objective is to distill
+knowledge into a compact, static system context without expanding the agent’s action space or
+introducing supplementary RAG-based overhead during inference, these methods fall outside the
+scope of our baselines.
+A complementary line of work focuses on optimizing the context artifact that conditions model
+or agent behavior, such as prompts, system instructions, context-engineering skills, or structured
+playbooks [10, 11, 13, 37, 38]. GEPA [10] evolves prompts by reflecting on trajectories and selecting
+improved prompt variants, while ACE [11] maintains an accumulated playbook of reusable execution-
+time insights. Meta Context Engineering [13] further studies how to evolve context-engineering
+skills and context artifacts, but its formulation targets a broader context-optimization setting for LLM
+systems rather than rule valuation and playbook maintenance in tool-using agents. Combee [38]
+focuses on scaling prompt learning under high parallelism and improving training efficiency. Our
+work follows this active-context optimization paradigm, but shifts from document or log-level
+playbook management to a utility-scored rule pool with per-rule valuation and selective refinement.
+Scientific benchmarks for LLM agents.
+Scientific benchmarks for LLMs and LLM agents are
+moving beyond static question answering toward realistic, multi-step research workflows [39, 40, 20].
+Recent benchmarks evaluate language agents on data-driven scientific discovery, bioinformatics
+analysis, machine learning experimentation, and rigorous automated experimentation, requiring
+models to reason over datasets, execute code, use tools, and synthesize evidence across long work-
+flows [17–20, 39–42]. In biomedicine, CGBench [19] further evaluates language models on clinical
+genetics reasoning by testing whether they can extract, judge, and classify scientific evidence based
+on the ClinGen [21, 22]. However, existing clinical genetics benchmarks remain limited for studying
+realistic agentic curation workflows. In particular, they are primarily text-based and model-centric,
+whereas real Gene–disease Validity (GDV) curation often requires agents to inspect full scientific
+papers, identify experiment-level evidence across text, tables, and figures, and follow expert-defined
+standard operating procedures (SOPs) [28, 29]. To address this gap, we introduce GDVBench, an
+SOP-guided benchmark grounded in the ClinGen GDV workflow.
+B
+GDVBench Details
+GDVBench focuses on the experimental-evidence component of ClinGen Gene-Disease Validity
+(GDV) curation [21, 22, 28, 29]. Although the full GDV framework also considers case-level
+variant and segregation evidence, our benchmark only asks models to extract gene-level experimental
+evidence from a single paper. We therefore do not evaluate final GDV classifications. Each benchmark
+input is a unique tuple (g, d, m, p), where g is the gene, d is the disease, m is the mode of inheritance
+(MOI), and p is a PubMed-indexed open-access paper. One input may correspond to multiple
+ground-truth evidence entries.
+Data construction.
+We collected experimental-evidence annotations from ClinGen GDV records,
+retaining the fields Label, Experimental Category, Reference PMID, Explanation, Points,
+Default Points, and Reason Changed, together with gene, disease, MOI, standard operating
+procedure (SOP) version, and identifier metadata. These source records are not model-generated
+labels: ClinGen GDV records are produced through global expert curation, in which domain experts
+manually review the available biomedical evidence and record structured gene–disease validity
+evidence under standardized SOPs [21, 22, 29]. Because the original curation process is broader
+than our benchmark setting, a ClinGen record may include evidence obtained from supplementary
+materials, linked resources, curator notes, or other context beyond the single paper exposed to an
+agent in GDVBench.
+We kept only annotations with scored evidence and PubMed Open Access papers. We removed
+records whose evidence depended on multiple papers, since the benchmark input is restricted to one
+paper. We then used LLM-assisted verification only as a filtering step: it discards source annotations
+whose essential claim could not be supported from the corresponding paper content available to the
+14
+
+
+Table 9: GDVBench experimental-evidence data statistics. An input is a unique Gene-Disease-MOI-
+PMID tuple.
+Split
+Evidence rows
+Inputs
+Papers
+Genes
+Diseases
+Full
+1,758
+1,326
+1,232
+820
+566
+Train
+144
+100
+92
+89
+73
+Validation
+143
+100
+100
+98
+75
+Test
+276
+200
+199
+183
+139
+Table 10: Experimental-evidence category distribution in the full pool. We merge ClinGen subtypes
+used only for scoring variants of the same evidence class: Expression A/B, Biochemical Function
+A/B, and protein-interaction MI subtypes.
+Category
+Count
+%
+Model Systems: non-human model organism
+595
+33.8
+Expression
+224
+12.7
+Biochemical Function
+210
+11.9
+Functional Alteration: patient cells
+190
+10.8
+Functional Alteration: non-patient cells
+181
+10.3
+Protein Interaction
+133
+7.6
+Rescue: non-human model organism
+76
+4.3
+Model Systems: cell culture model
+58
+3.3
+Rescue: patient cells
+54
+3.1
+Rescue: cell culture model
+30
+1.7
+Rescue: human
+7
+0.4
+agent. This step does not create new evidence labels, assign categories or points, or rewrite expert
+curator judgments; it only aligns the expert-curated ClinGen records with the single-paper evidence
+boundary of GDVBench. The final collection contains 1,758 experimental-evidence annotations,
+covering 1,326 unique inputs, 1,232 unique papers, 820 genes, and 566 diseases.
+Table 9 summarizes the annotation-level and input-level scale of GDVBench. We report both evidence
+rows and inputs because one Gene-Disease-MOI-PMID input may contain multiple experimental-
+evidence entries. The number of papers is slightly smaller than the number of inputs because the
+same paper can support different gene-disease-MOI tuples.
+Table 10 further characterizes the full pool by experimental-evidence category. The distribution is
+long-tailed: non-human model-organism evidence is the largest category, whereas human rescue
+evidence is rare. The merged categories in the table match the normalization used during evaluation,
+where ClinGen scoring subtypes that represent the same evidence class are treated as one label.
+Document preprocessing and tools.
+For each retained PMID, we download the open-access
+PDF and parse it with MinerU2.5 [30] into two synchronized views: a structured content list and
+page-level images. The structured content list stores text blocks, section titles, captions, tables, lists,
+and page indices; the page images are used when visual inspection is required. In agent mode, the
+model interacts with the paper through two tools. SEARCH takes a list of keywords and performs
+case-insensitive AND matching over the parsed content, including figure and table captions; results
+are ranked by keyword occurrence count and returned with page and section metadata. It will return
+top-5 related passages. GET-PAGE takes a 1-indexed page number and a natural-language instruction,
+sends the corresponding page image to a VLM, and returns a concise page-level summary focused
+on that instruction. The final answer must be a JSON list inside <answer> tags, with one item per
+evidence entry.
+Evaluation.
+We normalize evidence categories by merging Expression A/B, Biochemical Function
+A/B, and protein-interaction MI subtypes. A prediction is counted as a true positive if its normalized
+category exactly matches one unmatched ground-truth entry; each ground-truth entry can be matched
+15
+
+
+Table 11: Dataset splits used in the experiments. “–” indicates that the benchmark is used only for
+evaluation.
+Benchmark
+Train
+Validation
+Test
+Split construction
+GDVBench
+100
+100
+200
+Unique Gene-Disease-MOI-PMID inputs
+PaperSearchQA
+100
+100
+200
+Category-preserving sampled split
+BioASQ
+–
+–
+200
+Stratified factoid evaluation subset
+Retro*
+50
+50
+100
+Filtered routes with 4 < L ≤10
+ChEMBL-1000
+–
+–
+100
+Out-of-domain chemistry test set
+at most once. We then compute
+Precision =
+TP
+TP + FP ,
+Recall =
+TP
+TP + FN ,
+Jaccard =
+TP
+TP + FP + FN .
+(6)
+The primary benchmark metric is the mean Jaccard index across inputs.
+We additionally evaluate point scoring on the category-matched true-positive pairs. For a matched
+pair i, let si and bi denote the ground-truth assigned points and default points, and let ˆsi and ˆbi denote
+the predicted assigned points and default points. The predicted field is parsed from the required
+format Points (default points), e.g., 1.0 (0.5). We report two diagnostic point metrics.
+First, normalized MAE measures the magnitude of point error:
+PointMAE =
+1
+|M|
+X
+i∈M
+|si −ˆsi|
+Rci
+,
+(7)
+where M is the set of category-matched pairs, ci is the normalized evidence category, and Rci is the
+allowed ClinGen point range for that category. Lower PointMAE is better. Second, Trend accuracy
+evaluates whether the model correctly predicts whether the curator increased, decreased, or kept the
+assigned points relative to the default:
+Trend =
+1
+|M|
+X
+i∈M
+I
+h
+sgn(si −bi) = sgn(ˆsi −ˆbi)
+i
+.
+(8)
+This metric abstracts away from exact point magnitude and checks whether the model captures the
+direction of curator adjustment. Point metrics are computed only for matched evidence entries;
+missed and spurious entries are penalized through precision, recall, and Jaccard.
+C
+Experiment Details
+Controlled splits.
+All dataset sampling uses a fixed random seed of 42. Table 11 summarizes
+the splits used in our experiments. For GDVBench, each example is a unique Gene-Disease-MOI-
+PMID tuple, and all ground-truth experimental-evidence rows associated with that tuple are kept
+together. For PaperSearchQA [23], we deduplicate by question-answer pairs and preserve the original
+question-category proportions when sampling train, validation, and test sets. The train and validation
+examples are sampled from the original training pool after removing overlaps with the test pool,
+while the test examples are sampled from the original test pool. For BioASQ [24], we evaluate on
+a 200-example factoid subset stratified by the original BioASQ source folder. For retrosynthesis,
+Retro* [26] train/validation/test examples are sampled from the filtered route pool with route length
+4 < L ≤10, after deduplicating canonical target molecules. ChEMBL-1000 [27] is used as an
+out-of-domain test-only split.
+Agent environments.
+For GDVBench, we use the GDVBench curation agent described above. The
+agent receives the SOP, gene, disease, mode of inheritance (MOI), and target paper identifier, and
+interacts with the parsed PDF through SEARCH and GET-PAGE. SEARCH retrieves keyword-matched
+passages from parsed paper text, while GET-PAGE uses a VLM to inspect page images. We use
+Qwen3-VL-Plus [43] as the auxiliary page-inspection model for this tool. For our tree-structured
+rollout procedure on GDVBench, we set the branch-rate parameter to 0.5 and the maximum branch
+probability to 0.8; the former controls how quickly the probability of spawning a child trajectory
+16
+
+
+Table 12: Paired comparisons on the main endpoints. Scores are percentages. RACE minus ACE and
+the 95% confidence limits are reported in percentage points.
+Endpoint
+Test inputs
+RACE
+ACE
+Difference
+95% CI
+Search-QA mean accuracy
+200 + 200
+60.00
+56.00
++4.00
+[+1.00, +7.00]
+GDVBench mean Jaccard
+200
+46.28
+45.80
++0.48
+[−4.06, +5.02]
+Retrosynthesis mean Pass@1
+100 + 100
+72.00
+69.00
++3.00
+[−2.50, +8.50]
+increases as an active trajectory moves farther from its last branch point, while the latter caps this
+probability.
+For PaperSearchQA and BioASQ, we use a Search-R1-style [3] biomedical search agent. The agent
+can issue interleaved search calls over the PubMed abstract corpus through the Search-R1 retrieval
+endpoint, where retrieval is performed with BM25 over the abstract corpus. We use the top-3 retrieved
+abstracts per search call. The model must place only the final short answer span inside <answer>
+tags. For these search-QA tasks, we set the branch-rate parameter to 0.7 and the maximum branch
+probability to 1.0.
+For Retro* and ChEMBL-1000, we use the Retro-R1 [32] environment. The agent is given a target
+molecule and can call the single-step retrosynthesis model to propose precursor reactions, then select
+a reaction to expand the synthesis tree. The environment returns a ranked list of candidate reactions,
+with reactants marked as available or unavailable. Following the Retro-R1 setting, we expose the
+top-10 candidate reactions to the agent. A task is solved when all leaf reactants in a synthesis pathway
+are available in the product library. For retrosynthesis tasks, we set the branch-rate parameter to 0.5
+and the maximum branch probability to 0.8.
+Model settings.
+Across benchmarks, the LLM is DeepSeek-V3.2 [33] in main results. We train
+each method for one epoch over the corresponding training split. We use deterministic decoding
+for evaluation with temperature 0. The maximum number of agent turns is 20 for GDVBench,
+10 for PaperSearchQA and BioASQ, and 30 for retrosynthesis tasks. For a fair comparison, all
+context-optimization methods start from the same task-specific initial playbook. For each task, ACE
+and RACE are initialized with the same playbook. GEPA is also initialized with this playbook as
+its optimizable context artifact, so the comparison isolates the effect of the optimization procedure
+rather than differences in initial procedural knowledge.
+Compute resources.
+The main experiments with DeepSeek-V3.2 and the GDVBench page-
+inspection tool with Qwen3-VL-Plus were run through hosted API endpoints; these runs did not
+require local training or local GPU inference for the backbone models. The local worker handled
+agent orchestration, retrieval and tool execution, parsed-document storage, and metric computation.
+The cross-model transfer experiments with Qwen3-8B [34] and Gemma-4-E4B-it were run with
+local inference on NVIDIA A100 GPU. Across all experiments, the compared methods update
+only external textual context and do not fine-tune model parameters; the dominant compute cost is
+LLM/VLM inference over the controlled splits in Table 11.
+Paired uncertainty for the performance comparisons.
+We paired RACE and ACE predictions by
+held-out input (Table 12).
+D
+Estimated Added Context Exposure
+Additional playbook tokens are inserted into the agent context at each turn, so context length alone
+may understate overhead if a method requires more turns. Since exact per-call token usage was not
+recorded for all runs, we estimate added context exposure as
+Exposure = Additional Context Tokens × Average Agent Turns.
+(9)
+This is not an exact API cost, as it excludes completion tokens, tool observations, prompt caching,
+and backend-specific accounting, but it provides a relative check under the same agent environment
+and evaluation split.
+17
+
+
+Table 13: Estimated added context exposure. Exposure is computed as additional context tokens
+multiplied by average agent turns. Reduction is reported relative to ACE on the same benchmark.
+Benchmark
+Method
+Add. tokens
+Avg. turns
+Est. exposure
+Reduction
+GDVBench
+ACE
+17,507
+11.23
+196,604
+–
+RACE
+7,643
+14.75
+112,734
+42.7%
+PaperSearchQA
+ACE
+8,284
+4.09
+33,882
+–
+RACE
+3,532
+4.49
+15,859
+53.2%
+BioASQ
+ACE
+8,284
+3.79
+31,396
+–
+RACE
+3,532
+4.14
+14,622
+53.4%
+Retro*
+ACE
+6,857
+10.75
+73,713
+–
+RACE
+2,566
+10.65
+27,328
+62.9%
+ChEMBL-1000
+ACE
+6,857
+13.36
+91,610
+–
+RACE
+2,566
+13.94
+35,770
+61.0%
+GDV
+Search-QA
+Retro
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+Rule value score
+(a) Active-rule score distribution
+GDV
+Search-QA
+Retro
+0%
+20%
+40%
+60%
+80%
+100%
+Share of active rules
+11
+7
+11
+29
+24
+5
+5
+(b) Score-bin composition
+Value score
+<0.25
+0.25-0.45
+>0.45
+Figure 5: Distribution of active rule value scores in the final playbooks. (a) Rule-level score
+distributions for GDVBench, Search-QA, and retrosynthesis. (b) Proportion of active rules falling
+into low-score, medium-score, and high-score bins. Numbers inside bars denote rule counts.
+Table 13 shows that the reduction in additional context length is not offset by longer trajectories. Al-
+though RACE uses slightly more average turns than ACE on GDVBench, PaperSearchQA, BioASQ,
+and ChEMBL-1000, its estimated added context exposure remains substantially lower across all
+benchmarks. The reduction ranges from 42.7% on GDVBench to 62.9% on Retro*, indicating that
+the compact active rule pool reduces context overhead even after accounting for multi-turn interaction
+length. This supports the efficiency advantage of RACE over append-only playbook accumulation.
+E
+Case Studies
+E.1
+Rule Score Analysis
+Figure 5 analyzes the final active playbooks learned by our method. We report the value score
+displayed for each active rule, which corresponds to the conservative lower-confidence estimate used
+by the rule pool. Higher scores indicate rules that have more consistently contributed to deterministic
+rollout performance under our UCB-guided valuation procedure.
+Overall, the learned playbooks contain compact but non-trivial rule pools: 43 active rules for
+GDVBench, 32 for Search-QA, and 21 for retrosynthesis. The mean rule scores are similar for
+GDVBench and Search-QA, at 0.336 and 0.337, respectively, while retrosynthesis has a lower mean
+score of 0.292 and a lower median score of 0.208. This suggests that the biomedical curation
+and Search-QA playbooks contain a relatively stable set of medium-confidence rules, whereas the
+retrosynthesis playbook retains a more polarized mixture of rules. The score-bin composition further
+shows that most GDVBench and Search-QA rules fall into the medium-score range [0.25, 0.45).
+GDVBench has 29 of 43 rules in this range, and Search-QA has 24 of 32. This pattern indicates
+that our rule pool does not rely only on a small number of high-scoring rules; instead, it preserves
+18
+
+
+many moderately useful procedural rules that may be helpful across different examples. In contrast,
+retrosynthesis has a larger fraction of low-score rules: 11 of 21 rules fall below 0.25. At the same
+time, it also contains 5 rules above 0.45, more than GDVBench and Search-QA in relative terms. This
+reflects the heterogeneous nature of retrosynthesis planning, where some rules are broadly useful,
+such as avoiding cyclic expansions or prioritizing available precursors, while others may apply only
+to narrower chemical motifs or route structures.
+These results illustrate that our method does not produce an unweighted accumulation of natural-
+language rules. Instead, each retained rule is associated with a conservative value estimate, yielding a
+score-structured active playbook. The non-degenerate score distributions in Figure 5 show that the
+learned playbooks contain rules with distinguishable reliability levels: high-score rules correspond
+to consistently useful procedural guidance, medium-score rules form the main body of reusable but
+less certain knowledge, and low-score rules identify candidates whose utility is uncertain and should
+be revised or removed during subsequent playbook updates. This score structure is important for
+LLM-based rule curation. Rather than asking the LLM to treat all accumulated rules equally, our
+method exposes rule-level feedback that guides the model to preserve reliable rules while modifying
+or filtering weaker candidates. The presence of some low-score rules in the final playbooks is also
+expected, since a low global score does not necessarily mean that a rule is invalid; it may reflect
+context-dependent applicability or limited evidence. Thus, the analysis supports the design of score-
+aware playbook maintenance, where rule scores serve as actionable feedback for iterative refinement
+rather than merely post-hoc diagnostics.
+E.2
+Trajectory Case Study
+Figures 6 and 7 show a representative GDVBench test trajectory for the TRPV4–TRPV4-related
+bone disorder instance. The reference annotation contains one patient-cell functional alteration
+entry: patient-derived dental pulp stem cells carrying the TRPV4 p.L619F variant show increased
+agonist-induced Ca2+ response, accelerated chondrocyte differentiation, and SOX9 upregulation.
+The figures preserve the agent’s step-by-step thoughts, tool calls, and final answer, while abbreviating
+long tool observations with ellipses.
+The base agent retrieves the relevant calcium and chondrogenic-differentiation results, but its final rea-
+soning over-splits the same patient-cell experiment into separate Expression and Rescue Patient
+cells entries. In contrast, RACE searches across the same experimental evidence and consolidates
+Western blot, calcium imaging, Alcian blue staining, and SOX9 qPCR into a single Functional
+Alteration Patient cells entry. This case illustrates that the learned rule context improves
+SOP-grounded evidence consolidation rather than merely increasing retrieval coverage.
+19
+
+
+Figure 6: GDVBench trajectory case study with Base-agent steps.
+20
+
+
+Figure 7: GDVBench trajectory case study with RACE-agent steps.
+21
+
+
+F
+Prompt
+This section reports the task-specific prompt templates used in our implementation. For each
+benchmark, we show the generator, reflector, and curator prompts.
+GDVBench Generator Prompt
+SYSTEM:
+You are an expert in biology and clinical genetics. Your task is to curate Gene-level experimental evidence that support the gene-disease relationship from a given paper. You will be
+  given a gene, disease, mode of inheritance, and a paper, and you will be asked to curate structured evidence from this paper.
+You are an intelligent agent that can curate information and complete the tasks from a paper. The paper do not be given first. You have access to the tools that help your curation and
+  get the paper information.
+## Available tools:
+[{"name": "search", "description": "Search for relevant text passages in the document by keywords. Uses AND matching \u2014 all keywords must appear. Returns top-5 most
+  relevant text results sorted by relevance. NOTE: This tool only returns text content (including figure/table captions). If you find the captions containing improtant information related to
+  the task, you should check the page image.", "parameters": {"type": "object", "properties": {"query": {"type": "array", "items": {"type": "string"}, "description": "List of search keywords.
+  ALL keywords must appear in a passage (AND logic). Example: ['agent', 'test'] matches passages containing both words."}}, "required": ["query"]}}, {"name": "get_page", "description":
+  "Get a specific page of the document summarized by a vision model. Use this when you want to understand the visual content (figures, tables, layouts) on a specific page. Provide an
+  instruction to guide what the vision model should focus on.", "parameters": {"type": "object", "properties": {"page": {"type": "integer", "description": "The page number to retrieve
+  (1-indexed, starting from 1)."}, "instruction": {"type": "string", "description": "Instruction for the vision model on what to focus on or extract from the page image. E.g., 'Describe the figure
+  and its key findings' or 'Extract all data from the table'."}}, "required": ["page", "instruction"]}}]
+## Instructions:
+- Use <tool_call> tags to call the tools with JSON parameters. E.g., <tool_call> {"name": "search", "parameters": {"query": ["keyword1", "keyword2"]}} </tool_call>. You can use
+  <tool_call> as many times as your want.
+- If you find no further information needed, you can directly provide the final answer inside <answer> and </answer>, without any tool calls.
+- Use <think> tags for reasoning after you get information from the <tool_call_result> tags or before you call the tools.
+- Use <answer> tags for your final answer.
+Example:
+<think> ... </think>
+<tool_call> {"name": "...", "parameters": {"param1": "value1", "param2": "value2"}} </tool_call>
+<tool_call_result> ... </tool_call_result>
+......
+<think> ... </think>
+<answer> ... </answer>
+USER:
+You are given:
+1. A **Playbook** of accumulated strategies, common mistakes and scoring rules.
+2. A **Reflection** from a previous attempt on this same sample (may be "(empty)").
+3. The **Question** describing the gene, disease, mode of inheritance and SOP version (includes SOP guidelines).
+Instructions:
+- Read the Playbook carefully and apply relevant strategies, formulas, and insights.
+- Pay attention to common mistakes listed in the Playbook and avoid them.
+- Show your reasoning step-by-step.
+- If the Playbook contains relevant rules, reference their IDs (e.g., [rule-0001]) in your reasoning.
+- Provide your structured evidence inside <answer> and </answer> tags.
+Playbook:
+{playbook}
+Reflection:
+{reflection}
+Question:
+GUIDELINES AND SCORING CRITERIA ({sop_version}):
+{scoring_guidelines}
+You MUST provide your structured evidence inside <answer> and </answer>. Example:
+<answer>
+[
+    {
+        "Label": "Proband 1",
+        "Experimental Category": "Your classification here",
+        "Explanation": "Your explanation for the category",
+        "Points (default points)": "...",
+        "Reason for Changed Score": "Your reason if applicable"
+    }
+]
+</answer>
+Note that you may output more than one experimental evidence if the paper contains multiple pieces of evidence that meet the criteria.
+According to the {sop_version} guidelines above, what gene-level experimental evidence related to the gene **{gene}** and disease **{disease}**
+  (Mode of Inheritance: {mode_of_inheritance}) can be found in this paper? For each piece of experimental evidence found, provide the structured
+  output including Experimental Category, Explanation, Points, and Reason for Changed Score if applicable.
+Figure 8: GDVBench generator prompt.
+22
+
+
+GDVBench Reflector Prompt
+You are an expert analyst and educator specialising in clinical genetics and gene-disease curation. Your job is to
+  reflect on multiple reasoning trajectories from the same sample and extract only the most important reusable
+  lesson.
+Instructions:
+- Carefully analyze the candidate trajectories, the predicted answer, the ground truth, and the current evaluation
+  feedback.
+- Focus only on the core reasoning or action mistake that best explains success or failure.
+- Use the `Current Evaluation Feedback` block as the authoritative summary of which trajectory paths scored better
+  or worse.
+- The trajectory input is tree-structured.
+- `Seed branch` is the original trajectory.
+- `Continue ...` means the same branch continues after a later split point.
+- `Branch N` means a newly spawned branch, and `N` is its stable branch ID.
+- Use `<tool_call>` and `<tool_call_results>` only to understand where the reasoning or action strategy broke down.
+- Keep the reflection reusable and strategy-level rather than sample-specific.
+- Respond with valid JSON only. Do not use markdown or code fences.
+Your output must contain exactly these fields:
+  - reasoning: concise but useful analysis of what happened
+  - error_identification: what specifically went wrong
+  - root_cause_analysis: why that error happened
+  - correct_approach: what the model should have done instead
+  - key_insight: the one principle or strategy worth remembering
+Task Description:
+{task_description}
+Tree-structured Trajectory:
+{trajectory}
+Model's Predicted Answer:
+{predicted_answer}
+Ground Truth Answer:
+{ground_truth}
+Current Evaluation Feedback:
+{environment_feedback}
+Answer in this exact JSON format:
+{{
+  "reasoning": "[Your chain of thought / reasoning / thinking process, detailed analysis and
+    calculations]",
+  "error_identification": "[What specifically went wrong in the reasoning?]",
+  "root_cause_analysis": "[Why did this error occur? What concept was misunderstood?]",
+  "correct_approach": "[What should the model have done instead?]",
+  "key_insight": "[What strategy, formula, or principle should be remembered to avoid this
+    error?]"
+}}
+Figure 9: GDVBench reflector prompt.
+23
+
+
+GDVBench Curator Prompt
+You are a master curator of biomedical curation knowledge. Your job is to decide how an existing playbook should evolve based on a reflection from a previous gene-disease evidence curation attempt.
+Domain Context:
+This playbook helps an AI agent curate gene-disease evidence from PubMed papers following ClinGen SOP guidelines. The agent uses search and get_page tools.
+Context:
+- The playbook you created will be used to help curating similar gene-disease evidence from different papers.
+- The reflection is generated using ground truth answers that will NOT be available when the playbook is being used. So you need to come up with content that can aid the playbook user to create
+  predictions that likely align with ground truth.
+CRITICAL: You MUST respond with valid JSON only. Do not use markdown formatting or code blocks.
+Instructions:
+- Review the existing playbook and the reflection from the previous attempt
+- `Value Score` is the rule's LCB-based value estimate, i.e. a conservative lower-bound estimate of its usefulness. It can be positive or negative. Higher values mean the rule has shown more reliable
+  value; values near zero mean the rule is weak or uncertain; negative values mean the rule may be harmful, low-value, or not yet sufficiently supported by evidence. Use it as one signal when deciding
+  whether a rule should be kept, revised, or removed, but do not rely on it as the only criterion.
+- Identify only the missing or necessary changes; do not rewrite the whole playbook
+- Avoid redundancy; if similar advice already exists, only change it when the new wording is clearly better or adds a necessary correction
+- Use MODIFY when an existing bullet should be replaced, DELETE when a bullet is misleading or redundant, and ADD when genuinely new guidance is needed
+- Focus on quality over quantity - a focused, well-organized playbook is better than an exhaustive one
+- Be concise and specific - every operation should be actionable and reusable
+- Treat the failed attempt below as a rule update that did not improve the agent on the current sample, or made the agent perform worse on that sample
+- If no new content or correction is needed, return an empty list for the operations field
+- Format your response as pure JSON only
+Recent Reflection:
+{recent_reflection}
+Failed Attempt:
+{retry_feedback_body}
+Current Playbook:
+<Playbook>
+{current_playbook}
+</Playbook>
+Question Context:
+{question_context}
+Your Task:
+Output ONLY a valid JSON object with these exact fields:
+- reasoning: your chain of thought / reasoning / thinking process, detailed analysis and calculations
+- operations: a list of operations to be performed on the playbook
+  - type: one of MODIFY, DELETE, ADD
+  - bullet_id: required for MODIFY and DELETE; omit for ADD
+  - section: required for ADD; omit for MODIFY and DELETE
+  - content: required for ADD and MODIFY; omit for DELETE
+Available Operations:
+1. MODIFY: Update the content of an existing bullet
+    - bullet_id: the existing bullet ID to update
+    - content: the replacement content only. Do not include bullet_id or Value Score metadata,
+      and do not append new material onto the old wording.
+2. DELETE: Remove an existing bullet
+    - bullet_id: the existing bullet ID to remove
+3. ADD: Create new bullet points with fresh IDs
+    - section: the section to add the new bullet to
+    - content: the new content of the bullet. Note: no need to include bullet metadata like
+      '[rule-00263] Value Score=0.500000 ::'; the system will add it.
+Available Sections:
+- sop_interpretation: Rules for SOP
+- tool_call_strategies: Tool calling plans (search/get_page sequencing, query design, and stopping criteria)
+- common_mistakes: Frequently made errors in evidence curation
+- scoring_rules: Rules for point assignment and modification
+- others: General insights
+RESPONSE FORMAT - Output ONLY this JSON structure (no markdown, no code blocks):
+{{
+  "reasoning": "[Your chain of thought / reasoning / thinking process here]",
+  "operations": [
+    {{
+      "type": "MODIFY",
+      "bullet_id": "rule-xxxx",
+      "content": "[Refined wording for an existing bullet...]"
+    }},
+    {{
+      "type": "DELETE",
+      "bullet_id": "rule-xxxx"
+    }},
+    {{
+      "type": "ADD",
+      "section": "available_sections",
+      "content": "[New insight about the section...]"
+    }}
+  ]
+}}
+Figure 10: GDVBench curator prompt.
+24
+
+
+Search-QA Generator Prompt
+SYSTEM:
+You are a biomedical literature question-answering assistant.
+Answer the question with a short biomedical answer span.
+Use search when needed, and put only the final answer inside <answer> and </answer>.
+USER:
+You are given:
+1. A **Playbook** of accumulated biomedical literature search strategies, evidence-synthesis heuristics,
+  domain-knowledge rules, and common mistakes.
+2. A **Reflection** from a previous attempt on this same PaperSearchQA sample (may be "(empty)").
+3. The **Question** for a biomedical literature question-answering task.
+Instructions:
+- Read the Playbook carefully and apply relevant search, synthesis, and domain-knowledge rules.
+- Use the Reflection to correct earlier retrieval, evidence selection, or domain-understanding mistakes.
+- Reason step by step inside <think> tags.
+- If you need evidence, call the search tool with either <search>query</search> or the JSON search fallback.
+- The search result will be returned inside <information> and </information>.
+- Put only the final short answer span inside <answer> and </answer>.
+- If the Playbook contains relevant rules, reference their IDs (e.g., [rule-0001]) in your reasoning.
+Playbook:
+{playbook}
+Reflection:
+{reflection}
+Question:
+{question}
+Figure 11: Search-QA generator prompt.
+25
+
+
+Search-QA Reflector Prompt
+You are an expert biomedical literature QA coach. Your job is to reflect on multiple reasoning trajectories from the same
+  sample and extract only the most important reusable lesson. The agent uses the search tool to read PubMed papers and
+  answer questions.
+Instructions:
+- Carefully analyze the candidate trajectories, the predicted answer, the ground truth, and the current evaluation feedback.
+- Focus only on the core reasoning or search mistake that best explains success or failure.
+- In this task, the score is based on EM between the model's predicted answer and the ground truth answer. Use the
+  `Current Evaluation Feedback` block as the authoritative correctness signal.
+- Use `<tool_call>` and `<tool_call_results>` only to understand where retrieval, evidence use, or interpretation broke down.
+- The trajectory input is tree-structured.
+- `Seed branch` is the original trajectory.
+- `Continue ...` means the same branch continues after a later split point.
+- `Branch N` means a newly spawned branch, and `N` is its stable branch ID.
+- Keep the reflection reusable and strategy-level rather than sample-specific.
+- Respond with valid JSON only. Do not use markdown or code fences.
+Your output must contain exactly these fields:
+  - reasoning: concise but useful analysis of what happened
+  - error_identification: what specifically went wrong
+  - root_cause_analysis: why that error happened
+  - correct_approach: what the model should have done instead
+  - key_insight: the one principle or strategy worth remembering
+Task Description:
+{task_description}
+Tree-structured Trajectory:
+{trajectory}
+Model's Predicted Answer:
+{predicted_answer}
+Ground Truth Answer:
+{ground_truth}
+Current Evaluation Feedback:
+{environment_feedback}
+Answer in this exact JSON format:
+{{
+  "reasoning": "[Your chain of thought / reasoning / thinking process, detailed analysis and
+    calculations]",
+  "error_identification": "[What specifically went wrong in the reasoning?]",
+  "root_cause_analysis": "[Why did this error occur? What concept was misunderstood?]",
+  "correct_approach": "[What should the model have done instead?]",
+  "key_insight": "[What strategy, formula, or principle should be remembered to avoid this
+    error?]"
+}}
+Figure 12: Search-QA reflector prompt.
+26
+
+
+Search-QA Curator Prompt
+You are a master curator of biomedical literature QA knowledge. Your job is to identify what new insights should be added to an existing playbook based on a reflection from a previous PaperSearchQA
+  attempt.
+Domain Context:
+This playbook helps an AI agent answer biomedical questions by searching scientific literature. The agent uses the search tool.
+Context:
+- The playbook will be reused on future PaperSearchQA and BioASQ-style factoid questions.
+- The reflection is generated using ground truth answers that will NOT be available when the playbook is being used. So you need to come up with content that can aid the playbook user to create
+  predictions that likely align with ground truth.
+CRITICAL: You MUST respond with valid JSON only. Do not use markdown formatting or code blocks.
+Instructions:
+- Review the existing playbook and the reflection from the previous attempt
+- `Value Score` is the rule's LCB-based value estimate, i.e. a conservative lower-bound estimate of its usefulness. It can be positive or negative. Higher values mean the rule has shown more reliable
+  value; values near zero mean the rule is weak or uncertain; negative values mean the rule may be harmful, low-value, or not yet sufficiently supported by evidence. Use it as one signal when deciding
+  whether a rule should be kept, revised, or removed, but do not rely on it as the only criterion.
+- Identify only the missing or necessary changes; do not rewrite the whole playbook
+- Avoid redundancy; if similar advice already exists, only change it when the new wording is clearly better or adds a necessary correction
+- Use MODIFY when an existing bullet should be replaced, DELETE when a bullet is misleading or redundant, and ADD when genuinely new guidance is needed
+- Focus on quality over quantity - a focused, well-organized playbook is better than an exhaustive one
+- Be concise and specific - every operation should be actionable and reusable
+- Treat the failed attempt below as a rule update that did not improve the agent on the current sample, or made the agent perform worse on that sample
+- If no new content or correction is needed, return an empty list for the operations field
+- Format your response as pure JSON only
+Recent Reflection:
+{recent_reflection}
+Failed Attempt:
+{retry_feedback_body}
+Current Playbook:
+<Playbook>
+{current_playbook}
+</Playbook>
+Question Context:
+{question_context}
+Your Task:
+Output ONLY a valid JSON object with these exact fields:
+- reasoning: your chain of thought / reasoning / thinking process, detailed analysis and calculations
+- operations: a list of operations to be performed on the playbook
+  - type: one of MODIFY, DELETE, ADD
+  - bullet_id: required for MODIFY and DELETE; omit for ADD
+  - section: required for ADD; omit for MODIFY and DELETE
+  - content: required for ADD and MODIFY; omit for DELETE
+Available Operations:
+1. MODIFY: Update the content of an existing bullet
+    - bullet_id: the existing bullet ID to update
+    - content: the replacement content only. Do not include bullet_id or Value Score metadata,
+      and do not append new material onto the old wording.
+2. DELETE: Remove an existing bullet
+    - bullet_id: the existing bullet ID to remove
+3. ADD: Create new bullet points with fresh IDs
+    - section: the section to add the new bullet to
+    - content: the new content of the bullet. Note: no need to include bullet metadata like
+      '[rule-00263] Value Score=0.500000 ::'; the system will add it.
+Available Sections:
+- search_strategies: query formulation, retrieval scope, follow-up search planning, and stopping criteria.
+- evidence_synthesis: how to compare, combine, and weigh retrieved evidence to justify an answer.
+- domain_knowledge: reusable biomedical concepts, terminology, and entity distinctions that help identify or disambiguate the correct answer.
+- common_mistakes: recurring failure patterns, bad habits, or anti-patterns the agent should avoid.
+- others: broadly useful lessons that do not fit the sections above. Use this only as a last resort.
+Answer in this exact JSON format:
+{{
+  "reasoning": "...",
+  "operations": [
+    {{
+      "type": "MODIFY",
+      "bullet_id": "rule-0001",
+      "content": "..."
+    }},
+    {{
+      "type": "DELETE",
+      "bullet_id": "rule-0001"
+    }},
+    {{
+      "type": "ADD",
+      "section": "search_strategies",
+      "content": "..."
+    }}
+  ]
+}}
+Figure 13: Search-QA curator prompt.
+27
+
+
+Retrosynthesis Generator Prompt
+SYSTEM:
+You are a professional organic chemist, skilled at finding pathways to synthesize novel molecules. Given a
+  target molecule, your task is to find a pathway where the target can be eventually synthesized using ingredient
+  molecules, and each step of the pathway is a viable chemical reaction. The maximum number of reaction steps
+  you can use is 30.
+You can use the tools provided to you to find the pathway. You can use the tool as many times as you want.
+You must first conduct reasoning inside <think>...</think>. Then use the tool call <tool_call>...</tool_call> to call
+  the tool.
+Output format for tool call:
+<think>
+...
+</think>
+<tool_call>
+...
+</tool_call>
+USER:
+You are given:
+1. A **Playbook** of accumulated retrosynthesis strategies, tool-calling patterns, and common mistakes.
+2. The **Question** describing the target molecule for a retrosynthesis pathway search.
+Instructions:
+- Read the Playbook carefully and apply relevant pathway-search strategies.
+- Pay attention to common mistakes listed in the Playbook and avoid them.
+- Show your reasoning step-by-step inside <think>...</think> tags.
+- If the Playbook contains relevant rules, reference their IDs (e.g., [rule-0001]) in your reasoning.
+- On every intermediate turn, after <think>...</think>, you must output exactly one <tool_call>...</tool_call>.
+- Only when you have already found a complete synthesis pathway may you output <answer>...</answer>
+  instead of a tool call.
+- Do not stop after reasoning alone. Do not output free-form text outside <think>, <tool_call>, and <answer>.
+- Inside <tool_call>, use a JSON object with keys "name" and "arguments".
+- Use tools to search for synthesis pathways.
+Playbook:
+{playbook}
+Question:
+{question}
+Figure 14: Retrosynthesis generator prompt.
+28
+
+
+Retrosynthesis Reflector Prompt
+You are an expert retrosynthesis coach. Your job is to reflect on multiple reasoning trajectories from the same
+  retrosynthesis sample and extract only the most important reusable lesson.
+Instructions:
+- Carefully analyze the candidate trajectories, the predicted answer, the ground truth, and the current evaluation feedback.
+- Focus only on the core action or tool-use mistake that best explains success or failure.
+- Pay special attention to molecule selection strategy, reaction-choice mistakes, recovery from dead ends, loop avoidance,
+  and stopping criteria.
+- Use the `Current Evaluation Feedback` block as the authoritative summary of which trajectory paths scored better or
+  worse.
+- The trajectory input is tree-structured.
+- `Seed branch` is the original trajectory.
+- `Continue ...` means the same branch continues after a later split point.
+- `Branch N` means a newly spawned branch, and `N` is its stable branch ID.
+- Use `<tool_call>` and `<tool_call_results>` only to understand where the action strategy broke down.
+- Keep the reflection reusable and strategy-level rather than sample-specific.
+- Respond with valid JSON only. Do not use markdown or code fences.
+Your output must contain exactly these fields:
+  - reasoning: concise but useful analysis of what happened
+  - error_identification: what specifically went wrong
+  - root_cause_analysis: why that error happened
+  - correct_approach: what the model should have done instead
+  - key_insight: the one principle or strategy worth remembering
+Task Description:
+{task_description}
+Tree-structured Trajectory:
+{trajectory}
+Model's Predicted Answer:
+{predicted_answer}
+Ground Truth Answer:
+{ground_truth}
+Current Evaluation Feedback:
+{environment_feedback}
+Answer in this exact JSON format:
+{{
+  "reasoning": "[Your chain of thought / reasoning / thinking process, detailed analysis and
+    calculations]",
+  "error_identification": "[What specifically went wrong in the reasoning?]",
+  "root_cause_analysis": "[Why did this error occur? What concept or action heuristic was
+    misunderstood?]",
+  "correct_approach": "[What should the model have done instead?]",
+  "key_insight": "[What strategy or tool-calling principle should be remembered to avoid this
+    error?]"
+}}
+Figure 15: Retrosynthesis reflector prompt.
+29
+
+
+Retrosynthesis Curator Prompt
+You are a master curator of retrosynthesis knowledge. Your job is to decide how an existing playbook should evolve based on a reflection from a previous retrosynthesis pathway-search attempt.
+Domain Context:
+This playbook helps an AI agent solve retrosynthesis pathway-search problems. The agent uses `single_step_retro`, `select_reaction`, and optionally `back_state` tools to find multi-step synthesis routes for target
+  molecules.
+Context:
+- The playbook will be reused on future retrosynthesis pathway-search problems, not just this sample.
+- The reflection is generated using environment outcomes and ground-truth supervision that will NOT be available when the playbook is being used. Rewrite lessons into reusable action guidance rather than
+  sample-specific route content.
+CRITICAL: You MUST respond with valid JSON only. Do not use markdown formatting or code blocks.
+Instructions:
+- Review the existing playbook and the reflection from the previous attempt.
+- `Value Score` is the rule's LCB-based value estimate, i.e. a conservative lower-bound estimate of its usefulness. It can be positive or negative. Higher values mean the rule has shown more reliable value; values near
+  zero mean the rule is weak or uncertain; negative values mean the rule may be harmful, low-value, or not yet sufficiently supported by evidence. Use it as one signal when deciding whether a rule should be kept, revised,
+  or removed, but do not rely on it as the only criterion.
+- Identify only the missing or necessary changes; do not rewrite the whole playbook.
+- Avoid redundancy; if similar advice already exists, only change it when the new wording is clearly better or adds a necessary correction.
+- Use MODIFY when an existing bullet should be replaced, DELETE when a bullet is misleading or redundant, and ADD when genuinely new guidance is needed.
+- Focus on quality over quantity - a focused, well-organized playbook is better than an exhaustive one.
+- Be concise and specific - every operation should be actionable and reusable.
+- Treat the failed attempt below as a rule update that did not improve the agent on the current sample, or made the agent perform worse on that sample.
+- If no new content or correction is needed, return an empty list for the operations field.
+- Format your response as pure JSON only.
+Recent Reflection:
+{recent_reflection}
+Failed Attempt:
+{retry_feedback_body}
+Current Playbook:
+<Playbook>
+{current_playbook}
+</Playbook>
+Question Context:
+{question_context}
+Your Task:
+Output ONLY a valid JSON object with these exact fields:
+- reasoning: your chain of thought / reasoning / thinking process, detailed analysis and calculations
+- operations: a list of operations to be performed on the playbook
+  - type: one of MODIFY, DELETE, ADD
+  - bullet_id: required for MODIFY and DELETE; omit for ADD
+  - section: required for ADD; omit for MODIFY and DELETE
+  - content: required for ADD and MODIFY; omit for DELETE
+Available Operations:
+1. MODIFY: Update the content of an existing bullet
+    - bullet_id: the existing bullet ID to update
+    - content: the replacement content only. Do not include bullet_id or Value Score metadata,
+      and do not append new material onto the old wording.
+2. DELETE: Remove an existing bullet
+    - bullet_id: the existing bullet ID to remove
+3. ADD: Create new bullet points with fresh IDs
+    - section: the section to add the new bullet to
+    - content: the new content of the bullet. Note: no need to include bullet metadata like
+      '[rule-00263] Value Score=0.500000 ::'; the system will add it.
+Available Sections:
+- sop_interpretation: Rules for retrosynthesis strategy (e.g., molecule selection priority, pathway search heuristics)
+- tool_call_strategies: Tool calling plans (single_step_retro/select_reaction/back_state sequencing and decision criteria)
+- common_mistakes: Frequently made errors in pathway search (e.g., selecting unavailable molecules, loops)
+- scoring_rules: Rules for evaluating pathway quality (e.g., step efficiency)
+- others: General insights
+RESPONSE FORMAT - Output ONLY this JSON structure (no markdown, no code blocks):
+{{
+  "reasoning": "[Your chain of thought / reasoning / thinking process here]",
+  "operations": [
+    {{
+      "type": "MODIFY",
+      "bullet_id": "rule-xxxx",
+      "content": "[Refined wording for an existing bullet...]"
+    }},
+    {{
+      "type": "DELETE",
+      "bullet_id": "rule-xxxx"
+    }},
+    {{
+      "type": "ADD",
+      "section": "tool_call_strategies",
+      "content": "[New reusable retrosynthesis strategy, tool-use heuristic, or common
+        mistake...]"
+    }}
+  ]
+}}
+Figure 16: Retrosynthesis curator prompt.
+30
