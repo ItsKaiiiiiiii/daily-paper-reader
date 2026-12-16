@@ -41,17 +41,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-10</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-07 ~ 2026-12-16</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 27 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 17 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>11</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>16</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>6</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>11</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-10 08:39:54 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-16 01:42:42 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -62,7 +62,9 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今天处理27篇论文，精读11篇、速读16篇，重点聚焦长期对话记忆与上下文压缩。最值得看的是两篇9.0分精读：D-ACR做对话感知的长期记忆检索，LEAN用目标对齐训练做轻量证据提取与上下文压缩。普通读者可先读这两篇，再按兴趣补速读中的贝叶斯图记忆、ReMAS多智能体工作流和RACE规则演化。</p>
+<p>12月7日至16日共筛选17篇论文，精读6篇、速读11篇，重点在编码智能体可信性与RAG系统评估两条主线。</p>
+<p>最值得看的是两篇9分精读：编码智能体全生命周期可信性综述，以及“先验证评估器再谈优化”的场景感知RAG诊断与干预；速读中“失败被当成成功”的智能体集成契约研究也值得留意。</p>
+<p>建议普通读者先读该编码智能体可信性综述建立全局图景，再带着“评估器是否可靠”这一疑问，回看自己团队的RAG或智能体流程。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -71,12 +73,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">11 篇</strong>
+    <strong class="dpr-home-dashboard-count">6 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="D-ACR: Dialogue-Aware Context Retrieval for Long-Term Conversational Memory">D-ACR: Dialogue-Aware Context Retrieval for Long-Term Conversational Memory</span></li><li><span class="dpr-home-dashboard-paper-title" title="LEAN: Lightweight Evidence Extraction for Advanced Context Compression through Goal-aligned Training">LEAN: Lightweight Evidence Extraction for Advanced Context Compression through Goal-aligned Training</span></li><li><span class="dpr-home-dashboard-paper-title" title="Nomi-Mem: Hippocampus-Neocortex-Inspired Sparse-Dense Memory Self-Organization for LLM Agents">Nomi-Mem: Hippocampus-Neocortex-Inspired Sparse-Dense Memory Self-Organization for LLM Agents</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Trustworthiness of Coding Agents: A Software Development Lifecycle-Oriented Survey">Trustworthiness of Coding Agents: A Software Development Lifecycle-Oriented Survey</span></li><li><span class="dpr-home-dashboard-paper-title" title="Validate the Evaluator Before You Optimize: Scenario-Aware Diagnosis and Intervention for RAG-Based Software Systems">Validate the Evaluator Before You Optimize: Scenario-Aware Diagnosis and Intervention for RAG-Based Software Systems</span></li><li><span class="dpr-home-dashboard-paper-title" title="When Do Agents Go Wrong: A Failure-Centric Evaluation of Agentic Systems">When Do Agents Go Wrong: A Failure-Centric Evaluation of Agentic Systems</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">memory <strong>5</strong></span><span class="dpr-home-dashboard-tag">agentdev <strong>2</strong></span><span class="dpr-home-dashboard-tag">context <strong>2</strong></span><span class="dpr-home-dashboard-tag">knowledgebas <strong>1</strong></span><span class="dpr-home-dashboard-tag">organization <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">quality-eng <strong>6</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -84,12 +86,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">16 篇</strong>
+    <strong class="dpr-home-dashboard-count">11 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Bayesian Graphical Memory for Active Evidence Retrieval in Large Language Models">Bayesian Graphical Memory for Active Evidence Retrieval in Large Language Models</span></li><li><span class="dpr-home-dashboard-paper-title" title="ReMAS: Cross-Scenario Reusable Workflow Design for Multi-Agent Systems">ReMAS: Cross-Scenario Reusable Workflow Design for Multi-Agent Systems</span></li><li><span class="dpr-home-dashboard-paper-title" title="RACE: Rule-evolving Agentic Context Engineering">RACE: Rule-evolving Agentic Context Engineering</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Towards Multidimensional Span-Level Summarization Evaluation">Towards Multidimensional Span-Level Summarization Evaluation</span></li><li><span class="dpr-home-dashboard-paper-title" title="When Failures Are Treated as Successes: A Contract-Guided Study of Agent Integrations">When Failures Are Treated as Successes: A Contract-Guided Study of Agent Integrations</span></li><li><span class="dpr-home-dashboard-paper-title" title="Coding Agents (Don&#x27;t) Adhere to Process Requirements">Coding Agents (Don&#x27;t) Adhere to Process Requirements</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">agentdev <strong>6</strong></span><span class="dpr-home-dashboard-tag">knowledgebas <strong>3</strong></span><span class="dpr-home-dashboard-tag">organization <strong>3</strong></span><span class="dpr-home-dashboard-tag">communicatio <strong>2</strong></span><span class="dpr-home-dashboard-tag">context <strong>1</strong></span><span class="dpr-home-dashboard-tag">memory <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">quality-eng <strong>11</strong></span></div>
 </section>
 </div>
 

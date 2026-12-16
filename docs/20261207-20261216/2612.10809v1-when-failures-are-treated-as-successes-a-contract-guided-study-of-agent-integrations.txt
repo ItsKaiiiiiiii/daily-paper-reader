@@ -1,0 +1,591 @@
+Title: When Failures Are Treated as Successes: A Contract-Guided Study of Agent Integrations
+
+URL Source: https://arxiv.org/pdf/2612.10809v1
+
+Published Time: Fri, 11 Dec 2026 17:26:00 GMT
+
+Number of Pages: 11
+
+Markdown Content:
+Accepted at the 34th IEEE International Conference on Software Analysis, Evolution and Reengineering (SANER 2027), Research Track. 
+
+> © 2027 IEEE. Personal use of this material is permitted. Permission from IEEE must be obtained for all other uses, in any current or future media, including reprinting/republishing this material for advertising or promotional purposes, creating new collective works, for resale or redistribution to servers or lists, or reuse of any copyrighted component of this work in other works.
+
+# When Failures Are Treated as Successes: A Contract-Guided Study of Agent Integrations 
+
+Tairan Dan 
+
+School of Computer Science and Technology Tongji University, Shanghai, China chuzhitairan@tongji.edu.cn 
+
+Abstract —When an agent framework converts a failed tool result between protocol and runtime formats, the converted object can keep its error text while the host framework treats the call as successful. Across nine conversion paths in five open-source implementations (Microsoft Agent Framework Python and Go, Google ADK, LlamaIndex, and BeeAI TypeScript), we combine contract analysis with three matched executions: a failed tool call through the original converter, the same failure routed through the host’s error channel, and a successful control. Targeted converter edits and public-API reruns isolate the resulting effects on outgoing requests and runtime policies. In MAF Python, two adjacent serializers independently drop failure status: fixing only the first restores the wire error while leaving the outgoing Bedrock request marked successful, and an empty error string survives both fixed serializers yet still evaluates to success at the consumer. In MAF Go, full MCP failure payloads survive while an alternative error-channel mapping changes consecutive-error budget behavior; across 90 sequence– limit combinations (270 directly instrumented runs), identical continue decisions still conceal divergent internal failure counters. Contract analysis separates one directly supported defect, five conditional cases, two unresolved ordinary-return paths, and one permitted policy contrast. These findings clarify which conversions must preserve failure status, why regression tests must span composed conversions and inspect step-level policy state, and how contracts determine the expected consumer behavior. 
+
+Index Terms —agent frameworks, integration testing, failure handling, contract analysis, software maintenance 
+
+I. I NTRODUCTION 
+
+Agent frameworks routinely translate tool results across protocol boundaries such as the Model Context Protocol (MCP), AG-UI, and provider request formats. During translation, a converted result can preserve its call identifier and diagnostic message while still signaling success to the host framework. Unit tests that check object construction, successful calls, or isolated converters miss this problem because they never follow a failed tool call across the conversion into the downstream policy that reads the host error state. 
+
+Running example (MAF Python). Throughout this paper, we use Microsoft Agent Framework (MAF) Python as our running example. A tool result sets Content.exception 
+
+to “permission denied.” When the outbound AG-UI serializer converts this result into a wire ToolMessage , it drops the error. When the inbound serializer reconstructs host content for the Bedrock request encoder, it also drops the error, so the outgoing Bedrock request reports status=success .Fixing only the outbound serializer restores the wire error without changing the final Bedrock status. Throughout this paper, “success” means the framework’s machine-readable status classification, not task completion by the model. 
+
+Data preservation versus host failure handling. MAF Go and BeeAI TypeScript show an even sharper split (Fig. 1): their MCP wrappers preserve the entire failed MCP result payload. Yet MAF Go leaves the host error-budget field unset ( Error=nil ), and BeeAI resolves its promise normally instead of rejecting with ToolError . Preserving failure data therefore does not guarantee that the host framework’s control flow recognizes failure. 
+
+Why contracts matter. A missing host error signal is not automatically a bug. Serialization for persistence may intention-ally omit process-local exception objects, and a documented option may intentionally pass failed tool output to the model as ordinary text. Evaluating an integration boundary therefore requires separating two questions: (1) does the conversion alter how the first downstream component routes a failed call, and (2) do the applicable protocol rules, API contracts, and tests require preserving that failure status? We address three research questions:  
+
+> •
+
+RQ1 (Scope and obligations): Where do examined conversions cause failed calls to be treated as successful, and how strongly does contract evidence support each defect judgment?  
+
+> •
+
+RQ2 (Designs and responsibility): How do integration converters represent failure status, what evidence dis-tinguishes required preservation from permitted loss or transfer, and what do existing first-party tests cover?  
+
+> •
+
+RQ3 (Mechanisms and observability): How do failure-routing differences affect outgoing requests and runtime policies, and when do composition, input edge cases, con-figuration, and call history make those effects observable? 
+
+Contributions. This mechanism-oriented case study makes four concrete contributions: 1) Contract-guided diagnostic model. We define an oper-ational boundary model ( S → M → T → C), a three-condition execution relation, and a four-step contract procedure that separate payload preservation, host control routing, and contract obligations (Section II). 2) Cross-framework empirical audit. Screening 60 candi-dates across 12 repositories yields 39 retained records (8 main-audit routing paths and 31 comparison records arXiv:2612.10809v1 [cs.SE] 7 Dec 2026 Failure data can survive while the host treats the call as successful 
+
+A. MAF Go: full MCP result retained, host error field unset 
+
+> SOURCE RESULT
+> complete MCP result
+> IsError=true
+> WRAPPER
+> raw result retained
+> nil Go error
+> TARGET
+> raw IsError reachable
+> Error=nil
+> ERROR BUDGET
+> payload remains
+> failure count=0
+> data control
+> edit: IsError -> Error
+> Error set; counter advances
+
+B. BeeAI TypeScript: failure flag retained, promise resolves normally 
+
+> SOURCE RESULT
+> complete MCP JSON
+> isError=true
+> MAPPER
+> copies full JSON
+> no ToolError
+> TARGET
+> JSON flag retained
+> normal output
+> AGENT POLICY
+> payload visible
+> step.error=null
+> data control
+> edit: isError -> ToolError
+> step.error = ToolError
+> Blue: diagnostic/payload data. Red: machine status for host control. Green: edit restoring host status.
+
+Fig. 1. Original converters preserve complete MCP payloads while the host treats failed calls as successful: MAF Go leaves FunctionResultContent. Error unset, and BeeAI resolves normally. Blue paths show data flow; red paths show machine status read by control flow; green callouts mark study edits (BeeAI’s rejection preserves diagnostic text and call ID). 
+
+across four mapper designs) plus a pre-scoped BeeAI extension. Matched consumer executions, source edits, and contract analysis classify the 9 executed routing paths into 1 direct defect, 5 conditional cases, 2 unresolved cases, and 1 policy contrast (Sections III–IV). 3) Deep mechanistic evidence on composition and hidden state. A 2 ×2 factorial experiment and empty-string boundary test in MAF Python isolate dual-serializer masking and empty-string consumer behavior; a 90-condition bounded evaluation with 270 directly instru-mented native counter traces in MAF Go demonstrates how identical final decisions conceal internal counter divergence and contrasts convention-breaking versus convention-preserving edits (Section IV-C). 4) Actionable maintenance guidelines and artifact. 
+
+We translate each observed mechanism into concrete regression-testing checks (Section V) backed by acredential-free artifact and independent static review. II. O PERATIONAL MODEL AND TERMINOLOGY 
+
+Table I summarizes the core terms used throughout the paper and anchors each term to our MAF Python and MAF Go worked examples. 
+
+A. Boundary and Three-Condition Execution 
+
+We model an integration path as S → M → T → C.The source S carries a machine-readable failure indicator; the mapper M converts S into a host target representation T that exposes an error channel (an error field, an exception, or a rejected promise); and the consumer C is the first locally executable framework or open-protocol branch that reads T ’s error state. A mapper may span adjacent first-party conversions 
+
+TABLE I CORE TERMINOLOGY ANCHORED TO OUR WORKED EXAMPLES .Term Definition Worked example Source ( S) Protocol or runtime result exposing machine-readable failure status. 
+
+Content.exception 
+
+= “permission denied” Mapper ( M ) Local converter (or adjacent pair) translating S to target T .Outbound + inbound AG-UI serializers Target ( T ) Host representation providing a machine-readable error channel. Rebuilt 
+
+Content.exception 
+
+Consumer ( C) First locally executable framework or open-protocol branch reading T ’s error channel. Bedrock request encoder (status )Routing difference Failed call takes the same consumer branch as a successful call, unlike a failure on T ’s error channel. Bedrock emits 
+
+status=success 
+
+instead of error 
+
+Preservation obligation Contract-backed requirement that M connect S’s failure class to T ’s error channel before C.Direct: both APIs define failure on same call lifecycle Policy contrast Observed routing difference explicitly permitted by pinned tests or maintainer policy. Contrast: MAF Go MCP nil-error wrapper contract 
+
+when they jointly determine what C observes, such as MAF Python’s paired AG-UI serializers or MAF Go’s MCP wrapper plus auto-call target builder. For each experimental condition, we fix the input or call sequence u, configuration c, and initial state s0, and compare three deterministic executions through the same consumer C: 
+
+> •
+
+Fm: a failed source result processed by the original mapper;  
+
+> •
+
+Fp: the same failure routed through T ’s host error channel;  
+
+> •
+
+So: a successful source result processed by the original mapper. Let Oc denote the consumer’s declared status or control branch. A routing difference holds when, for at least one tested condition: 
+
+Oc(Fm, u, c, s 0) = Oc(So, u, c, s 0)̸ = Oc(Fp, u, c, s 0).
+
+Equality compares the declared status or control branch rather than full object identity. Between Fm and Fp, we hold constant the diagnostic text, call identifier (where applicable), and all other non-status observations, while verifying that every experimental target is valid under the target API. To confirm causal attribution, we edit the mapper in source and rerun through public framework entry points. 
+
+B. Preservation Obligation Procedure 
+
+A routing difference is a behavioral observation, not yet a defect verdict. To judge whether M has a preservation obligation connecting S’s failure class to T ’s error channel, we inspect pinned source code, API documentation, wire schemas, first-party tests, configuration options, and issue snapshots in four steps: 1) Establish authority and scope. Verify that S’s failure flag is the authoritative outcome of the call being converted— matching call identity, message role, and lifecycle—rather than arbitrary business data. Locate T ’s error channel and first consumer C.2) Establish correspondence. Record positive evidence linking S’s failure class to T ’s channel before C. Explicit field semantics on a dedicated adapter provide direct support (MAF Python). Analogous inverse mappings or sibling tests yield conditional support , whose remaining assumption is recorded explicitly (Table IV). 3) Resolve competing contracts. Check first-party negative tests, configuration options, and responsibility transfer before assigning a defect. Applicable first-party coun-terevidence overrides analogy or a working patch. If source authority cannot be established, mark the path 
+
+unresolved ; if loss or transfer is intended, record a non-defect policy contrast or exclusion. 4) Test the declared consequence. Execute Fm, Fp, and So
+
+and record target and consumer outcomes together with the contractual basis and any remaining assumption. 
+
+C. Worked Cases: Composition and Policy 
+
+Composition (MAF Python, direct defect). MAF Python routes a failed call through two dedicated AG-UI serializ-ers. MAF documents Content.exception as the failed function call’s exception message, and AG-UI documents 
+
+ToolMessage.error as the tool-execution failure mes-sage [1], [2]. Call identity and the live message lifecycle (client history sent via post_run , normalized on ingress, passed to agent.run , and encoded by the Bedrock client [3], [4]) bind these semantics to the same call. The original chain loses the error in both serializers and emits status=success .
+
+Policy contrast (MAF Go, permitted routing). MAF Go’s 
+
+mcpWrapper.Call wraps an MCP tool result into host content, and toolautocall builds a FunctionResult Content whose Error field drives the consecutive-error budget [5], [6]. At the evaluated revision, the wrapper re-turns a nil Go error for both successful calls and MCP 
+
+IsError=true results, leaving Error=nil so the budget counts zero failures even though the raw MCP result remains attached. MCP defines isError=true as a tool-execution failure without mandating a host Go error [7]. Crucially, MAF Go’s pinned wrapper unit test explicitly asserts a nil Go error while preserving raw IsError=true (Fig. 2e), and a later project-member clarification rejects MCP-specific handling in auto-call in favor of custom middleware [8]. We therefore classify Go as an executed policy contrast rather than a defect. Fig. 2f contrasts two ways to implement an error-counting alternative: a wrapper edit that breaks the nil -error return convention, and a target-construction edit that projects raw 
+
+IsError into Error while preserving that convention. III. S TUDY DESIGN 
+
+Figure 3 presents the overall study architecture, separating the frozen main audit from three non-pooled studies so that each subset’s selection rule, execution depth, and scope remain explicit. 
+
+A. Scoped Audit, Screening Criteria, and Provenance 
+
+We purposively selected public agent frameworks whose protocol, provider, workflow, or tool-result conversions could be inspected and executed locally without a private re-mote service. At fixed revisions (roster and 60-candidate ledger frozen on 2026-09-07 23:59:59 UTC), enumeration began from public failure fields and types (is_error ,
+
+exception , status , and typed error content). Within each inspected module, we traced aliases, helper constructors, serializers, exception/rejection branches, and callers until reaching either the first consumer or an exclusion criterion (for example, tracing MAF Go from tool/mcptool into 
+
+agent/harness/toolautocall ). Search stopped once every occurrence of the target failure symbols had a recorded path or exclusion reason; distinct paths differ by source, mapper, target, consumer, lifecycle, or representation. 
+
+Exclusion rules and “executable consumer.” The 60 candi-dates span 12 repositories across 10 project records (LangChain accounts for three repositories). We define an executable consumer as a first-party framework or open-protocol branch downstream of the mapper that reads the host error channel and can run locally without remote provider credentials or a proprietary backend. Screening excluded 21 candidates (all logged in selection-ledger-final.csv ): 3 without an eligible local mapper or target carrier, 16 without an executable consumer (15 outbound provider serializers whose remote API consumer cannot execute deterministically offline, plus 1 external AG-UI replay client), 1 documented conversion loss (MAF persistence), and 1 explicit responsibility transfer (ADK error callback). This left 39 retained records across 11 repositories, 8 framework families (repositories released as (a) Source: an in-band execution failure.      
+
+> return &mcp.CallToolResult{ Content: text("permission denied"), IsError: true, }, nil
+
+(b) Wrapper: payload kept, host error nil.                
+
+> result, err := w.session.CallTool(...) if err != nil {return nil, wrap(err) }contents := toAgentContent(result) return contents, nil
+
+(c) Auto-call classifies the wrapper return.                
+
+> value, err := tl.Call(...) if err != nil {return invocationResult{ status: exception, err: err} }return invocationResult{ status: completed, result: value}
+
+(d) Target construction bridges error to policy.                   
+
+> if r.status == completed {return &FRC{Result: r.result} // Error=nil }frc := &FRC{Error: r.err} ... if frc.Error != nil {errs =append(errs, frc.Error) }
+
+(e) Native test requires a nil wrapper error.                      
+
+> result, err := funcTool.Call(...) if err != nil {t.Fatalf("Call error =%v", err) }raw := rawMCPResult(result) // display helper if !raw.IsError {t.Fatal("IsError=false") }
+
+(f) Two interventions populate the host error state.                                   
+
+> // causal wrapper intervention if result.IsError {return nil, fmt.Errorf("MCP error: %s", jsonText(result)) }// second experiment: target projection return &FRC{Result: r.result, Error: mcpInBandExecutionError( r.result)}
+> Fig. 2. MAF Go’s conversion path and two alternative-policy edits at the pinned revision [5], [6]. Panel (a) is the study fixture; (b)–(e) are abridged first-party source and test excerpts; (f) contrasts the wrapper edit (changes return convention) with target-construction projection (preserves nil -error wrapper return).
+> FRC abbreviates FunctionResultContent ;text ,toAgentContent ,wrap , and rawMCPResult are display shorthands, while jsonText retains its source name. Full source and patches are in the artifact. TABLE II PRIOR CASE KNOWLEDGE AND EVIDENCE PRODUCED BY THIS STUDY .System Knowledge before inspection Evidence produced by this study MAF Python mechanism known; no case-specific seed executed both serializers; isolated joint effect; edited source MAF Go specific local case evidence known executed budget policy; edited mapper; 90-cell matrix + 270 native counter traces Google ADK mechanism known; no case-specific seed executed two mappers and request paths; edited source LlamaIndex rewrapping known for part of cluster executed four paths, two consumers, and public entries; edited source BeeAI TS ∗scope/revision fixed; outcome unknown identified path; compared payload and host state; edited mapper; reran public entry
+> ∗Separately scoped MCP extension case.
+
+one framework), and 7 framework lineages (grouping families with shared first-party implementation ancestry). 
+
+Subsets and prior knowledge. The 39 retained records comprise 8 main-audit routing paths (all validated at the consumer level with mapper edits) and 31 comparison records 
+
+with mixed execution depth (8 downstream, 4 partial down-stream, 17 target-only, 2 unconfirmed). The comparison records characterize mapper designs; they are neither a healthy control group nor a denominator for ecosystem defect prevalence. Table II transparently discloses what was known before inspecting each implementation cluster versus the evidence produced by this study. 
+
+B. Qualitative Coding, Test-Coverage Audit, and Independent Review 
+
+Contract and design coding. For each executed routing path, we archived fixed snapshots of API docs, wire schemas, first-party tests, and relevant GitHub issues/PRs linked to the inspected symbols, then applied the four-step obligation procedure (Section II). To classify the 31 comparison records by primary mapper design (Table V) without overlap, we applied a frozen mutually exclusive precedence order: (1) preserve or unwrap an already typed failure; else (2) promote an explicit status to a typed host failure; else (3) record a caught or received failure in host state; else (4) map a source failure flag to a host error state. All per-path assignments and rationales are archived in the artifact; because this is descriptive post-census coding rather than multi-rater classification, we do not claim inter-rater kappa for Table V. 
+
+First-party test search and “nearby” coverage. At each pinned revision, we searched the repository’s test suite for references to each registered path’s source failure channel, mapper module, target carrier type, and downstream consumer policy. We categorized first-party coverage per registered path into four disjoint tiers: nearby consumer (a test exercises the registered consumer policy on the target failure channel, without driving the exact registered failed source through the mapper), target/carrier-only (tests object construction or carrier conversion without the registered consumer), alternate path 
+
+(tests a separate parallel failure route in the same integration family), or none (no first-party test connects the registered source failure channel to the mapper-to-consumer path; tests covering a separate source channel—such as MAF Go’s native-Go-error budget tests, tracked separately as P3-03—or checking Overall Study Design: Evidence Subsets, Selection Rules, and Execution Depth 
+
+A. Main Scoped Audit (12 repos, 10 project records; frozen 2026-09-07) 
+
+60 Candidates 
+
+> 12 public repos traced from failure symbols
+> Excluded (-21, logged)
+> -3 no local mapper/target -16 no exec. consumer -1 doc. loss; -1 transfer
+
+39 Retained 
+
+> 11 repos, 8 fam. 7 lineages (not prevalence)
+
+8 Main-Audit Routing Paths 
+
+> MAF Py/Go, ADK, LlamaIndex 3-cond. + edit + public API
+
+31 Comparison Records 
+
+> 8 downstream, 4 partial, 17 target-only, 2 unconf. (4 primary mapper designs)
+
+Contract Adjudication 
+
+> 9 Executed Routing Paths (5 implementations) 1 Direct (MAF Python) 5 Conditional (ADK x2, LlamaIndex x2, BeeAI) 2 Unresolved (Llama ord.) 1 Policy contrast (Go) Docs, tests, 1 ind. rev.
+
+B. Separate, Non-Pooled Studies 
+
+Pre-Scoped MCP Extension 
+
+> 3 repos fixed before audit: smolagents (excl.); Strands (ok); BeeAI TS (+1 path)
+
+Focused Follow-Ups & Traces 
+
+> Reuses 2 scopes (PydanticAI, Go native err) + 90-cell target + 270 native Go counter traces
+
+Historical & Policy Contrasts 
+
+> Mastra v1.12 vs v1.17 (onToolError=return); Agno, MAF persist., unknown, SK
+> +1 BeeAI path reuses 2 scopes
+> Solid arrows: main-audit flow. Dashed arrows: separately scoped links (not pooled into the 39-record audit).
+
+Fig. 3. Overall study design showing how the frozen main audit (60 candidates → 39 retained = 8 routing paths + 31 comparison records) relates to three separately scoped, non-pooled studies: the pre-scoped MCP extension (yielding the 9th executed routing path, BeeAI TS), focused follow-ups and 270 native Go counter traces, and historical/policy contrasts. 
+
+only raw payload retention without consumer routing do not qualify for P3-01). 
+
+Independent static contract review. One independent reviewer—experienced with Python/TypeScript cross-protocol adapters and unaffiliated with any examined project— performed a static contract check on seven selected units plus a non-blind supplement separating ordinary-return, callback, MCP, outbound, and inbound subunits. The reviewer reports inspecting fixed code and documentation before reading sup-plied discussions, without author guidance, external search, or native execution; the same reviewer completed the non-blind supplement without independently logged timestamps. Both review packets and raw returns are preserved verbatim in the artifact for auditability rather than as an inter-rater reliability score (see Acknowledgments for AI-tooling disclosure). 
+
+C. Execution, Interventions, and Separate Studies 
+
+For all nine routing paths (8 main-audit + 1 BeeAI extension), we execute Fm, Fp, and So through the real first-party consumer, stubbing only remote model or provider responses. We then edit each implementation’s mapper and rerun through public framework entry points (one path each for MAF Python, MAF Go, and BeeAI; two for ADK; four for LlamaIndex). Table III summarizes 60 case-level control checks across ten control families and six protocol cases (32 executed, 25 not applicable, 3 not run). Three separate, non-pooled studies complement the main audit (Fig. 3B):  
+
+> •
+
+Pre-scoped MCP extension. Before reading source, we fixed MCP module scopes and revisions for smolagents (excluded: externally owned mapper), Strands (preserves 
+
+TABLE III CONTROL -CHECK COVERAGE ACROSS SIX PROTOCOL CASES .Control C1 C2 C3 C4 C5 C6 Explicit false vs. omitted N/A N/A N/A N/A E EEmpty failure content N/A E E E E ESuccess with error words E E E E E EStream / non-stream N/A N/A E N/A N/A N/A Sync / async N/A N/A N/A E NR N/A Failure–success–failure reset N/A E N/A N/A N/A N/A Call ID preserved E E E N/A E NR Diagnostic preserved E E E E E EPublic API E E E E E NR Limits 0 / 1 / 3 N/A E N/A N/A N/A N/A C1–C6: MAF Python, MAF Go, ADK, LlamaIndex, BeeAI, and Strands. E = executed; N/A = interface or consumer does not expose the variation; NR = registered but not run (C5 sync/async; C6 call ID and public entry). Error words are diagnostic-looking text in a successful result. 
+
+failure status), and BeeAI TypeScript (contributes the 9th routing path).  
+
+> •
+
+Focused follow-ups and native Go counter traces. 
+
+Reusing two comparison scopes, we ran connected preser-vation controls in PydanticAI (AG-UI loader → Anthropic request mapper) and unmodified MAF Go (native Go tool errors → auto-call budget). For MAF Go, we also ran a 90-cell state-space enumeration (all 30 non-empty F/S
+
+sequences of length 1–4 at limits 0, 1, and 3) under both wrapper and target-construction edits, plus read-only instrumentation of autocall.go capturing step-level native errCount traces across all 270 runs (90 cells ×
+
+3 variants).  
+
+> •
+
+Historical and policy contrasts. We examined Mas-tra v1.12.0 vs. v1.17.3 (an issue-guided cross-version contrast featuring onToolError=return ) alongside documented loss/transfer cases (Table VI). IV. R ESULTS 
+
+A. RQ1: Routing Observations and Defect Judgments 
+
+Across the 39 retained main-audit records, 8 paths show matched consumer-level routing differences spanning four implementation clusters across three lineages (MAF Python: 1, MAF Go: 1, Google ADK: 2, LlamaIndex: 4). The pre-scoped BeeAI TypeScript extension adds a 9th path and 5th implementation. Within multi-path clusters, ADK’s two paths test related forward conversions (step vs. streaming delta), and LlamaIndex’s four paths pair two source forms with two consumers around shared reconstruction logic—testing applicability and policy effects, not independent root causes. Table IV reports the obligation verdict for every path. Among the 9 executed paths, 1 has direct contract support (MAF Python P2-10), 5 are conditional (ADK P7-04/05, LlamaIndex MCP P9-03/04, and BeeAI TS), 2 are unresolved (LlamaIndex ordinary returns P9-01/02), and 1 is a policy contrast (MAF Go P3-01). Excluding every unverified correspondence assumption leaves one directly supported composed defect in MAF Python. For MAF Python, both API specifications bind documented failure semantics to the same call across client history se-rialization and server normalization [1], [2], [3], [4], and the independent static reviewer confirmed both directional obligations. For LlamaIndex, the reviewer separated arbitrary ordinary returns (unresolved) from explicit callback overrides (documented contract) and the dedicated MCP factory (condi-tional); unmerged community PRs in the September 16 snapshot and collaborator skepticism over ordinary returns [13], [14] keep these cases distinct. Crucially, in all 9 paths, experimental targets construct or decode cleanly and preserve diagnostic text (with Go and BeeAI preserving the entire raw source object), confirming that valid objects and retained error text do not imply host failure recognition. 
+
+B. RQ2: Mapping Designs, Contracts, and Test Gaps 
+
+In all 9 routing paths—and in 25 of the 31 historical comparison records—the target object defaults to success unless the mapper explicitly activates the host error channel. Table V classifies the 31 comparison records under our precedence order into four primary mapper designs. All four designs can preserve failure status; the invariant is that the boundary explicitly writes the discriminator, promotes failure to a typed error channel, or preserves an existing typed error without resetting it. Because the 31 comparison records have mixed execution depth (Fig. 3A)—and downstream execution alone does not prove status sensitivity (e.g., P5-01’s scripted model branches on message presence rather than error status)—we ran two focused connected controls. In PydanticAI (P4-09), an AG-UI failed tool message loads as a ToolReturnPart with 
+
+outcome=failed and drives Anthropic’s request mapper to 
+
+is_error=true ; the matched success with identical error-like text produces false , and erasing only the intermediate 
+
+outcome also flips the request to false while keeping text and call ID intact. In unmodified MAF Go, a native Go tool error stops auto-call at limit 0 and populates Error at limit 1, whereas matched successes continue with Error=nil .Table VI and Table VII show how contract evidence changes concrete test oracles. A naive target-field asser-tion would flag MAF persistence’s deliberate exclusion of process-local Error ; forcing an unknown call to termi-nate changes consumer behavior yet violates TerminateOn UnknownCalls=false . Conversely, MAF Python’s same-call lifecycle requires preserving the failure. The correct oracle therefore comes from the contract rather than a blanket rule to throw or halt. 
+
+First-party test coverage gaps. Across the 8 main-audit routing paths, 4 had a nearby-consumer test, 2 had only a target/carrier test, and 2 had no nearby first-party test; none 
+
+passed the exact failed source result across both mapper and consumer. (Among the 31 comparison records, first-party tests covered a nearby consumer in 12, a target object in 13, an alternate path in 5, and none in 1.) For example, MAF Go’s wrapper test checks that raw MCP failure data survives with a 
+
+nil Go error, while separate auto-call tests check the error budget for native Go errors (comparison path P3-03)—neither connects an in-band MCP failure across both components, leaving P3-01 in none [5], [6]. Similarly, LlamaIndex tests callback-supplied ToolOutput.is_error overrides at the registered consumer policies ( nearby consumer ), leaving direct-return and MCP reconstruction untested. 
+
+C. RQ3: Deterministic Consequences and Mechanisms 
+
+Routing differences manifest either in outgoing provider requests (MAF Python and ADK encode failed calls with the same machine-readable status as successes) or in runtime control (MAF Go never advances its error budget; LlamaIndex terminates via StopEvent under 
+
+return_direct=True or suppresses error_on_tool_ error=True exceptions [12]; BeeAI logs a normal step in-stead of ToolError ). Across all five implementations, editing the mapper and rerunning through public APIs reproduces the consumer response observed under Fp while keeping successful controls (including error-worded successes) on the success path (Table IX). We also reproduced one representative path per mechanism and its controls in a second environment. 
+
+MAF Python: paired serializers and the empty-string gap. In MAF Python, failure status must cross both outbound and inbound AG-UI serializers. Table VIIIA shows our 2 ×2factorial edit for exception="permission denied" :editing only the outbound serializer restores the wire error, which the inbound serializer discards; editing only the inbound serializer has no wire error to read; both edits together are necessary and sufficient to restore status=error while preserving call ID call-1 and error-worded success controls. A compatibility follow-up across eight inputs and five edit variants revealed two subtler boundaries. First, the pinned AG-UI TypeScript schema rejects error:null on successful results; revising the edit to omit error when exception is 
+
+None passes every schema check (eight inputs, four mixed-call TABLE IV CONTRACT OBLIGATION JUDGMENTS FOR ALL NINE EXECUTED ROUTING PATHS . D IRECT SUPPORT APPLIES TO THE SPECIFIED SOURCE CLASS AND LIFECYCLE , NOT MAINTAINER PATCH APPROVAL ; CONDITIONAL JUDGMENTS EXPLICITLY STATE THEIR REMAINING ASSUMPTION .Path / disposition Source and target channel Positive evidence Remaining assumption or counterevidence MAF Python P2-10: direct 
+
+Content.exception ↔ AG-UI 
+
+ToolMessage.error ; Bedrock status Both APIs define tool-execution failure; dedicated serializers preserve call ID; client sends history and server passes normalized messages to 
+
+agent.run [1], [2], [3], [4]. Two directional obligations in one composed path. Field optionality does not justify dropping a known failure on this lifecycle. Go P3-01: policy contrast MCP isError vs. host 
+
+FRC.Error 
+
+Pinned wrapper test requires nil Go error and preserved raw failure [5]. Later maintainer clarification rejects MCP-specific auto-call handling [8]; target projection is an alternative policy, not a required repair. ADK P7-04/05: conditional 
+
+is_error on 
+
+FunctionResultStep or Delta 
+
+→ response["error"] 
+
+Same module’s inverse mapping and round-trip test link the error member to the failure flag [9], [10]. Assumes forward conversions are not intentionally asymmetric; no direct forward guarantee is documented. LlamaIndex P9-01/02: unresolved Ordinary returned ToolOutput →
+
+outer ToolOutput.is_error 
+
+Host channel exists and is read by both registered policies [11], [12]. Ordinary return may be business payload; unlike callback override, authority is undocumented and questioned by a collaborator [13]. LlamaIndex P9-03/04: conditional MCP CallToolResult. isError → ToolOutput. is_error 
+
+First-party MCP factory converts tools to 
+
+FunctionTool ; returned value is the same remote call’s protocol result [14]. Infers equivalent failure-state translation (not mandatory throwing). Community PRs remain unmerged in snapshot; ownership location is disputed. BeeAI extension: conditional MCP isError → ToolError 
+
+rejection MCP wrapper implements the base tool interface; same-language failure tests reject [15], [16], [17]. Infers a shared execution-failure class. MCP does not mandate host exceptions; BeeAI Python’s fix does not create a TS obligation. TABLE V PRIMARY MAPPER DESIGNS IN THE 31 HISTORICAL COMPARISON RECORDS 
+
+(MUTUALLY EXCLUSIVE PRECEDENCE ORDER ). Observed mapping design Records Targets defaulting to success Map the source failure flag to host error state 10 9Promote status to typed failure 8 5Record a caught/received failure in host state 10 9Preserve/unwrap typed failure 3 2
+
+results, two dictionary controls) and preserves all 128 native adapter tests. Second, Table VIIIB separates value preservation from consumer interpretation: both MAF’s constructor and AG-UI’s z.string().optional() accept an empty string 
+
+"" [1], [2], and the revised serializers carry "" faithfully end-to-end, yet Bedrock evaluates if content.exception 
+
+(Python truthiness) and still emits status=success [4]. Because the inspected docs do not define empty-string seman-tics, we report this as an interpretation gap rather than a second confirmed defect. 
+
+LlamaIndex: policy-dependent control flow. Rebuilding an outer ToolOutput resets is_error to False for both ordinary returns (P9-01/02) and MCP factory calls (P9-03/04). Under the tested non-default setting ( return_ direct=True ), the consumer terminates via StopEvent ,whereas preserving failure yields AgentInput and continues 
+
+the agent loop. Under error_on_tool_error=True , pre-serving failure raises an exception instead. The correct response to failure thus depends on active policy—not always stopping execution. Callback-supplied ToolOutput follows a separate override contract and stays intact [11], [12], [14]. 
+
+MAF Go: bounded state space, convention-preserving projection, and native counter traces. Under the original mapper, MAF Go consumes entire failing sequences of 2, 3, and 5 calls at limits 0, 1, and 3 without halting; both edits stop after 1, 2, and 4 failures. Enumerating all 30 non-empty F/S
+
+sequences of length 1–4 at limits 0, 1, and 3 (90 sequence– limit combinations; one tool call per iteration) shows that 78 combinations contain a failure, and either intervention changes the final stop/continue decision in exactly 39 of them (26 at limit 0, 12 at limit 1, 1 at limit 3; Table X). Under the original mapper, tested MCP failures are not counted ( ct = 0 
+
+throughout). Under the target-construction edit, starting from 
+
+c0 = 0 with error limit L, every call updates errCount by 
+
+ct =
+
+(
+
+ct−1 + 1 , if call t fails ,
+
+0, if call t succeeds ,
+
+and stops when ct > L . Under the wrapper edit, every non-stopping step follows the same recurrence, whereas a failing call entered with ct−1 = L short-circuits before incrementing 
+
+errCount and stops on that same call (leaving ct = L). To directly validate internal counter state beyond termi-nation checks, we added a read-only package-internal trace hook to autocall.go (default nil ; both unmodified and target-edit builds pass the full native tool/mcptool and 
+
+agent/harness/toolautocall suites) and traced all 90 combinations across all three variants ( 270 native traced executions ). Across all 270 runs, native stopping points match Table X, original runs keep errCount=0 throughout, target-edit steps follow ct through stopping, and wrapper-edit runs follow ct on every non-stopping step before short-circuiting at 
+
+ct−1 = L.Direct native tracing reveals two findings invisible to termination-only checks (Fig. 4): TABLE VI DOCUMENTED EXCEPTIONS AND CASES EXCLUDED FROM PRESERVATION OBLIGATIONS .Case Documented behavior Evidence at pinned revision Disposition MAF persistence Process-local Error is deliberately absent after serialization. serializer and first-party negative test [18] documented loss Agno MCP Failed MCP output is assigned to ordinary 
+
+ToolResult text for the model loop. source comment and failed-result regression test [19] explicit transfer MAF unknown call With TerminateOnUnknownCalls=false , a generated not-found result continues execution. configuration comment and both policy branches in test [6] configured transfer Semantic Kernel No applicable local failure target exists for the examined conversion. fixed conversion source [20] no-target gate MAF Go: Directly Observed Native Consecutive-Error Counter (errCount) Traces 
+
+A. Same final decision (continue), limit = 3 
+
+> F-S-F-F: both continue, but final native c differs (2 vs. 0)
+> Wrapper / Target
+
+F
+
+> c=1
+
+S
+
+> c=0
+
+F
+
+> c=1
+
+F
+
+> c=2
+> CONTINUE
+> (final c=2)
+> Original mapper
+
+F
+
+> c=0
+
+S
+
+> c=0
+
+F
+
+> c=0
+
+F
+
+> c=0
+> CONTINUE
+> (final c=0)
+> F-F-S: final decision & c=0 match; peak c=2 hidden mid-trace
+> Wrapper / Target
+
+F
+
+> c=1
+
+F
+
+> c=2
+
+S
+
+> c=0
+> CONTINUE
+> (peak c=2, end 0)
+
+B. Reset & stop on call 4 (F-S-F-F), limit = 1 
+
+> Both edits reset on S and stop via distinct native paths
+> Target edit
+
+F
+
+> c=1
+
+S
+
+> c=0
+
+F
+
+> c=1
+
+F
+
+> c=2
+> STOP @4
+> (c > 1)
+> Wrapper edit
+
+F
+
+> c=1
+
+S
+
+> c=0
+
+F
+
+> c=1
+
+F
+
+> c=1
+> STOP @4
+> (short-ckt)
+> Original mapper
+
+F
+
+> c=0
+
+S
+
+> c=0
+
+F
+
+> c=0
+
+F
+
+> c=0
+> CONTINUE
+> (final c=0)
+> Directly observed via read-only autocall.go instrumentation (270 native runs: 90 cells x 3 variants).
+
+Fig. 4. Directly observed native errCount traces from read-only autocall.go instrumentation across 270 runs (90 sequence–limit cells × 3 variants). Panel A confirms that identical CONTINUE decisions conceal divergent final counters ( F-S-F-F : 2 vs. 0) as well as mid-trace peaks later reset by success (F-F-S : peak 2, final 0). Panel B shows both edits resetting on S and halting at call 4 at limit 1 via distinct native stopping paths. TABLE VII WHAT EACH EVIDENCE LAYER ESTABLISHES .
+
+Layer What the evidence establishes and what remains Object construction All five routing implementations accept the experimental target. This establishes validity, not correct routing or public-API reachability. Target assertion Locates the host-state difference, but also flags persistence’s documented omission. A difference is not yet a defect. Intervention Changes consumer behavior, including under a permitted continuation policy. Establishes dependence, not the required policy. Contract + consumer Supports the Python defect, retains conditional correspondences, and separates Go’s policy and ordinary-return uncertainty. Exact source authority and lifecycle matter. 
+
+Synthesizes the evidence-layer comparison across ten reference cases archived in the artifact (the five routing implementations plus Strands, Semantic Kernel, Agno, MAF persistence, and MAF unknown-call); this compares evidence roles rather than scoring an automated detector. 
+
+1) All 39 identical-decision failure runs diverge natively in internal state. In every one of the 39 failure-containing combinations where original and edited runs both continue , native errCount diverges on at least one step. In 21 of 39 , the final native counter itself differs (1–3 vs. 0)—for example, F-S-F-F at limit 3 
+
+TABLE VIII MAF P YTHON : DUAL -SERIALIZER COMPOSITION AND EMPTY -STRING BOUNDARY .A. Original 2 ×2 factorial ( exception=denied )Outbound edit Inbound edit Wire error Rebuilt exception Bedrock status – – null null success yes – denied null success – yes null null success yes yes denied denied error B. Schema-compatible candidate, both serializers edited Source exception Wire Rebuilt Bedrock 
+
+None omitted None success 
+
+"" "" "" success denied denied denied error 
+
+denied abbreviates “permission denied.” Panel B tests each value with two payloads (empty and error-worded), Bedrock unchanged. 
+
+natively traces [1, 0, 1, 2] under both edits versus 
+
+[0, 0, 0, 0] under the original mapper (Fig. 4A). In the remaining 18 of 39 , a trailing success resets 
+
+errCount back to 0 after a nonzero peak (e.g., F-F-S 
+
+at limit 3 traces [1, 2, 0] vs. [0, 0, 0] ), so even an end-of-run counter check would miss the mid-trace divergence without step-level tracing. 2) Both interventions halt identically via distinct native TABLE IX EFFECTS OF HOST -ERROR -CHANNEL INTERVENTIONS AND MAPPER EDITS . P UBLIC -API RERUNS REPLACE ONLY REMOTE MODEL OR PROVIDER RESPONSES .System Host error-state comparison Mapper edit and scope Observed change Preserved observations and scope MAF Python exception null vs. nonempty edit both serializers; rerun 1 path Bedrock status : success → error for “permission denied” Preserved: text, call ID, tested success; scope: public API MAF Go: wrapper edit wrapper return: nil vs. non-nil Go error return Go error; public API, 90 cells + 90 traces limit 0: continue → stop via short-circuit ( errCount =0); non-stopping failures advance                                                            
+
+> errCount
+> Preserved: diagnostic, ID, tested success; changes wrapper convention MAF Go: target edit
+> FRC.Error nil vs. set project raw IsError ;public API, native suites, 90 cells + 90 traces limit 0: errCount 0→1, continue
+> →stop ( c > L ); matches wrapper stop points in all 90 cells Preserved: diagnostic, ID, raw result,
+> nil wrapper error, tested success Google ADK response ["error"] absent vs. present select error member; rerun 2 paths via public API request is_error : false →true (FunctionResultStep /Delta )Preserved: ID, result meaning, successful request LlamaIndex rebuilt is_error false vs. true preserve/project status; rerun 4 paths via public APIs direct: StopEvent →
+> AgentInput ; policy: no exception
+> →raised Preserved: diagnostic, tested policy settings BeeAI TS ∗ToolError absent vs. present reject failed MCP result; rerun extension via public API
+> step.error : null →
+> ToolError
+> Preserved: ID, diagnostic, two successful results TABLE X MAF G O:FINAL STOP -DECISION CHANGES AND NATIVE COUNTER DIVERGENCE ACROSS 90 SEQUENCE –LIMIT COMBINATIONS (270 TRACED RUNS ). Limit Cells With failure Decision changed Decision same Same-decision native state diverged (end ̸=0 / peak) 030 26 26 00 (0 / 0) 130 26 12 14 14 (7 / 7) 330 26 125 25 (14 / 11) Total 90 78 39 39 39 (21 / 18) Wrapper and target-construction edits match on every cell. Among the 39 same-decision failure cells, “end ̸=0” counts cells ending with native c > 0;“peak” counts cells peaking at c > 0before a trailing Sresets cto 0.
+
+paths. On stopping calls where pre-call ct−1 = L
+
+(e.g., call 4 of F-S-F-F at limit 1; Fig. 4B), the wrapper edit triggers an exception short-circuit inside 
+
+processFunctionCalls before incrementing ( [1, 0, 1, 1] ), whereas the target-construction edit flows into updateConsecutiveErrorCountOrThrow 
+
+and increments past the limit ( [1, 0, 1, 2] ). Cru-cially, the target-construction edit matches all 90 stopping decisions while leaving mcpWrapper.Call ’s nil -error contract and raw MCP result intact. 
+
+BeeAI TypeScript: channel change versus payload preservation. BeeAI’s original MCP wrapper returns an 
+
+MCPToolOutput whose JSON preserves isError=true ,yet the promise resolves normally. Editing the wrapper to reject with ToolError triggers RequirementAgent ’s error han-dler ( step.error = ToolError ) [21] while keeping both tested success variants resolving normally. Because rejection changes the host return type, this edit preserves diagnostic text and call ID rather than the full serialized MCP object. 
+
+D. Maintenance and Evolution Evidence 
+
+Two evolution cases corroborate these boundary patterns. First, BeeAI merged a Python PR mapping MCP isError to 
+
+ToolError [22], while the pinned TypeScript implementation still resolves normally. Second, Mastra provides a cross-version contrast outside the main audit: via the same public 
+
+listTools() /execute() entry, v1.12.0 resolves normally for both failed and successful MCP calls, whereas v1.17.3 re-jects failed calls by default and adds onToolError=return 
+
+for explicit responsibility transfer [23], [24]. Across nine status– content conditions (empty, diagnostic, and success-worded text), v1.17.3 default mode and edited v1.12.0 reject all three failed-status conditions and resolve all six successful/omitted conditions, while onToolError=return cleanly separates documented transfer from silent status loss. V. I MPLICATIONS FOR MAINTENANCE 
+
+Rather than generic testing advice, each mechanism in Section IV points to a concrete blind spot in how agent integrations are currently tested and maintained: 
+
+1. Test across composed conversions and all three value states. MAF Python shows that fixing or testing one serializer in isolation cannot reveal a downstream loss when an adjacent serializer also drops the field, and schema checks alone miss empty-string consumer behavior. Regression suites for multi-hop adapters should pass a single failed call end-to-end through every serializer to the first consumer and test absent 
+
+(None /omitted), empty ("" ), and nonempty failures against wire schemas and consumer branches. 
+
+2. Check preserved interface contracts alongside control behavior. Pairing a machine-readable failure with a successful result containing error words (“permission denied”) ensures the consumer reacts to host status rather than message text. When modifying conversion code, verify both the new control path and existing payload/return contracts: in MAF Go, projecting 
+
+IsError at target construction activates the budget without breaking mcpWrapper.Call ’s nil -error contract. 
+
+3. Assert step-level policy traces, not only termination. 
+
+Our 270 native Go traces show that termination assertions miss 39 of 78 failure-containing sequence–limit combinations, and end-of-run counter checks still miss 18 combinations where a trailing success resets a nonzero peak. Stateful-policy tests (error budgets, retries, circuit breakers) should cover consecutive failures, reset sequences ( F-S-F-F , F-F-S ), and documented limits while inspecting step-level counters. 
+
+4. Derive the test oracle from the contract and guard per-mitted exceptions. Raising an exception, halting, continuing an agent loop (LlamaIndex return_direct ), or transferring er-ror text to the model (Agno, Mastra onToolError=return )can each be the right behavior. Include documented exclusions (e.g., MAF persistence) and configured transfer options as explicit negative controls so a fix for status loss does not break permitted behaviors. VI. R ELATED WORK 
+
+Failed error propagation examines whether a corrupted program state becomes observable at a test oracle [25]; our Go trace study shares this observability concern, showing that identical continue decisions conceal divergent native counters. Propagated error-handling bugs [26] and cross-system interaction failures [27] study broader fault propagation. Our focus is specific to agent integrations: when a failed result is valid data, which conversion must activate the host error channel? Recent empirical studies classify agent-framework bugs and transfer triggering scenarios across frameworks [28], while HarnessFix traces failed trajectories to harness code and vali-dates patches via regression tests [29]. Our work complements trajectory-driven repair by showing how contract analysis sets the test oracle and observation point before treating silent failures as bugs (Table VII). Runtime enforcement systems such as AgentProp, verified tool calls, and AgentSpec [30], [31], [32] mitigate errors during execution, and MCP conformance suites validate wire schemas [33]. We target the gap between wire validity and host control flow. VII. T HREATS TO VALIDITY 
+
+Selection and generalizability. Purposive sampling and issue-informed discovery support in-depth mechanism analysis across five implementations rather than ecosystem-wide prevalence estimates. The 31 comparison records have mixed execution coverage and are not a prevalence denominator. 
+
+Construct validity. Table IV separates obligation strength explicitly: only MAF Python P2-10 carries direct contract support without an unverified correspondence assumption, and working edits never resolve disputed obligations. Our single independent static reviewer inspected author-selected fixed packets (including a non-blind supplement) without executing code or logging independent timestamps; this supports auditabil-ity of reasoning rather than inter-rater reliability or automatic discovery. Table V reflects descriptive precedence coding without multi-rater agreement, and we have not evaluated automatic detection, new-module discovery, or any empirical advantage over ordinary code review. 
+
+Execution and instrumentation. Mapper edits, error-worded success controls, public-API reruns, and second-environment reproductions strengthen causal attribution. Our Go counter trace hook is strictly read-only (default nil ), verified not to alter any native package test or 90-cell stopping decision; sequence tests cover one tool call per iteration rather than mixed multi-tool turns. Observations end at the first status-sensitive consumer; downstream LLM recovery from retained error text and production-patch safety remain outside scope. 
+
+Evolution. Only Mastra has a cross-version run and BeeAI Python adds source evidence; neither measures recurrence. VIII. A RTIFACT STRUCTURE 
+
+The public artifact archives pinned source snapshots, contract packets, both static review returns, all 60 screening records, raw logs, mapper patches, validators, the 90-cell Go matrix and 270 native counter traces ( artifact/go-counter-trace/ ), both connected controls, the AG-UI schema/native-test suite, and figure scripts. A SHA-256 manifest and validators verify integrity offline. IX. C ONCLUSION 
+
+Failure data and host failure handling can diverge sharply at agent integration boundaries. Across nine paths in five im-plementations, matched executions, mapper edits, and contract analysis link this divergence to request encoding, error budgets, exceptions, and loop finalization while separating one directly supported defect from conditional, unresolved, and permitted-policy cases. MAF Python shows why fixing one serializer leaves outgoing status unchanged and why an empty error string still evaluates to success under a truthiness check. MAF Go— backed by 270 directly instrumented native counter traces— shows why identical continue decisions conceal internal counter divergence and how target-level projection preserves wrapper contracts. Together, these findings make regression checks precise: identify the authoritative failure, establish preservation obligations from the contract, and verify host error state and step-level behavior. ACKNOWLEDGMENTS 
+
+Generative AI systems (OpenAI GPT/Codex and Google Gemini) assisted with initial source exploration, probe, Go instrumentation, and figure scripts, plus manuscript drafting and revision across Sections I–IX. The author reviewed, executed, and verified all scripts, outputs, citations, and claims, and assumes full responsibility for the work. DATA AVAILABILITY 
+
+Artifact and scripts (tag saner2027-camera-ready ): https://github.com/chuzhitairan/failure-identity-preservation REFERENCES [1] Microsoft, “Agent Framework Python: Function-result failure type con-tract,” 2026, commit 2c49f50; Content.from_function_result ;accessed: 2026-09-16. [Online]. Available: https://github.com/microsoft /agent-framework/blob/2c49f50cf08ebb6c1687146336f039051f159333 /python/packages/core/agent_framework/_types.py#L887-L943 [2] AG-UI Protocol Project, “Messages: Tool execution failure semantics,” 2026, commit 54c1558; Tool Messages; fixed schema; accessed: 2026-09-16. [Online]. Available: https://github.com/ag-ui-protocol/ag-ui/ blob/54c155826620892610d6f9cc0d697d0c6f70ae7c/docs/concepts/me ssages.mdx#L149-L168 [3] Microsoft, “AG-UI client and provider message lifecycle,” 2026, commit 2c49f50; normalization and agent.run at lines 2893– 2917; client HTTP send; accessed: 2026-09-16. [Online]. Available: https://github.com/microsoft/agent-framework/blob/2c49f50cf08ebb6c 1687146336f039051f159333/python/packages/ag-ui/agent_framework_ ag_ui/_agent_run.py#L2638-L2648 [4] Amazon Web Services, “ToolResultBlock API reference,” 2026, accessed: 2026-09-09; host encoder: MAF 2c49f50, lines 562–592. [Online]. Available: https://docs.aws.amazon.com/bedrock/latest/APIReference/AP I_runtime_ToolResultBlock.html [5] Microsoft, “Agent Framework Go: MCP tool wrapper,” 2026, commit 86079f9; Accessed: 2026-09-15. [Online]. Available: https: //github.com/microsoft/agent-framework-go/blob/86079f91803314c1f3a 6bbc249b6f3ed0c933854/tool/mcptool/mcp.go [6] ——, “Agent Framework Go: Tool auto-call configuration and error policy,” 2026, commit 86079f9; Accessed: 2026-09-15. [Online]. Available: https://github.com/microsoft/agent-framework-go/blob/86079 f91803314c1f3a6bbc249b6f3ed0c933854/agent/harness/toolautocall/aut ocall.go [7] Model Context Protocol Project, “Tools: Error handling,” 2025, specification revision 2025-06-18; Accessed: 2026-09-09. [Online]. Available: https://modelcontextprotocol.io/specification/2025-06-18/serv er/tools#error-handling [8] Microsoft Agent Framework Go Project, “Issue 492: Auto-call policy clarification,” 2026, project-member comment, September 9; snapshot: 2026-09-16. [Online]. Available: https://github.com/microsoft/agent-fra mework-go/issues/492#issuecomment-5602433120 [9] Google, “Google ADK: Interactions result conversion,” 2026, commit a119dd7; Accessed: 2026-09-15. [Online]. Available: https: //github.com/google/adk-python/blob/a119dd7751082dbbd9a65f71e35 9abdc2be659cc/src/google/adk/models/interactions_utils.py [10] ——, “Google ADK: Interactions function-error round-trip test,” 2026, commit a119dd7; Accessed: 2026-09-15. [Online]. Available: https://github.com/google/adk-python/blob/a119dd7751082dbbd9a65f7 1e359abdc2be659cc/tests/unittests/models/test_interactions_utils.py [11] LlamaIndex, “LlamaIndex: ToolOutput failure carrier and function-tool reconstruction,” 2026, commit d2ac544; Accessed: 2026-09-15. [Online]. Available: https://github.com/run-llama/llama_index/blob/d2ac 544a27c73d2a68e9c57efec4b2ac0ef99892/llama-index-core/llama_inde x/core/tools/function_tool.py [12] ——, “LlamaIndex: FunctionCallingLLM tool-error policy,” 2026, commit d2ac544; Accessed: 2026-09-15. [Online]. Available: https://gith ub.com/run-llama/llama_index/blob/d2ac544a27c73d2a68e9c57efec4b2 ac0ef99892/llama-index-core/llama_index/core/llms/function_calling.py [13] LlamaIndex Project, “Issue 22929: Ordinary ToolOutput return discussion,” 2026, collaborator comment, September 2; related PRs 22941, 22944, 22992 unmerged in snapshot: 2026-09-16. [Online]. Available: https://github.com/run-llama/llama_index/issues/22929#issuec omment-5516037885 [14] ——, “First-party MCP tool factory,” 2026, commit d2ac544; 
+
+_create_tool_fn , to_tool_list_async ; accessed: 2026-09-16. [Online]. Available: https://github.com/run-llama/llama_index/blob/d2 ac544a27c73d2a68e9c57efec4b2ac0ef99892/llama-index-integrations/to ols/llama-index-tools-mcp/llama_index/tools/mcp/base.py#L106-L170 [15] BeeAI Framework Project, “BeeAI Framework TypeScript: MCPTool 
+
+result reconstruction,” 2026, commit 6a8b28f; Accessed: 2026-09-15. [Online]. Available: https://github.com/i-am-bee/beeai-framework/blob/ 6a8b28f54073790f9a8135320a0e9ed1d4cef602/typescript/src/tools/mcp. ts [16] ——, “BeeAI Framework TypeScript: Tool success and error channel,” 2026, commit 6a8b28f; Accessed: 2026-09-15. [Online]. Available: https://github.com/i-am-bee/beeai-framework/blob/6a8b28f54073790f 9a8135320a0e9ed1d4cef602/typescript/src/tools/base.ts [17] ——, “BeeAI Framework TypeScript: Tool execution-failure test,” 2026, commit 6a8b28f; Accessed: 2026-09-15. [Online]. Available: https://github.com/i-am-bee/beeai-framework/blob/6a8b28f54073790f 9a8135320a0e9ed1d4cef602/typescript/tests/e2e/tools/openMeteo.test.ts [18] Microsoft, “Agent Framework Go: Function-result serialization contract,” 2026, commit 86079f9; Accessed: 2026-09-15. [Online]. Available: https://github.com/microsoft/agent-framework-go/blob/86079f9180331 4c1f3a6bbc249b6f3ed0c933854/message/content.go [19] Agno Project, “Agno: MCP tool-result handling,” 2026, commit 0019038; Accessed: 2026-09-15. [Online]. Available: https://github.com /agno-agi/agno/blob/00190384293c4626a32cdec783ba9c99b0eac152/li bs/agno/agno/utils/mcp.py [20] Microsoft Semantic Kernel Project, “Semantic Kernel Python: MCP result-to-kernel-content conversion,” 2026, commit ca40aa7; Accessed: 2026-09-15. [Online]. Available: https://github.com/microsoft/semantic-k ernel/blob/ca40aa7226531d28a721d0ca0e451d0aaf86dafc/python/seman tic_kernel/connectors/mcp.py [21] BeeAI Framework Project, “BeeAI Framework TypeScript: 
+
+RequirementAgent tool-error handling,” 2026, commit 6a8b28f; Accessed: 2026-09-15. [Online]. Available: https://github.com/i-am-bee /beeai-framework/blob/6a8b28f54073790f9a8135320a0e9ed1d4cef602/t ypescript/src/agents/requirement/utils/tool.ts [22] ——, “BeeAI Framework: Propagate MCP errors,” 2025, merged pull request 1065; Accessed: 2026-09-15. [Online]. Available: https://github.com/i-am-bee/beeai-framework/pull/1065 [23] Mastra Project, “Mastra: MCP client ignores isError on 
+
+CallToolResult ,” 2026, issue 18481; opened 2026-06-25; Accessed: 2026-09-15. [Online]. Available: https://github.com/mastra-ai/mastra/iss ues/18481 [24] ——, “Mastra: Honor isError on CallToolResult ,” 2026, pull request 18482; Accessed: 2026-09-15. [Online]. Available: https://github.com/mastra-ai/mastra/pull/18482 [25] G. Jahangirova, D. Clark, M. Harman, and P. Tonella, “An empirical study on failed error propagation in Java programs with real faults,” arXiv preprint arXiv:2011.10787 , 2020. [Online]. Available: https://arxiv.org/abs/2011.10787 [26] H. Liu, S. Li, Z. Jia, Y. Zhang, L. Bai, S. Zheng, X. Mao, and X. Liao, “Error delayed is not error handled: Understanding and fixing propagated error-handling bugs,” Proceedings of the ACM on Software Engineering , vol. 2, no. FSE, pp. 2571–2593, 2025. [Online]. Available: https://doi.org/10.1145/3729384 [27] L. Tang, C. Bhandari, Y. Zhang, A. Karanika, S. Ji, I. Gupta, and T. Xu, “Fail through the cracks: Cross-system interaction failures in modern cloud systems,” in Proceedings of the 18th European Conference on Computer Systems , 2023, pp. 433–451. [Online]. Available: https://doi.org/10.1145/3552326.3587448 [28] X. Zhang, H. Zhang, and S. H. Tan, “Understanding bugs in modern agentic frameworks: A study of symptoms, root causes, and triggering conditions,” in Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering (ASE 2026) , 2026. [Online]. Available: https://doi.org/10.1145/3832783.3834378 [29] M. Chen, J. Wang, Z. Liu, Y. Wang, H. Zheng, and Q. Wang, “From failed trajectories to reliable LLM agents: Diagnosing and repairing harness flaws,” arXiv preprint arXiv:2606.06324 , 2026, version 2. [Online]. Available: https://arxiv.org/abs/2606.06324v2 [30] B. Gurram, “Auditing automated evaluation, error propagation, and runtime mitigation in tool-using language agents,” arXiv preprint arXiv:2604.16706 , 2026. [Online]. Available: https://arxiv.org/abs/2604.1 6706 [31] I. K. Mansoor, A. Phadke, and P. Rana, “Verified tool calls improve LLM agent reliability under non-atomic failures,” arXiv preprint arXiv:2608.02645 , 2026. [Online]. Available: https://arxiv.org/abs/2608 .02645 [32] H. Wang, C. M. Poskitt, and J. Sun, “AgentSpec: Customizable runtime enforcement for safe and reliable LLM agents,” in Proceedings of the 2026 IEEE/ACM 48th International Conference on Software Engineering (ICSE 2026) , 2026, pp. 2938–2950. [Online]. Available: https://doi.org/10.1145/3744916.3764546 [33] Model Context Protocol Project, “MCP conformance test framework,” Open-source software, 2026, accessed: 2026-09-08. [Online]. Available: https://github.com/modelcontextprotocol/conformance

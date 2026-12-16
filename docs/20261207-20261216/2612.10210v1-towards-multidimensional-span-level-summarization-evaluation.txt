@@ -1,0 +1,829 @@
+Title: Towards Multidimensional Span-Level Summarization Evaluation
+
+URL Source: https://arxiv.org/pdf/2612.10210v1
+
+Published Time: Tue, 08 Dec 2026 04:40:48 GMT
+
+Number of Pages: 23
+
+Markdown Content:
+# Towards Multidimensional Span-Level Summarization Evaluation 
+
+Boxuan Lyu 吕博轩1,2 , Soichiro Murakami 2, Hidetaka Kamigaito 2,3 , and Peinan Zhang 2
+
+1Institute of Science Tokyo, 2CyberAgent, 
+
+3Nara Institute of Science and Technology 
+
+lyu@lr.first.iir.isct.ac.jp {murakami_soichiro,zhang_peinan}@cyberagent.co.jp kamigaito.h@is.naist.jp 
+
+Abstract 
+
+Automatic summarization metrics typically re-turn a single holistic score, which reveals little about where errors occur, what type they are, and how severe they are. We introduce A UTO -SUM MQM, an LLM-based metric that adapts the Multidimensional Quality Metrics (MQM) framework to summarization: given a source document and a summary, it identifies error spans and assigns each of them attributes such as type and severity. These annotations are then aggregated into faithfulness and overall quality scores. We further apply Minimum Bayes Risk (MBR) decoding to A UTO SUM MQM at infer-ence time and propose MBR distillation, a fully unsupervised training method based on it. To meta-evaluate span-level outputs, we propose Span Error-Mass Agreement (SEMA), which measures agreement between predicted and hu-man error annotations in span location, type, subtype, and severity. Across four benchmarks and two open-weight LLMs, A UTO SUM MQM is competitive with state-of-the-art metrics on faithfulness and overall quality while also pro-viding span-level error feedback. MBR decod-ing and distillation further improve overall qual-ity evaluation and span-level agreement. The code and models will be made publicly avail-able once the paper is accepted. 
+
+1 Introduction 
+
+Recent automatic summarization metrics correlate well with human judgments at the summary and system levels (Yang et al., 2024b; Scirè et al., 2024; Zhong et al., 2022; Clark et al., 2023; Chen and Eger, 2023), making them useful for model devel-opment and benchmarking. However, most of them reduce summary quality to a single score, which can show that one summary is better than another but not where an error occurs, what type of error it is, or how severe it is. Fine-grained human evalua-tion protocols provide this information by marking error spans and assigning each of them attributes Source document 
+
+> The city opened two libraries on Monday. Both branches offer books, study areas and free internet access. Staff helped residents sign up for library cards.
+> Candidate summary
+> The city open three libraries on Monday.
+
+AutoSumMQM              
+
+> LLM + annotation prompt
+> No reference summary required
+> Structured error annotations
+> The city open three libraries on Monday.
+> Span "open" "three"
+> Type* Fluency Accuracy
+> Subtype Word_Form Inaccuracy_internal
+> Label Event Relation-Predicate Number&Time
+> Penalty 125
+> *Type is derived from subtype. Penalties range from 1 to 25.
+> Overall: -26 Faithfulness: -25
+
+Figure 1: Overview of A UTO SUM MQM. Given a source document and a summary, an LLM outputs struc-tured error annotations (JSON format): a list of errors, each with a span, a subtype (which determines the type), a label for the affected content, and a severity penalty from 1 (minor) to 25 (critical). The overall score negates the sum of all penalties ( −(1+25) = −26 ); the faithful-ness score counts only faithfulness subtypes, excluding the Fluency error ( −25 ). 
+
+such as category and severity (Freitag et al., 2021; Huang et al., 2020). Our goal is an automatic met-ric that provides the same kind of diagnosis. Building such a metric raises difficulties at three stages. Inference requires locating error spans and assigning several attributes to each of them, which is much harder than predicting a single score. Train-ing is limited by data, as no dataset with multidi-mensional span-level human annotations is large enough to train on. Meta-evaluation needs new measures: summary- and system-level correlations do not reflect span-level agreement, and existing span-level measures (Blain et al., 2023; Lyu et al., 2026) do not check whether error attributes match. In this work, we address all three stages. For inference, we propose AUTO SUM MQM , an LLM-1arXiv:2612.10210v1 [cs.CL] 7 Dec 2026 based metric that adapts the Multidimensional Quality Metrics (MQM) framework (Freitag et al., 2021; Huang et al., 2020) to summarization, follow-ing AutoMQM (Fernandes et al., 2023) in machine translation (Figure 1). Given only a source docu-ment and a summary, without a reference summary, it predicts a set of errors, each consisting of a span, a subtype (which determines the type), a label for the affected content, and a severity penalty. The penalties are aggregated into faithfulness and over-all quality scores, so A UTO SUM MQM can serve as a conventional scalar metric while also giving feedback on individual errors. To spend additional computation at inference time, LLM-based evaluators often average several sampled scores (Snell et al., 2024); however, since AUTO SUM MQM produces an error set instead of a scalar score, simple averaging cannot be applied. We therefore apply Minimum Bayes Risk (MBR) decoding (Stolcke et al., 1997; Goel and Byrne, 2000; Kumar and Byrne, 2004), which samples multiple candidate annotations and selects the one with the highest expected utility against the others; its utility combines span-level and summary-level agreement. For training, we propose MBR distillation , a fully unsupervised method adapted from machine translation (Finkelstein and Freitag, 2024; Wang et al., 2025; Yang et al., 2024a): it runs MBR de-coding on unlabeled document–summary pairs and uses the candidates with the highest and lowest MBR scores as preference pairs for Direct Prefer-ence Optimization (DPO) (Rafailov et al., 2023). The distilled model uses only greedy decoding yet often matches or exceeds MBR decoding. For meta-evaluation, we propose Span Error-Mass Agreement (SEMA) , which compares pre-dicted and human annotations character by charac-ter, weighting each character by the severity of the error that covers it, at four granularity levels: span location, type, subtype, and severity. Across four benchmarks and two LLMs, A U-
+
+> TO
+
+SUM MQM is competitive with state-of-the-art metrics in faithfulness and overall quality evalua-tion, and at the span level its agreement with hu-man annotations is significantly higher than that of empty and random baselines. MBR decoding generally improves overall quality evaluation and span-level agreement, and MBR distillation brings further gains in many settings. In summary, our contributions are (1) A UTO -SUM MQM, a reference-free metric whose multi-dimensional span-level error annotations can also be aggregated into conventional scores; (2) MBR decoding for A UTO SUM MQM, and MBR distil-lation, which transfers its gains to greedy decod-ing without human annotations; and (3) SEMA, a span-level meta-evaluation metric that measures agreement in location, type, subtype, and severity. 
+
+2 Related Work 
+
+Automatic summarization metrics have progressed from surface-overlap metrics such as ROUGE (Lin, 2004) to learned metrics such as BERTScore (Zhang* et al., 2020), with much higher correlation with human judgments. Faithfulness has received particular attention, and state-of-the-art faithful-ness metrics include FIZZ (Yang et al., 2024b) and FENICE (Scirè et al., 2024). However, both metric development and meta-evaluation mostly focus on the summary or system level. Span-level studies mainly target a single error type, such as hallucination, with dedicated benchmarks such as RAGTruth (Niu et al., 2024) and FaithBench (Bao et al., 2025). Multidimen-sional span-level evaluation remains rare, likely because the MQM-style protocol (Freitag et al., 2021), which is standard in machine translation and has been automated there with LLMs (Fernan-des et al., 2023), has received little attention in summarization; PolyTope (Huang et al., 2020) is still the only summarization benchmark with such annotations. To our knowledge, this work is the first to explore multidimensional span-level met-rics for summarization by using LLMs to imitate MQM-style annotation. 
+
+3 Multidimensional Span-Level Summarization Evaluation 
+
+3.1 Task Definition 
+
+We follow the annotation protocol of PolyTope (Huang et al., 2020), a human evaluation dataset for summarization built on the MQM framework (Freitag et al., 2021). Under this protocol, an eval-uator (a human annotator or an automatic metric) reads a source document and a candidate summary and marks every error in the summary. For each error, the evaluator specifies its location (the of-fending span), its type and subtype (what kind of error it is, e.g., an Accuracy error of the subtype Omission), its label (which part of the content it affects, e.g., Number&Time), and its severity (e.g., Critical). Table 1 lists the possible values. The type 2Level Values        
+
+> Type Accuracy, Fluency, Coherence †
+> Subtype Accuracy: Omission, Addition, Inaccuracy_internal, Inaccuracy_external, Positive_Negative_Aspect
+> Fluency: Duplication, Word_Order, Word_Form, Unintelligible †
+> Coherence: Incoherence †, Dangling_Reference †
+> Label Event Entity-Subject, Event Entity-Object, Event Relation-Predicate, Number&Time, Place&Name, Attribute, Grammar Function Words, Whole Sentence Severity Minor, Major, Critical
+
+Table 1: Values available at each level of the PolyTope annotation protocol (Huang et al., 2020). Each subtype and label is defined in the prompt (Appendix A). †:extensions introduced in this work (§3.2). 
+
+is determined by the subtype, and the severity is de-termined by the subtype–label pair through a fixed severity matrix; an annotator therefore decides only the span, the subtype, and the label. Formally, let x = ( d, y ) be an input consisting of a source document d and a summary y = y1 · · · yn
+
+of n characters. An error annotation of x is a finite set E = {e1, . . . , e |E|} of errors. Each er-ror is a tuple e = ( te, c e, ℓ e, σ e), where te is the span text quoted verbatim from y, ce ∈ C is the subtype, ℓe ∈ L is the label, and σe ∈ S =
+
+{minor , major , critical } is the severity. 1 The type of e is τ (ce) for a fixed map τ : C → T , and the severity matrix is a partial map σ : C × L → S 
+
+with σe = σ(ce, ℓ e), defined only on the admissi-ble subtype–label combinations. Let H denote the space of admissible annotations. An evaluator is a function f : x 7 → E ∈ H . We write G for the human annotation of x and H for the annotation predicted by an automatic metric. 
+
+3.2 AUTO SUM MQM 
+
+AUTO SUM MQM produces such annotations by prompting an instruction-following LLM to locate all errors in the summary and assign their attributes in a single generation (Figure 1). Formally, A U-
+
+> TO
+
+SUM MQM instantiates the evaluator f of §3.1 with an LLM M and a prompt template P:
+
+H = M (P(d, y )) , (1) where M (·) denotes decoding from the LLM. Each predicted error consists of a subtype ce, a label ℓe, 
+
+> 1Omission is the only exception to spans quoted from
+> y: our evaluator quotes the missing content from d, whereas PolyTope’s human Omission spans mostly quote the CNN/DM reference highlights (Appendix F).
+
+a verbatim span te, and a numeric severity penalty 
+
+ρe ∈ [1 , 25] . The penalty is anchored at 1, 5, and 25 for minor, major, and critical errors, respectively, following the penalty scale of PolyTope. 2 We let the LLM predict the penalties instead of deriving them from the severity matrix because this gener-ally yields better summary-level agreement with human judgments (Appendix D). The prompt (Ap-pendix A) defines the subtypes and labels, gives the annotation guidelines and the output format, and includes five in-context examples. 
+
+Extended Taxonomy The original PolyTope tax-onomy does not fully cover the quality dimensions of other benchmarks, such as coherence and fluency in SummEval (Fabbri et al., 2021). We therefore add three subtypes for such errors: Incoherence and Dangling_Reference under a new Coherence type, and Unintelligible under Fluency (marked with † in Table 1). These subtypes contribute only to the summary-level scores on benchmarks other than PolyTope; on PolyTope, whose human anno-tations use the original taxonomy, we map them to Addition (§5.1). 
+
+Scores The overall quality score of a summary is the negated sum of its penalties, and the faith-fulness score restricts the sum to the subtypes 
+
+Cfaith ⊂ C that concern faithfulness (§5.1): 
+
+score( H) = − X
+
+> e∈H
+
+ρe, (2) 
+
+score faith (H) = − X 
+
+> e∈H:ce∈C faith
+
+ρe. (3) A system-level score is the mean of the summary-level scores of a system’s summaries. 
+
+3.3 Span-Level Meta-Evaluation 
+
+Existing span-level meta-evaluation metrics (Blain et al., 2023; Lyu et al., 2026) measure how well pre-dicted error spans overlap human-annotated ones but ignore whether their attributes match; SEMA also compares the attributes. SEMA compares the human annotation G and the predicted annotation H of the same summary character by character. Every character covered by an error carries an error mass that grows with the severity of the error, and SEMA is the F-score between the masses that the two annotations place     
+
+> 2The categorical severity σeused for meta-evaluation is derived from (ce, ℓ e)through the severity matrix, exactly as for human annotations (§3.3).
+
+3on the summary. What counts as agreement de-pends on a granularity level λ: at the coarsest level, a character contributes agreement mass whenever both annotations mark it as erroneous; at finer lev-els, the errors covering it must also share the type, then the subtype, and finally the severity. The drop between adjacent levels therefore shows in which attribute the metric fails. Formally, let [n] = {1, . . . , n } be the charac-ter positions of y. We exclude Omission errors, whose spans do not quote y (§3.1), as well as errors whose spans do not occur verbatim in y.For each remaining error e, let be be the start po-sition of the first occurrence of its span in y;3
+
+the extent of e is the set of character positions 
+
+I(e) = [ be, b e + |te|) ∩ [n]. Each such error also re-ceives the weight we = w(σe) of its severity, where 
+
+w : S → R>0 is non-decreasing in severity and 
+
+σe = σ(ce, ℓ e) is derived through the severity ma-trix for both G and H. The mass profile of an anno-tation E is mE (p) = max {we : e ∈ E, p ∈ I(e)},with mE (p) = 0 when no error covers p, and its 
+
+total mass is ∥E∥ = P 
+
+> p∈[n]
+
+mE (p); overlapping and nested spans are thus counted only once. The granularity level λ ∈ { loc , type , subtype , severity }
+
+fixes the key that two errors must share for their overlap to count: 
+
+κλ(e) = 
+
+
+
+() λ = loc ,
+
+(τ (ce)) λ = type ,
+
+(ce) λ = subtype ,
+
+(ce, σ e) λ = severity .
+
+Let CλE (p) = {(κλ(e), w e) : e ∈ E, p ∈ I(e)} be the cover set of E at position p. The agreement mass of H and G at level λ sums, over positions, the mass of the lighter error in the heaviest key-matched pair of errors covering the position: 
+
+aλ(p) = max min( w, w ′) : ( κ, w ) ∈ CλH (p),
+
+(κ′, w ′) ∈ CλG(p), κ = κ′ ,Aλ(H, G ) = X
+
+> p∈[n]
+
+aλ(p), (4) with max ∅ = 0 , so that a position contributes noth-ing when no keys match. Finally, with a smoothing constant ε > 0 and abbreviating Aλ = Aλ(H, G ),we define the precision, recall, and SEMA at level 
+
+> 3
+
+Only 1.71% and 2.45% of the spans predicted by 
+
+Gemma-4-31B-it and Qwen3.5-27B , respectively, occur more than once in the summary, so this simple rule suffices. Source document + Candidate summary              
+
+> AutoSumMQM
+> Sample N candidate annotations (N = 3 shown)
+> H1
+> "three": 25
+> H2
+> "open": 1 "three": 25
+> H3
+> "open": 1
+> Cards show spans : penalties; other attributes are omitted.
+> Compare every pair, combine utilities, and select
+> Span SEMA loc Overall - score gap Faithfulness - score gap MBR score
+> H1 0.69 -8.33 -8.33 +0.58
+> H2 0.76 -8.67 -8.33 +0.81 * H3 0.51 -16.33 -16.67 -1.39
+> Mean utilities → standardize + weighted sum. * Selected
+
+Figure 2: MBR decoding with three candidate anno-tations for the example in Figure 1. Mean pairwise utilities are standardized and combined with weights 
+
+(0 .375 , 0.375 , 0.25) . The candidate with the highest MBR score ( H2, marked with an asterisk) is selected. 
+
+λ as 
+
+Pλ = Aλ + ε
+
+∥H∥ + ε , Rλ = Aλ + ε
+
+∥G∥ + ε ,
+
+SEMA λ = 2PλRλ
+
+Pλ + Rλ
+
+= 2( Aλ + ε)
+
+∥H∥ + ∥G∥ + 2 ε . (5) Since Aλ ≤ min( ∥H∥, ∥G∥), we have Pλ, R λ ∈
+
+(0 , 1] and SEMA λ ∈ (0 , 1] . The corpus-level SEMA averages SEMA λ(H, G ) over summaries. Because SEMA λ is symmetric in H and G, it can also serve as a utility function between two candidate annotations in MBR decoding (§4). Ap-pendix E lists further properties of SEMA and com-pares it with SoftF1 (Lyu et al., 2026). 
+
+4 MBR for A UTO SUM MQM 
+
+4.1 MBR Decoding 
+
+Because sampled outputs of A UTO SUM MQM are sets of errors, they cannot be aggregated by their mode or mean, as is common for LLM-based eval-uators (Snell et al., 2024). We instead use MBR de-coding, a reranking method widely used in speech recognition (Stolcke et al., 1997; Goel and Byrne, 2000) and statistical machine translation (MT) (Ku-mar and Byrne, 2004; Tromble et al., 2008): it draws several candidates from the model and se-lects the one with the lowest expected risk, or equiv-alently the highest expected utility, against the other candidates (Figure 2). Formally, for an input x = ( d, y ), we sample N
+
+candidate annotations HN = {H1, . . . , H N } from 4M (· | P (d, y )) . The MBR score of a candidate is its expected utility with respect to the unknown human annotation G, which we approximate with the candidates themselves as support hypotheses under a uniform distribution: 
+
+score MBR (Hi) = EG
+
+u(Hi, G ) | x
+
+≈ 1
+
+N
+
+> N
+
+X
+
+> j=1
+
+u(Hi, H j ), (6) where u(·, ·) is a utility function between two annotations. MBR decoding outputs HMBR =arg max Hi∈H N score MBR (Hi).
+
+Utility Because A UTO SUM MQM is evaluated at both the span and summary levels, we combine three utilities: 
+
+u1(Hi, H j ) = SEMA loc (Hi, H j ),u2(Hi, H j ) = −| score( Hi) − score( Hj )|,u3(Hi, H j ) = −| score faith (Hi) − score faith (Hj )|.u1 measures span-level agreement with SEMA at the location level (§3.3), and u2 and u3 measure summary-level agreement in the overall quality and faithfulness scores (Eqs. 2–3). Since the three utili-ties have different scales, we compute the expected utility of Eq. (6) for each of them, standardize it across the N candidates, and take a weighted sum as the final MBR score: 
+
+score MBR (Hi) = 
+
+> 3
+
+X
+
+> k=1
+
+αk
+
+¯uk(Hi) − μk
+
+sk
+
+, (7) where ¯uk(Hi) = 1
+
+> N
+
+P 
+
+> j
+
+uk(Hi, H j ), μk and sk are the mean and standard deviation of ¯uk over the N
+
+candidates, and the weights αk are given in §5.1. 
+
+4.2 MBR Distillation 
+
+MBR decoding is expensive because it samples N
+
+candidates and compares every pair of them. Fol-lowing prior work in MT (Finkelstein and Freitag, 2024; Wang et al., 2025; Yang et al., 2024a), MBR distillation trains the model on annotations selected by MBR decoding, so that it retains the benefits of MBR decoding with greedy decoding at inference time. Since no dataset for this task provides enough human annotations for training, these annotations serve as pseudo-labels for fully unsupervised train-ing with DPO (Rafailov et al., 2023). Formally, let Mθ be the LLM with parameters θ,initialized from the base model M in Eq. (1). For each unlabeled input xi, we run MBR decoding and take the candidate with the highest MBR score as the preferred annotation H+ 
+
+> i
+
+and the one with the lowest score as the rejected annotation H− 
+
+> i
+
+. We then update θ with the DPO loss: 
+
+L(θ) = − X
+
+> i
+
+log sigmoid( β ∆i),
+
+∆i = log Mθ(H+ 
+
+> i
+
+| xi)
+
+Mθ(H− 
+
+> i
+
+| xi) − log M (H+ 
+
+> i
+
+| xi)
+
+M (H− 
+
+> i
+
+| xi) ,
+
+where M serves as the frozen reference model, β
+
+is the regularization parameter, and Mθ(H | xi)
+
+abbreviates Mθ(H | P (xi)) .
+
+5 Experiments 
+
+5.1 Experimental Setup Meta-Evaluation We meta-evaluate metrics on faithfulness and overall quality at the summary and system levels. For faithfulness, we use Ag-greFact (Tang et al., 2023), the consistency dimen-sion of SummEval (Fabbri et al., 2021), and the attribution dimension of SEAHORSE (Clark et al., 2023); for overall quality, we use the aggregated overall judgments of SummEval and SEAHORSE and the MQM scores of PolyTope. PolyTope is the only public benchmark with multidimensional span-level annotations, so we also use it for span-level meta-evaluation. A UTO SUM MQM is scored with score faith on the faithfulness benchmarks and with score on the overall quality benchmarks. The meta-evaluation metrics are Acc ∗ 
+
+> eq
+
+(Deutsch et al., 2023) at the summary level, SPA (Thompson et al., 2024) at the system level, and SEMA at the span level. At the summary level, we also report Spear-man’s ρ; for AggreFact, whose human labels are binary, we instead report balanced accuracy (Bal-Acc), as recommended by Tang et al. (2023). At the summary and system levels, we compare all pairs of metrics with the Perm-Both hypothesis test (Deutsch et al., 2021) ( p < 0.05 ) and group them into significance clusters as in the WMT Metrics shared task (Freitag et al., 2023) (Appendix B). For SEMA, we set w(critical ) = 2 , w(major ) = 1 ,
+
+w(minor ) = 0 .5, and ε = 1 . Appendix B details the benchmarks and the meta-evaluation protocols. 
+
+Baselines We compare A UTO SUM MQM with eight non-LLM metrics, the fine-tuned LLM metric TIGERScore-13B (Jiang et al., 2024), and four LLM-based metrics that use the same base LLMs as A UTO SUM MQM: ZS and Rating (Luo et al., 5AggreFact SummEval (consistency) SEAHORSE (attribution) 
+
+Metric BalAcc Acc ∗ 
+
+> eq
+
+SPA ρ Acc ∗ 
+
+> eq
+
+SPA ρ Acc ∗ 
+
+> eq
+
+SPA 
+
+Non-LLM metrics 
+
+ROUGE (Lin, 2004) .706 .777 .810 .140 .672 .586 .139 .525 .755 BERTScore (Zhang* et al., 2020) .756 .783 .645 .167 .672 .467 .176 .527 .734 MoverScore (Zhao et al., 2019) .687 .777 .740 .125 .673 .526 .170 .526 .727 MENLI (Chen and Eger, 2023) .728 .777 .766 .170 .673 .827 .230 .526 .758 SummaC-Conv (Laban et al., 2022) .784 .780 .700 .411 .697 .794 .154 .526 .498 FENICE (Scirè et al., 2024) .832 .780 .739 .417 .763 .897 .372 .537 .790 FIZZ (Yang et al., 2024b) .783 .780 .800 .307 .698 .767 .231 .537 .517 UniEval (Zhong et al., 2022) .786 .781 .663 .439 .751 .789 .336 .543 .809 
+
+Fine-tuned LLM metric 
+
+TIGERScore-13B (Jiang et al., 2024) .766 .789 .676 .433 .754 .869 .323 .534 .782 
+
+LLM-based metrics (Gemma-4-31B-it )ZS (Luo et al., 2023) .866 .819 .714 .650 .798 .894 .443 .588 .786 Rating (Luo et al., 2023) .836 .780 .703 .665 .816 .917 .438 .556 .786 G-Eval (Liu et al., 2023) .837 .786 .700 .664 .814 .916 .418 .568 .785 FineSurE (Song et al., 2024) .838 .782 .927 .634 .766 .891 .412 .575 .764 AUTO SUM MQM .860 .778 .679 .621 .818 .914 .475 .553 .756 + MBR decoding .863 .781 .679 .627 .822 .915 .475 .565 .758 + MBR distillation .860 .778 .679 .642 .824 .910 .475 .558 .753 
+
+LLM-based metrics (Qwen3.5-27B )ZS (Luo et al., 2023) .863 .811 .725 .676 .809 .907 .424 .576 .814 Rating (Luo et al., 2023) .741 .777 .750 .571 .779 .875 .317 .525 .817 
+
+G-Eval (Liu et al., 2023) .848 .786 .696 .691 .820 .914 .421 .564 .800 FineSurE (Song et al., 2024) .803 .777 .854 .560 .739 .878 .345 .559 .764 AUTO SUM MQM .848 .780 .677 .603 .810 .917 .413 .539 .778 + MBR decoding .851 .779 .682 .550 .811 .910 .426 .549 .766 + MBR distillation .855 .778 .699 .642 .809 .901 .419 .543 .745 
+
+Table 2: Faithfulness evaluation. The binary AggreFact is evaluated with balanced accuracy (BalAcc), and SummEval (consistency) and SEAHORSE (attribution) with summary-level Spearman correlation ( ρ); Acc ∗
+
+> eq
+
+and SPA are summary- and system-level pairwise accuracies (§5.1). Bold: best per column; underlined: in the top-performing significance cluster of the column (Perm-Both test (Deutsch et al., 2021), p < 0.05 ). 
+
+2023), G-Eval (Liu et al., 2023), and FineSurE (Song et al., 2024). Appendix C gives their details. 
+
+Models for A UTO SUM MQM We use two base LLMs, Gemma-4-31B-it and Qwen3.5-27B . The five in-context examples come from five Poly-Tope documents held out from all evaluations. For PolyTope, we map the three extended sub-types to Addition before computing summary-level scores or SEMA. The faithfulness score sums over 
+
+Cfaith = {Inaccuracy_internal, Inaccuracy_external, Positive_Negative_Aspect }. Apart from MBR de-coding, we always use greedy decoding. 4
+
+MBR Setup For both MBR decoding and MBR distillation, we draw N = 64 independent sam-ples per input without deduplication, with tem-peratures of 3.2 for Gemma-4-31B-it and 1.5 for 
+
+Qwen3.5-27B and with the top-k and top-p values recommended for each model. The utility weights in Eq. (7) are α1 = α2 = 0 .375 and α3 = 0 .25 .
+
+> 4
+
+We run inference with vLLM and enforce the output for-mat with its structured outputs. 
+
+We chose these settings by manually inspecting the outputs for a few examples rather than by a large-scale hyperparameter search. 5 Appendix G.1 gives the details of MBR distillation. 
+
+5.2 Experimental Results 
+
+Tables 2–4 show the results. 
+
+AUTO SUM MQM On the overall quality bench-marks, A UTO SUM MQM generally outperforms ZS, Rating, and FineSurE in summary- and system-level pairwise accuracy. G-Eval, whose prompts were developed on SummEval (Appendix C), is stronger at the summary level on SummEval and SEAHORSE, but A UTO SUM MQM is better at the system level in most settings and, with MBR distil-lation, on all PolyTope metrics. On the faithfulness benchmarks, the comparison with the LLM-based metrics is mixed, and A UTO SUM MQM is com-
+
+> 5
+
+Such a search could overfit the few available benchmarks and would be costly: MBR decoding takes roughly N times as long as greedy decoding, and one MBR distillation run takes about 30 NVIDIA A100 GPU hours. 
+
+6SummEval (overall) SEAHORSE (overall) PolyTope 
+
+Metric ρ Acc ∗ 
+
+> eq
+
+SPA ρ Acc ∗ 
+
+> eq
+
+SPA ρ Acc ∗ 
+
+> eq
+
+SPA 
+
+Non-LLM metrics 
+
+ROUGE (Lin, 2004) .219 .541 .683 .268 .456 .827 .462 .553 .760 BERTScore (Zhang* et al., 2020) .420 .613 .699 .420 .504 .814 .384 .564 .805 MoverScore (Zhao et al., 2019) .228 .546 .612 .332 .472 .832 .470 .580 .821 MENLI (Chen and Eger, 2023) .217 .547 .791 .266 .458 .801 .161 .464 .761 SummaC-Conv (Laban et al., 2022) .244 .553 .666 .018 .381 .411 .238 .511 .683 FENICE (Scirè et al., 2024) .288 .601 .778 .327 .481 .761 .350 .549 .755 FIZZ (Yang et al., 2024b) .231 .529 .652 .116 .408 .431 .206 .511 .725 UniEval (Zhong et al., 2022) .638 .713 .861 .517 .556 .914 .418 .592 .776 
+
+Fine-tuned LLM metric 
+
+TIGERScore-13B (Jiang et al., 2024) .536 .494 .887 .442 .511 .867 .344 .458 .931 
+
+LLM-based metrics (Gemma-4-31B-it )ZS (Luo et al., 2023) .467 .292 .792 .418 .444 .818 .369 .360 .789 Rating (Luo et al., 2023) .479 .287 .823 .474 .504 .844 .361 .359 .811 G-Eval (Liu et al., 2023) .701 .681 .876 .577 .573 .871 .494 .605 .800 FineSurE (Song et al., 2024) .440 .595 .849 .429 .510 .863 — — —AUTO SUM MQM .494 .611 .895 .469 .544 .876 .471 .581 .929 + MBR decoding .540 .652 .905 .536 .559 .865 .552 .617 .976 
+
++ MBR distillation .594 .651 .924 .551 .559 .870 .523 .613 .966 
+
+LLM-based metrics (Qwen3.5-27B )ZS (Luo et al., 2023) .469 .281 .792 .439 .467 .840 .379 .359 .821 Rating (Luo et al., 2023) .398 .248 .747 .390 .407 .857 .317 .337 .818 G-Eval (Liu et al., 2023) .734 .705 .920 .589 .563 .863 .527 .615 .872 FineSurE (Song et al., 2024) .431 .600 .825 .423 .495 .867 — — —AUTO SUM MQM .366 .595 .835 .280 .491 .874 .418 .565 .883 + MBR decoding .464 .641 .843 .343 .497 .884 .502 .615 .899 + MBR distillation .573 .681 .876 .429 .522 .884 .560 .623 .919 
+
+Table 3: Overall quality evaluation on SummEval, SEAHORSE, and PolyTope (Huang et al., 2020), with meta-evaluation metrics as in Table 2. Bold: best per column; underlined: in the top-performing significance cluster of the column (Perm-Both test (Deutsch et al., 2021), p < 0.05 ). Dashes: FineSurE unavailable (Appendix C). 
+
+petitive with the state-of-the-art non-LLM metrics. At the span level, its agreement with human an-notations is significantly higher than that of the Empty and Random baselines (paired bootstrap test (Koehn, 2004), 10,000 resamples, p ≤ 0.05 ). Since PolyTope’s multi-annotator subset (Huang et al., 2020) is not public, we cannot compare this agreement with inter-annotator agreement, which we leave to future work. 
+
+MBR Decoding and Distillation MBR decoding generally improves overall quality and span-level evaluation. MBR distillation yields further gains in many settings while using only greedy decod-ing at inference time. Their gains in faithfulness evaluation are small or inconsistent (§6.2). 
+
+6 Analysis 
+
+We analyze the annotations of greedy decod-ing, MBR decoding, and the distilled model for 
+
+Gemma-4-31B-it ; Appendix H gives results for 
+
+Qwen3.5-27B , full tables, and a case study. 
+
+Metric SEMA loc type subtype severity Empty .219 .219 .219 .219 Random .202 .168 .139 .133 
+
+Gemma-4-31B-it 
+
+AUTO SUM MQM .374 .349 .323 .318 + MBR decoding .381 .351 .327 .323 + MBR distillation .384 .356 .333 .328 
+
+Qwen3.5-27B 
+
+AUTO SUM MQM .380 .350 .326 .322 + MBR decoding .390 .352 .325 .319 + MBR distillation .433 .411 .395 .391 
+
+Table 4: SEMA on PolyTope at the four granularity levels (§3.3). Empty predicts no errors; Random places spans at random, with counts, lengths, and categories sampled from the greedy Gemma-4-31B-it predictions. 
+
+6.1 Span-Level Output Tendencies 
+
+Compared with the human annotations of Poly-Tope (Table 5), greedy decoding predicts fewer errors and more often judges summaries error-free. MBR decoding brings the number of errors and the share of Addition closer to the human values, and 7Human Greedy MBR Distilled Errors per summary 3.64 1.96 2.50 2.16 Error-free summaries (%) 6.2 8.2 0.8 3.6 Omission (%) 49.1 32.5 31.5 29.1 Addition (%) 33.6 29.4 34.3 36.0 Faithfulness (%) 10.7 22.0 17.7 17.2 Critical (%) 55.9 44.6 35.3 24.4 Whole Sentence (%) 79.9 49.1 44.6 48.5 Locatable (%) – 100 82.2 99.8 
+
+Table 5: Output tendencies of Gemma-4-31B-it on PolyTope. Rows below the second give shares of er-rors (Faithfulness = Cfaith ; predicted penalties binned into severities, Appendix H). Distilled: trained with MBR distillation. 
+
+the MBR distilled model partly retains this shift. 
+
+Qwen3.5-27B errs in the opposite direction, pre-dicting far too many Omission errors, which MBR decoding reduces (Appendix H.1). All three variants mark long spans less often than humans: only about half of their errors have the Whole Sentence label (humans: 80%), although mean span lengths are similar (Appendix H.1). All three also assign lower severity than humans, more so with MBR decoding and distillation. Finally, 18% of the spans predicted by MBR de-coding are unlocatable, i.e., absent verbatim from the text they should quote (the source document for Omission and the summary otherwise); they may stem from the high sampling temperature and are excluded from SEMA. The distilled model pro-duces almost only locatable spans. 
+
+6.2 Why MBR Decoding Has Limited Benefits for Faithfulness Evaluation                                 
+
+> Agree Changed Faith. = 0
+> faith. overall faith. overall Greedy MBR PolyTope 36.5 0.0 16.4 82.8 73.9 71.8 SummEval 44.3 0.4 18.4 77.4 71.9 69.1 SEAHORSE 20.1 0.3 35.1 83.2 40.7 36.3 AggreFact 29.5 0.2 28.7 80.9 52.4 49.9
+
+Table 6: Candidate pools of Gemma-4-31B-it (% of summaries). Agree: all valid candidates share score faith 
+
+(faith.) or score (overall). Changed: the selected score differs from the greedy one. Faith. = 0 : no predicted faithfulness error. 
+
+We examine three possible reasons, using the statistics in Table 6 and Appendix H.3. First, faithfulness errors are rare, so the candi-dates often all have the same faithfulness score (nearly always zero), whereas they almost never agree on the overall quality score. Consequently, the annotation selected by MBR decoding has a different faithfulness score from the greedy annota-tion for only 16–35% of the summaries, compared with 77–83% for the overall quality score. Second, the utility mainly rewards span-level and overall quality agreement; its faithfulness term has a weight of only α3 = 0 .25 . MBR decoding can therefore add faithfulness errors, lowering the share of summaries without a predicted faithful-ness error (last two columns). Since most human labels indicate no faithfulness error, these added errors may be false positives. This effect is stronger for Qwen3.5-27B and may help explain its drop in SummEval consistency (Appendix H.3). Third, the human faithfulness labels are binary (AggreFact and SEAHORSE) or dominated by ties (82% of the SummEval consistency ratings take the maximum value), so they carry little information about fine-grained differences in faithfulness. For overall quality, in contrast, nearly every summary has errors, so agreement among candidates can reduce noise in the predicted scores, which the finer-grained human scores can reflect. 
+
+7 Conclusions and Future Work 
+
+We presented A UTO SUM MQM, an LLM-based metric that brings MQM-style span-level annota-tion to summarization, and SEMA, which evaluates such annotations at four granularity levels. AU-
+
+> TO
+
+SUM MQM is competitive with state-of-the-art metrics on faithfulness and overall quality while providing span-level error feedback. MBR decod-ing generally improves overall quality evaluation and span-level agreement, and MBR distillation retains these benefits with greedy decoding and without human annotations. Our analysis suggests that the sparsity of faithfulness errors limits the ben-efits of consensus-based selection, which motivates utilities tailored to sparse error types. In future work, we will test smaller LLMs for cheaper annotation, use A UTO SUM MQM as a re-ward model for reinforcement learning and as a reranker, and map its error types to hallucination labels for hallucination detection benchmarks. Be-yond MBR decoding, we will adapt multi-agent MQM evaluators such as M-MAD (Feng et al., 2025), where LLM agents debate the annotations of each MQM dimension, to summarization. 8Limitations 
+
+First, our span-level meta-evaluation is limited by the available datasets. PolyTope is the only pub-lic benchmark with multidimensional span-level annotations, and its human Omission annotations largely reflect reference highlights that are unavail-able to our reference-free evaluator. This mismatch limits the reliability of Omission meta-evaluation, so we exclude Omission from the main span-level results and report an exploratory evaluation only in Appendix F. Moreover, the subset of PolyTope annotated by multiple annotators is not public, so it remains unclear how the span-level agreement of A UTO SUM MQM with human annotations com-pares with inter-annotator agreement. Second, our experiments cover only English news benchmarks and two open-weight LLMs. More challenging data in other domains and lan-guages could lead to different conclusions, and older or very small models with weaker instruc-tion following may fail to produce the structured annotations that A UTO SUM MQM requires. Finally, SEMA does not explicitly consider span boundaries. It measures agreement in error mass across character positions, so splitting or merging adjacent spans does not change the score when their attributes and mass profiles remain unchanged; a boundary offset is penalized only in proportion to the mass it moves. 
+
+References 
+
+Forrest Sheng Bao, Miaoran Li, Renyi Qu, Ge Luo, Erana Wan, Yujia Tang, Weisi Fan, Manveer Singh Tamber, Suleman Kazi, Vivek Sourabh, Mike Qi, Ruixuan Tu, Chenyu Xu, Matthew Gonzales, Ofer Mendelevitch, and Amin Ahmad. 2025. FaithBench: A diverse hallucination benchmark for summariza-tion by Modern LLMs. In Proceedings of the 2025 Conference of the Nations of the Americas Chap-ter of the Association for Computational Linguistics: Human Language Technologies (Volume 2: Short Pa-pers) , pages 448–461, Albuquerque, New Mexico. Association for Computational Linguistics. Frederic Blain, Chrysoula Zerva, Ricardo Rei, Nuno M. Guerreiro, Diptesh Kanojia, José G. C. de Souza, Beatriz Silva, Tânia Vaz, Yan Jingxuan, Fatemeh Azadi, Constantin Orasan, and André Martins. 2023. Findings of the WMT 2023 shared task on quality estimation. In Proceedings of the Eighth Conference on Machine Translation , pages 629–653, Singapore. Association for Computational Linguistics. Yanran Chen and Steffen Eger. 2023. MENLI: Robust evaluation metrics from natural language inference. 
+
+Transactions of the Association for Computational Linguistics , 11:804–825. Elizabeth Clark, Shruti Rijhwani, Sebastian Gehrmann, Joshua Maynez, Roee Aharoni, Vitaly Nikolaev, Thibault Sellam, Aditya Siddhant, Dipanjan Das, and Ankur Parikh. 2023. SEAHORSE: A multilingual, multifaceted dataset for summarization evaluation. In Proceedings of the 2023 Conference on Empiri-cal Methods in Natural Language Processing , pages 9397–9413, Singapore. Association for Computa-tional Linguistics. Daniel Deutsch, Rotem Dror, and Dan Roth. 2021. A statistical analysis of summarization evaluation met-rics using resampling methods. Transactions of the Association for Computational Linguistics , 9:1132– 1146. Daniel Deutsch, George Foster, and Markus Freitag. 2023. Ties matter: Meta-evaluating modern metrics with pairwise accuracy and tie calibration. In Pro-ceedings of the 2023 Conference on Empirical Meth-ods in Natural Language Processing , pages 12914– 12929, Singapore. Association for Computational Linguistics. Günes Erkan and Dragomir R. Radev. 2004. Lexrank: graph-based lexical centrality as salience in text sum-marization. J. Artif. Int. Res. , 22(1):457–479. Alexander R. Fabbri, Wojciech Kry´ sci´ nski, Bryan Mc-Cann, Caiming Xiong, Richard Socher, and Dragomir Radev. 2021. Summeval: Re-evaluating summariza-tion evaluation. Transactions of the Association for Computational Linguistics , 9:391–409. Zhaopeng Feng, Jiayuan Su, Jiamei Zheng, Jiahan Ren, Yan Zhang, Jian Wu, Hongwei Wang, and Zuozhu Liu. 2025. M-MAD: Multidimensional multi-agent debate for advanced machine translation evaluation. In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , pages 7084–7107, Vienna, Austria. Association for Computational Linguistics. Patrick Fernandes, Daniel Deutsch, Mara Finkel-stein, Parker Riley, André Martins, Graham Neubig, Ankush Garg, Jonathan Clark, Markus Freitag, and Orhan Firat. 2023. The devil is in the errors: Leverag-ing large language models for fine-grained machine translation evaluation. In Proceedings of the Eighth Conference on Machine Translation , pages 1066– 1083, Singapore. Association for Computational Lin-guistics. Mara Finkelstein and Markus Freitag. 2024. Mbr and qe finetuning: Training-time distillation of the best and most expensive decoding methods. In The Twelfth In-ternational Conference on Learning Representations .Markus Freitag, George Foster, David Grangier, Viresh Ratnakar, Qijun Tan, and Wolfgang Macherey. 2021. Experts, errors, and context: A large-scale study of human evaluation for machine translation. Transac-tions of the Association for Computational Linguis-tics , 9:1460–1474. 
+
+9Markus Freitag, Nitika Mathur, Chi-kiu Lo, Elefthe-rios Avramidis, Ricardo Rei, Brian Thompson, Tom Kocmi, Frederic Blain, Daniel Deutsch, Craig Stew-art, Chrysoula Zerva, Sheila Castilho, Alon Lavie, and George Foster. 2023. Results of WMT23 metrics shared task: Metrics might be guilty but references are not innocent. In Proceedings of the Eighth Con-ference on Machine Translation , pages 578–628, Sin-gapore. Association for Computational Linguistics. Vaibhava Goel and William J Byrne. 2000. Minimum bayes-risk automatic speech recognition. Computer Speech & Language , 2(14):115–135. Karl Moritz Hermann, Tomáš Koˇ ciský, Edward Grefen-stette, Lasse Espeholt, Will Kay, Mustafa Suleyman, and Phil Blunsom. 2015. Teaching machines to read and comprehend. In Proceedings of the 29th Interna-tional Conference on Neural Information Processing Systems - Volume 1 , NIPS’15, page 1693–1701, Cam-bridge, MA, USA. MIT Press. Edward J Hu, yelong shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen. 2022. LoRA: Low-rank adaptation of large language models. In International Conference on Learning Representations .Dandan Huang, Leyang Cui, Sen Yang, Guangsheng Bao, Kun Wang, Jun Xie, and Yue Zhang. 2020. What have we achieved on text summarization? In 
+
+Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing (EMNLP) ,pages 446–469, Online. Association for Computa-tional Linguistics. Dongfu Jiang, Yishan Li, Ge Zhang, Wenhao Huang, Bill Yuchen Lin, and Wenhu Chen. 2024. TIGER-Score: Towards building explainable metric for all text generation tasks. Transactions on Machine Learning Research .Philipp Koehn. 2004. Statistical significance tests for machine translation evaluation. In Proceedings of the 2004 Conference on Empirical Methods in Natural Language Processing , pages 388–395, Barcelona, Spain. Association for Computational Linguistics. Shankar Kumar and Bill Byrne. 2004. Minimum bayes-risk decoding for statistical machine translation. In 
+
+Proceedings of the Human Language Technology Conference of the North American Chapter of the Association for Computational Linguistics: HLT-NAACL 2004 , pages 169–176. Philippe Laban, Tobias Schnabel, Paul N. Bennett, and Marti A. Hearst. 2022. SummaC: Re-visiting NLI-based models for inconsistency detection in summa-rization. Transactions of the Association for Compu-tational Linguistics , 10:163–177. Chin-Yew Lin. 2004. ROUGE: A package for auto-matic evaluation of summaries. In Text Summariza-tion Branches Out , pages 74–81, Barcelona, Spain. Association for Computational Linguistics. Yang Liu, Dan Iter, Yichong Xu, Shuohang Wang, Ruochen Xu, and Chenguang Zhu. 2023. G-eval: NLG evaluation using gpt-4 with better human align-ment. In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing ,pages 2511–2522, Singapore. Association for Com-putational Linguistics. Zheheng Luo, Qianqian Xie, and Sophia Ananiadou. 2023. Chatgpt as a factual inconsistency evaluator for text summarization. Preprint , arXiv:2303.15621. Boxuan Lyu, Haiyue Song, Hidetaka Kamigaito, Chenchen Ding, Hideki Tanaka, Masao Utiyama, Ko-taro Funakoshi, and Manabu Okumura. 2026. Mini-mum bayes risk decoding for error span detection in reference-free automatic machine translation evalua-tion. Preprint , arXiv:2512.07540. Rada Mihalcea and Paul Tarau. 2004. TextRank: Bring-ing order into text. In Proceedings of the 2004 Con-ference on Empirical Methods in Natural Language Processing , pages 404–411, Barcelona, Spain. Asso-ciation for Computational Linguistics. Ramesh Nallapati, Bowen Zhou, Cicero dos Santos, Ça˘ glar Gu ˙lçehre, and Bing Xiang. 2016. Abstrac-tive text summarization using sequence-to-sequence RNNs and beyond. In Proceedings of the 20th SIGNLL Conference on Computational Natural Lan-guage Learning , pages 280–290, Berlin, Germany. Association for Computational Linguistics. Shashi Narayan, Shay B. Cohen, and Mirella Lapata. 2018. Don’t give me the details, just the summary! topic-aware convolutional neural networks for ex-treme summarization. In Proceedings of the 2018 Conference on Empirical Methods in Natural Lan-guage Processing , pages 1797–1807, Brussels, Bel-gium. Association for Computational Linguistics. Cheng Niu, Yuanhao Wu, Juno Zhu, Siliang Xu, KaShun Shum, Randy Zhong, Juntong Song, and Tong Zhang. 2024. RAGTruth: A hallucination cor-pus for developing trustworthy retrieval-augmented language models. In Proceedings of the 62nd An-nual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , pages 10862– 10878, Bangkok, Thailand. Association for Compu-tational Linguistics. Rafael Rafailov, Archit Sharma, Eric Mitchell, Christo-pher D Manning, Stefano Ermon, and Chelsea Finn. 2023. Direct preference optimization: Your language model is secretly a reward model. In Thirty-seventh Conference on Neural Information Processing Sys-tems .Alessandro Scirè, Karim Ghonim, and Roberto Navigli. 2024. FENICE: Factuality evaluation of summariza-tion based on natural language inference and claim extraction. In Findings of the Association for Compu-tational Linguistics: ACL 2024 , pages 14148–14161, Bangkok, Thailand. Association for Computational Linguistics. 
+
+10 Charlie Snell, Jaehoon Lee, Kelvin Xu, and Aviral Ku-mar. 2024. Scaling llm test-time compute optimally can be more effective than scaling model parameters. 
+
+Preprint , arXiv:2408.03314. Hwanjun Song, Hang Su, Igor Shalyminov, Jason Cai, and Saab Mansour. 2024. FineSurE: Fine-grained summarization evaluation using LLMs. In Proceed-ings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Pa-pers) , pages 906–922, Bangkok, Thailand. Associa-tion for Computational Linguistics. Andreas Stolcke, Yochai Konig, and Mitch Weintraub. 1997. Explicit word error minimization in n-best list rescoring. In EUROSPEECH .Liyan Tang, Tanya Goyal, Alex Fabbri, Philippe La-ban, Jiacheng Xu, Semih Yavuz, Wojciech Kryscin-ski, Justin Rousseau, and Greg Durrett. 2023. Un-derstanding factual errors in summarization: Errors, summarizers, datasets, error detectors. In Proceed-ings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) ,pages 11626–11644, Toronto, Canada. Association for Computational Linguistics. Brian Thompson, Nitika Mathur, Daniel Deutsch, and Huda Khayrallah. 2024. Improving statistical sig-nificance in human evaluation of automatic metrics via soft pairwise accuracy. In Proceedings of the Ninth Conference on Machine Translation , pages 1222–1234, Miami, Florida, USA. Association for Computational Linguistics. Roy Tromble, Shankar Kumar, Franz Och, and Wolf-gang Macherey. 2008. Lattice Minimum Bayes-Risk decoding for statistical machine translation. In Pro-ceedings of the 2008 Conference on Empirical Meth-ods in Natural Language Processing , pages 620–629, Honolulu, Hawaii. Association for Computational Linguistics. Jun Wang, Eleftheria Briakou, Hamid Dadkhahi, Rishabh Agarwal, Colin Cherry, and Trevor Cohn. 2025. Don’t throw away data: Improving sequence knowledge distillation with minimum bayes risk de-coding. In Scaling Self-Improving Foundation Mod-els without Human Supervision .Guangyu Yang, Jinghong Chen, Weizhe Lin, and Bill Byrne. 2024a. Direct preference optimization for neural machine translation with minimum Bayes risk decoding. In Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Tech-nologies (Volume 2: Short Papers) , pages 391–398, Mexico City, Mexico. Association for Computational Linguistics. Joonho Yang, Seunghyun Yoon, ByeongJeong Kim, and Hwanhee Lee. 2024b. FIZZ: Factual inconsistency detection by zoom-in summary and zoom-out doc-ument. In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing ,pages 30–45, Miami, Florida, USA. Association for Computational Linguistics. Tianyi Zhang*, Varsha Kishore*, Felix Wu*, Kilian Q. Weinberger, and Yoav Artzi. 2020. Bertscore: Eval-uating text generation with bert. In International Conference on Learning Representations .Wei Zhao, Maxime Peyrard, Fei Liu, Yang Gao, Chris-tian M. Meyer, and Steffen Eger. 2019. MoverScore: Text generation evaluating with contextualized em-beddings and earth mover distance. In Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th Interna-tional Joint Conference on Natural Language Pro-cessing (EMNLP-IJCNLP) , pages 563–578, Hong Kong, China. Association for Computational Lin-guistics. Yuze Zhao, Jintao Huang, Jinghan Hu, Xingjun Wang, Yunlin Mao, Daoze Zhang, Zeyinzi Jiang, Zhikai Wu, Baole Ai, Ang Wang, Wenmeng Zhou, and Yingda Chen. 2024. Swift:a scalable lightweight infrastruc-ture for fine-tuning. Preprint , arXiv:2408.05517. Ming Zhong, Yang Liu, Da Yin, Yuning Mao, Yizhu Jiao, Pengfei Liu, Chenguang Zhu, Heng Ji, and Jiawei Han. 2022. Towards a unified multi-dimensional evaluator for text generation. In Pro-ceedings of the 2022 Conference on Empirical Meth-ods in Natural Language Processing , pages 2023– 2038, Abu Dhabi, United Arab Emirates. Association for Computational Linguistics. 
+
+11 A Full Prompt of A UTO SUM MQM 
+
+The complete prompt template for A UTO SUM MQM (§3.2) is shown below. Placeholders in braces are filled with the five in-context examples and with the source document and summary to be evaluated. The prompt is shown as used in our experiments, except that the instruction for error-free summaries, which originally asked for an empty list, is written here as an empty errors array in the required JSON object. 12 You are an annotator for the quality of text summarization. Your task is to identify every error in a summary of a news article. Based on the source article and the summary surrounded with triple backticks, list the errors you find. For each error give: - "subtype": the kind of error, - "label": which part of the content it touches, - "span": the exact text of the error, copied verbatim. - "severity": a penalty for how much the error damages the summary, from 1 to 25. The span must be copied character for character from the source article for Omission errors, and from the summary for every other subtype. Never paraphrase a span, and never invent text that is not present. Error subtypes: - Omission (Accuracy): content that is present in the source and essential to its meaning is missing from the summary. Quote the span from the source. - Addition (Accuracy): unnecessary and irrelevant snippets from the source are included in the summary. This is over-inclusion, not invention: the text is usually present in the source. Example: a summary that carries the newswire boilerplate "hong kong ( cnn ) six people were hurt after an explosion". Quote the span from the summary. - Inaccuracy_internal (Accuracy): terms or concepts from the source are misrepresented and thus unfaithful. Example: the source says "10 kilometers from the Exhibition Center" and the summary says "3 kilometers". Quote the span from the summary. - Inaccuracy_external (Accuracy): the summary states content that is not in the source and is factually incorrect, i.e. hallucinated. Quote the span from the summary. - Positive_Negative_Aspect (Accuracy): the summary reverses the polarity of the source, e.g. "push a button" becoming "do not push a button". Applies only to actions and modifiers. Quote the span from the summary. - Duplication (Fluency): content is repeated unintentionally, e.g. "the man the man whom she saw". Quote the span from the summary. - Word_Order (Fluency): the syntactic constituents of a sentence are in the wrong order. Quote the span from the summary. - Word_Form (Fluency): a word has the wrong form, covering agreement, part of speech and tense-mood-aspect, e.g. "becomed" for "became". Quote the span from the summary. - Incoherence (Coherence): the sentences of the summary do not build into an organized whole: ideas appear in a confusing order, a sentence does not follow from the one before it, or the text jumps topic without transition. Quote the sentence (or connective) where the flow breaks. Quote the span from the summary. - Dangling_Reference (Coherence): a pronoun or definite mention that a reader of the summary alone cannot resolve, because the entity it refers to is never introduced in the summary. Quote the unresolved mention. Quote the span from the summary. - Unintelligible (Fluency): a stretch of text that is garbled or unreadable beyond a single wrong word: sentence fragments, text cut off mid-phrase, or word salad. Quote the unreadable stretch. Quote the span from the summary. Labels, describing which part of the content the error touches: - Event Entity-Subject: the event body being discussed, i.e. the subject - Event Entity-Object: a noun or noun phrase affected by the action of the predicate - Event Relation-Predicate: an act or change of state, expressed by a verb, verbal noun, participle or gerund - Number&Time: digits and quantities: cardinals, ordinals, fractions, decimals, and dates or durations - Place&Name: a geographic name, administrative region or address, or the name of a real or fictional person - Attribute: a word, phrase or clause that modifies a noun, whether adjective or noun - Grammar Function Words: function words only: prepositions, auxiliary verbs, articles, determiners - Whole Sentence: a set of words complete in itself, rather than one element Only these subtype/label combinations exist; do not output any other: - Omission: Event Entity-Subject, Event Entity-Object, Event Relation-Predicate, Number&Time, Place&Name, Attribute, Grammar Function Words, Whole Sentence - Addition: Event Entity-Subject, Event Entity-Object, Event Relation-Predicate, Number&Time, Place&Name, Attribute, Grammar Function Words, Whole Sentence - Inaccuracy_internal: Event Entity-Subject, Event Entity-Object, Event Relation-Predicate, Number&Time, Place&Name, Attribute, Grammar Function Words - Inaccuracy_external: Event Entity-Subject, Event Entity-Object, Event Relation-Predicate, Number&Time, Place&Name, Attribute - Positive_Negative_Aspect: Event Relation-Predicate, Attribute - Duplication: Event Entity-Subject, Event Entity-Object, Event Relation-Predicate, Number&Time, Place&Name, Attribute, Grammar Function Words, Whole Sentence - Word_Order: Event Relation-Predicate, Attribute, Grammar Function Words - Word_Form: Event Entity-Subject, Event Entity-Object, Event Relation-Predicate, Number&Time, Place&Name, Attribute, Grammar Function Words - Incoherence: Whole Sentence, Grammar Function Words - Dangling_Reference: Event Entity-Subject, Event Entity-Object, Place&Name, Grammar Function Words - Unintelligible: Whole Sentence Judge how severe each error is and encode it in the "severity" penalty: the annotation protocol anchors 1 for a minor issue (bad word form or function words), 5 for a major issue, and 25 for a critical one that destroys the value of the summary. Intermediate values are allowed when an error sits between the anchors. Follow the annotation guidelines: - Report one error per entry, and report every distinct error separately, including repeated instances of the same kind. - Tag only the offending text. Do not describe the error or suggest a correction. - If one word carries two errors, report both separately and quote that word in each. - If correcting one error would also fix others, report only that one error. - Reserve Omission for source content that is essential to the meaning of the article. - Report a coherence error once per break in the flow, quoting the sentence where the reader is lost, not every sentence that follows it. - If the summary contains no errors, return {"errors": []}. Answer with a single JSON object: 
+
+``` json {"errors": [{"subtype": "...", "label": "...", "span": "...", "severity": 1-25}]} 
+
+``` 
+
+Here are some examples: Example 1: Source article: 
+
+13 ``` {demo_1_source} ``` 
+
+Summary: 
+
+``` {demo_1_summary} ``` 
+
+Output: 
+
+``` json {demo_1_output} 
+
+``` 
+
+Example 2: Source article: 
+
+``` {demo_2_source} ``` 
+
+Summary: 
+
+``` {demo_2_summary} ``` 
+
+Output: 
+
+``` json {demo_2_output} 
+
+``` 
+
+Example 3: Source article: 
+
+``` {demo_3_source} ``` 
+
+Summary: 
+
+``` {demo_3_summary} ``` 
+
+Output: 
+
+``` json {demo_3_output} 
+
+``` 
+
+Example 4: Source article: 
+
+``` {demo_4_source} ``` 
+
+Summary: 
+
+``` {demo_4_summary} ``` 
+
+Output: 
+
+``` json {demo_4_output} 
+
+``` 
+
+Example 5: Source article: 
+
+``` {demo_5_source} ``` 
+
+Summary: 
+
+``` {demo_5_summary} ``` 
+
+Output: 
+
+``` json {demo_5_output} 
+
+``` 
+
+Now annotate the following summary: Source article: 
+
+``` {source} ``` 
+
+Summary: 
+
+``` {summary} ``` 
+
+Output: 
+
+14 Benchmark Rec. Doc. Sys. Human judgment                 
+
+> AggreFact 4,511 2,173 27 binary faithfulness SummEval 1,600 100 16 1–5 ratings, 4 dims. SEAHORSE 3,871 1,004 8yes/no, 6 questions PolyTope 1,223 145 9span-level MQM errors
+> Table 7: Benchmarks used for meta-evaluation: num-bers of (system, document) records, documents, and sys-tems after the preprocessing described in Appendix B.
+
+B Details of the Benchmarks 
+
+Table 7 summarizes the benchmarks. We describe below how each benchmark is prepared and how the meta-evaluation metrics are computed. 
+
+AggreFact Since most documents have a sin-gle summary, summary-level pairs for Acc ∗ 
+
+> eq
+
+are formed within each annotation source, and system-level SPA is computed on the three sources that have at least three systems. We remove 12 records that share a document or a summary with our in-context examples. 
+
+SummEval SummEval (Fabbri et al., 2021) con-tains summaries produced by 16 systems for 100 CNN/DM documents, with expert ratings of coher-ence, consistency, fluency, and relevance. We use the consistency rating for faithfulness and the mean of the four ratings for overall quality. 
+
+SEAHORSE SEAHORSE (Clark et al., 2023) asks six yes/no questions per summary. We use the English portion of the test split, which covers three GEM datasets, and exclude the reference sum-maries that are included as a system. Attribution (Q4) serves as the faithfulness judgment, and the fraction of “yes” among the answered questions serves as the overall judgment. System-level SPA is computed within each GEM dataset and aver-aged. 
+
+PolyTope PolyTope (Huang et al., 2020) pro-vides span-level MQM annotations for nine sys-tems on 150 CNN/DM documents. Its overall judg-ment is the MQM score, −(25 · #critical + 5 ·
+
+#major +1 ·#minor ). Since the source texts of the same document differ slightly across systems, we recover document identity by clustering the source texts. Five documents (45 records) are held out as in-context examples, leaving 1,223 records. The BART system, which is annotated on only 68 doc-uments, is excluded from system-level evaluation. 
+
+Common Protocol SPA requires a complete system-by-document matrix, so for each bench-mark we take the largest complete submatrix within each block (annotation source or dataset), and aver-age SPA over blocks. Except for AggreFact, Acc ∗
+
+> eq
+
+pairs summaries of the same document. All met-rics are evaluated on the same set of records; the records on which A UTO SUM MQM produces no parseable output (about 1%) are removed for all metrics. 
+
+Significance Clusters Following the WMT23 Metrics shared task (Freitag et al., 2023), we com-pare every pair of metrics in a column of Tables 2 and 3 with the Perm-Both hypothesis test (Deutsch et al., 2021) ( p < 0.05 ) and derive significance clusters greedily. Starting from the highest-scoring metric, we move down the metrics in descending or-der of score and assign them to the first cluster until we reach the first metric that is significantly differ-ent from any metric visited so far. That metric starts the second cluster, and the process is repeated until every metric is assigned to a cluster. The under-lined results are those in the first, top-performing cluster. 
+
+C Implementation of LLM-Based Baselines 
+
+TIGERScore-13B We use the public checkpoint 
+
+TIGER-Lab/TIGERScore-13B (Jiang et al., 2024), a Llama-2-13B model fine-tuned on MetricIn-struct. Inference uses the official input template and greedy decoding. We use the task instruction “Write a summary of the text below.” and supply the source document as input context and the can-didate summary as the hypothesis. The score is the negated sum of all predicted error penalties; we use this same scalar for both faithfulness and overall quality, without dimension-specific projection. 
+
+ZS and Rating We reproduce the ZS and Rat-ing prompt templates of Luo et al. (2023) verba-tim, replacing ChatGPT with Gemma-4-31B-it or 
+
+Qwen3.5-27B and using greedy decoding. 
+
+FineSurE We reproduce the three prompt tem-plates of Song et al. (2024) verbatim, replacing GPT-4o with Gemma-4-31B-it or Qwen3.5-27B 
+
+and using greedy decoding. Faithfulness is the fraction of summary sentences labeled as having no error. For overall quality, we take the arith-metic mean of faithfulness, completeness, and con-ciseness; this aggregate is defined for our evalua-15 tion. Key facts are extracted from reference sum-maries by the same backbone, so completeness and conciseness are evaluated only on SummEval and SEAHORSE. AggreFact uses faithfulness only; FineSurE is not run on PolyTope because reference summaries are unavailable in our setup. 
+
+G-Eval We use the four SummEval prompts re-leased by Liu et al. (2023) (coherence, consistency, fluency, and relevance) verbatim, replacing GPT-4 with Gemma-4-31B-it or Qwen3.5-27B . As in the official implementation, the prompt is given as the system message. We pre-fill the model turn with the last line of the evaluation form (e.g., “ -Coherence: ”), so that the first generated to-ken is the score, which is the response format as-sumed by the official parser; without pre-filling, 
+
+Gemma-4-31B-it often asks for the text to be eval-uated instead of scoring it. Faithfulness uses the consistency score. For overall quality, we take the mean of the four dimension scores after min–max normalizing each to [0 , 1] ; this aggregate is defined for our evaluation. The prompts are reference-free, so G-Eval is evaluated on all four benchmarks; AggreFact uses consistency only. The prompts, in-cluding their evaluation steps, were developed on SummEval, whose overall score is the mean of the four dimension ratings, as in our aggregate. 
+
+D Matrix-Derived versus Predicted Severity Penalties 
+
+Table 8 compares two variants of A UTO SUM MQM, both with greedy decoding. The Matrix variant uses the original PolyTope taxonomy and predicts only the subtype, label, and span of each error. It de-rives categorical severity from the severity matrix and computes summary-level scores as the negated sum of fixed penalties of 1, 2, and 2 for minor, ma-jor, and critical errors, respectively. The Predicted variant, used in the main text, uses the extended taxonomy and additionally predicts numeric sever-ity penalties, which are summed as in §3.2. For both variants, SEMA uses matrix-derived categori-cal severities and the weights in §5.1. Their SEMA scores differ because the variants produce different annotations; this comparison does not isolate the effect of score aggregation. 
+
+E Properties of SEMA 
+
+The following properties hold for every pair of annotations H and G and every level λ.                                                                                                 
+
+> Gemma-4-31B-it Qwen3.5-27B
+> Matrix Predicted Matrix Predicted
+> Faithfulness
+> AggreFact BalAcc .858 .860 .851 .848 AggreFact Acc ∗
+> eq .781 .778 .781 .780 AggreFact SPA .691 .679 .677 .677 SummEval ρ.587 .621 .590 .603
+> SummEval Acc ∗
+> eq .758 .818 .770 .810
+> SummEval SPA .854 .914 .845 .917
+> SEAHORSE ρ.457 .475 .408 .413
+> SEAHORSE Acc ∗
+> eq .548 .553 .538 .539
+> SEAHORSE SPA .755 .756 .770 .778
+> Overall quality
+> SummEval ρ.505 .494 .342 .366
+> SummEval Acc ∗
+> eq .531 .611 .556 .595
+> SummEval SPA .856 .895 .753 .835
+> SEAHORSE ρ.397 .469 .060 .280
+> SEAHORSE Acc ∗
+> eq .489 .544 .435 .491
+> SEAHORSE SPA .822 .876 .719 .874
+> PolyTope ρ.443 .471 .243 .418
+> PolyTope Acc ∗
+> eq .558 .581 .502 .565
+> PolyTope SPA .872 .929 .778 .883
+> Span level
+> SEMA loc .368 .374 .379 .380
+> SEMA type .348 .349 .345 .350
+> SEMA subtype .321 .323 .323 .326
+> SEMA severity .320 .318 .322 .322
+
+Table 8: Matrix-derived versus predicted severity penal-ties, using the two variants described above. Both use greedy decoding. Faithfulness uses the consistency di-mension of SummEval and the attribution dimension of SEAHORSE. The better result within each model is in bold. 
+
+• Range. SEMA λ ∈ (0 , 1] , and SEMA λ = 1 
+
+when H = G.• Symmetry. Aλ(H, G ) = Aλ(G, H ), so 
+
+SEMA λ(H, G ) = SEMA λ(G, H ). This lets SEMA serve both as a meta-evaluation metric against human annotations and as an MBR utility between two candidates (§4). • Monotonicity across levels. The keys are refined from one level to the next, so 
+
+SEMA loc ≥ SEMA type ≥ SEMA subtype ≥
+
+SEMA severity .• Empty annotations. Two empty annotations score 1. A non-empty prediction against an empty human annotation scores 2ε/ (∥H∥ +2ε), which decreases with the mass of the false positives but does not collapse to 0, un-like F1 (Blain et al., 2023). • No length term. The summary length n does not appear in Eq. (5), so a summary does not 16 receive a high score merely because most of its characters are error-free. • Overlapping spans. The mass profile takes the maximum weight at each position, so over-lapping and nested spans are counted once. 
+
+Comparison with SoftF1 SoftF1 (Lyu et al., 2026) computes a single L1 distance D =P
+
+> p
+
+|mH (p) − mG(p)| between the two mass pro-files and sets 
+
+P = 1 − Dn + ∥H∥ + ε , R = 1 − Dn + ∥G∥ + ε .
+
+SEMA differs from SoftF1 in two respects. First, SoftF1 does not consider error attributes, whereas SEMA replaces the distance with the key-matched agreement mass Aλ, which yields the four granular-ity levels. Second, SoftF1 has the summary length 
+
+n in both denominators, so for a fixed distance D alonger summary receives a higher score, even when the prediction misses most of the human-annotated error mass. SEMA drops n from the denominators and thus avoids this effect. 
+
+F Evaluation of Omission Errors 
+
+Human Annotations PolyTope’s human Omis-sion annotations largely identify CNN/DM refer-ence highlights not covered by the candidate sum-mary. After ignoring case and punctuation, 92.5% of 2,232 human Omission spans can be found ver-batim in the highlights, compared with only 16.5% in the source documents. In contrast, A UTO SUM -MQM receives only the source document and the candidate summary and is instructed to quote Omis-sion spans from the source document. The human and predicted spans therefore refer to different texts and may reflect different judgments of content im-portance. 
+
+Evaluation Protocol We evaluate the 1,223 Poly-Tope summaries by aligning each predicted Omis-sion span to the most similar highlight sentence us-ing cosine similarity between all-MiniLM-L6-v2 
+
+sentence embeddings. An alignment is accepted when the similarity is at least 0.5; otherwise, the prediction is unmatched. A gold unit is a highlight sentence associated with an evaluated summary and marked as omitted by at least one human anno-tation, giving 2,017 gold units in total. Precision is the fraction of all predicted Omission errors whose aligned highlight is marked as omitted; unmatched predictions remain in the denominator. Recall is                 
+
+> Predictor Precision Recall
+> Oracle .883 .834
+> Gemma-4-31B-it
+> Greedy .308 .117 MBR decoding .259 .122 Distilled .313 .118
+> Qwen3.5-27B
+> Greedy .193 .480 MBR decoding .191 .397 Distilled .214 .453
+> Table 9: Exploratory Omission evaluation on PolyTope using alignment to human-labeled omitted highlights. The oracle uses human omission information.
+
+the fraction of distinct gold units recovered by at least one prediction. An oracle that supplies source sentences corresponding to human-labeled omis-sions provides a reference point for the alignment procedure. Reference highlights are used only for this meta-evaluation and are never given to the eval-uator. 
+
+Results and Limitations Table 9 shows limited agreement with human-labeled omissions. Distil-lation changes precision only modestly for both models. Qwen achieves higher recall while predict-ing many more Omission errors, but its precision remains lower than Gemma’s. These scores re-quire caution: a prediction may identify important missing source content that the reference highlights never mention and consequently receive no credit. The evaluation thus conflates error detection with agreement on the reference editor’s content selec-tion, while automatic alignment introduces addi-tional uncertainty. Because this meta-evaluation is not sufficiently reliable for the main comparison, we report it only in the appendix and exclude Omis-sion from the main span-level results. This is an inherent limitation of the existing dataset annota-tions for reference-free evaluation. Future work could reannotate Omission errors directly in the source documents by marking content that is both important and missing from the candidate summary, providing a common basis for evaluating human and predicted spans. 
+
+G Details of MBR Decoding and Distillation 
+
+G.1 Details of MBR Distillation Training Data MBR distillation requires only (source document, summary) pairs, without human error annotations. We build a corpus of 24,870 17 Group Summarizers Documents Pairs     
+
+> Released 24 systems (45 variants) from LEAD-3 to BART and PEGASUS; outputs collected by SummEval CNN/DM (test) 8,750 Fine-tuned BART, DistilBART, and PEGASUS fine-tuned on CNN/DM or XSum, and T5-base; default decoding of each checkpoint CNN/DM, XSum (train) 6,187 Extractive LEAD, TextRank, LexRank; three sentences for CNN/DM and one for XSum CNN/DM, XSum (train) 3,685 LLM Qwen3-4B-Instruct and
+> Gemma-4-31B-it ;zero-shot, temperature 0.9 CNN/DM, XSum (train) 6,248 Total 24,870
+> Table 10: Training corpus of MBR distillation. Docu-ments and summaries that appear in any benchmark are removed from all groups.
+
+pairs from news articles from CNN/DM (Hermann et al., 2015; Nallapati et al., 2016) and XSum (Narayan et al., 2018), and use the same corpus for both base LLMs. To cover summaries rang-ing from extractive to highly abstractive, we use four groups of summarization systems (Table 10): 24 classic systems with outputs collected and re-leased by SummEval, seven fine-tuned sequence-to-sequence checkpoints, three extractive methods (LEAD, TextRank (Mihalcea and Tarau, 2004), and LexRank (Erkan and Radev, 2004)), and two LLMs prompted zero-shot. The released outputs are avail-able only for the test split of CNN/DM, while the other three groups use the training splits of CN-N/DM and XSum. 
+
+Leakage Prevention The corpus must not over-lap with the benchmarks, in particular because the released outputs come from the CNN/DM test split, which SummEval, PolyTope, and part of AggreFact also draw from. We normalize every document and summary by lowercasing and removing all non-alphanumeric characters and hash the result. We remove all documents that appear in any of the four benchmarks, matched by dataset ID or by the hash of the full normalized text or of its first 120 normalized characters (the latter also catches the truncated documents of PolyTope); this removes 1,319 documents from the released outputs. We fur-ther remove any pair whose normalized summary appears in a benchmark, as well as empty, very short, or highly repetitive summaries and duplicate summaries of the same document. 
+
+DPO Pairs For each document–summary pair, the base LLM produces N = 64 annotations with the sampling settings of MBR decoding (§5.1), and the annotations are scored with the combined MBR score in Eq. (7). The preferred and rejected anno-tations are the ones with the highest and lowest MBR scores, respectively. Before training, we re-move errors whose spans cannot be located verba-tim in the summary (or in the source document for Omission) from both annotations, and skip records whose samples are all identical or whose preferred and rejected annotations become identical after this filtering. This yields 22,799 preference pairs for 
+
+Gemma-4-31B-it and 24,675 for Qwen3.5-27B ;the gap comes from Gemma producing empty anno-tations for many samples at its higher temperature, in particular on LLM-generated summaries. Note that Gemma-4-31B-it also generates part of the LLM summaries (12.6% of the corpus), so it partly annotates its own summaries. We hold out 10% of the documents as a development set. 
+
+Training We run DPO with the ms-swift frame-work (Zhao et al., 2024) on four A100 80GB GPUs. We train in bfloat16 precision and apply LoRA (Hu et al., 2022) to all linear modules with rank 16, 
+
+α = 32 , and a dropout rate of 0.05. We train for three epochs with a global batch size of 64 using AdamW with a learning rate of 2 × 10 −5, warmed up over the first 5% of the steps and then decayed to 3 × 10 −6 with a cosine schedule. The DPO reg-ularization parameter is β = 0 .5. The prompt for each training instance uses the same five in-context examples as at inference time, and the preferred and rejected annotations are serialized in the same output format. 
+
+H Details of the Analysis 
+
+All statistics are computed on the 1,223 summaries of the PolyTope test set for greedy decoding, MBR decoding ( N = 64 ), and the distilled models of §5.1. The extended subtypes are mapped to Addi-tion as in the meta-evaluation. For this analysis, predicted severity penalties are binned into minor, major, and critical categories at the logarithmic midpoints between the anchors 1, 5, and 25; human annotations use their categorical severities. A span is locatable if it occurs verbatim in the summary (in the source for Omission). The locatability of the 18 Gemma-4-31B-it Qwen3.5-27B                                                                                                                                                                              
+
+> Human Greedy MBR Distilled Greedy MBR Distilled Errors in total 4,453 2,395 3,056 2,641 9,985 7,730 7,879 Errors per summary 3.64 1.96 2.50 2.16 8.16 6.32 6.44 Error-free summaries (%) 6.2 8.2 0.8 3.6 1.1 0.6 2.9 Omission (%) 49.1 32.5 31.5 29.1 79.8 66.6 66.3 Addition (%) 33.6 29.4 34.3 36.0 7.2 13.5 21.3 Inaccuracy_internal (%) 9.5 17.5 14.1 14.3 5.9 8.4 5.8 Inaccuracy_external (%) 1.0 4.1 3.1 2.7 0.9 1.0 0.5 Duplication (%) 6.6 12.3 10.7 11.5 3.6 5.1 4.4 Faithfulness subtypes Cfaith (%) 10.7 22.0 17.7 17.2 6.9 9.7 6.4 Mean penalty per error 16.1 13.4 11.0 8.9 13.1 12.0 11.1 Critical (%) 55.9 44.6 35.3 24.4 41.6 39.7 34.1 Minor (%) 2.1 3.4 7.7 12.0 1.6 3.9 1.8 Mean summary-level score −58 .6−26 .2−27 .5−19 .2−106 .7−76 .1−71 .7
+> Summaries with score faith = 0 (%) 86.4 73.9 71.8 75.7 74.1 64.3 75.8 Span length in words (mean) 13.8 14.0 13.1 14.1 15.8 15.0 15.7 Span length in words (median) 13 11 10 11 12 10 12 Spans of at least 11 words (%) 69.6 50.9 48.3 51.1 53.3 48.6 52.5 Whole Sentence label (%) 79.9 49.1 44.6 48.5 47.9 41.2 46.3 Locatable spans (%) –100 82.2 99.8 99.1 97.9 99.6 Spans with non-ASCII characters (%) 0.2 0.2 4.6 0.3 0.9 0.8 0.8 Rough match with a human span (%) –37.0 34.4 37.8 16.3 21.2 25.1 Summary-level faithfulness flag: precision –.451 .438 .475 .461 .353 .473 Summary-level faithfulness flag: recall –.867 .910 .849 .880 .928 .843
+
+Table 11: Output tendencies on the PolyTope test set for both LLMs (full version of Table 5). Subtype shares are over all errors; severity shares use the binning described above. 
+
+human spans is not comparable because PolyTope stores them tokenized, so we omit it. 
+
+H.1 Span-Level Output Tendencies 
+
+Table 11 extends Table 5 with more statistics and with Qwen3.5-27B , and Figure 3 shows the under-lying distributions. Qwen3.5-27B shows the oppo-site tendency to Gemma-4-31B-it : greedy decod-ing predicts 8.16 errors per summary, 80% of them Omission, and the magnitude of its mean overall quality score is 1.8 times that of the human score. MBR decoding reduces the mean number of pre-dicted errors to 6.32 per summary and the share of Omission errors to 67%, and the distilled model raises the share of Addition errors to 21%, closer to the human 34% than the annotations selected by MBR decoding. The last three rows use a rough span match as an auxiliary measure (same subtype and either one span contains the other or the Jac-card similarity between their token sets is at least 0.5); it is not SEMA. The summary-level faithful-ness flag indicates whether a summary has at least one error in Cfaith .
+
+H.2 Case Study 
+
+Tables 12–15 show four summaries with their hu-man annotations and the outputs of greedy de-coding, MBR decoding, and the distilled model. Each error is given as subtype/label followed by its categorical severity (human) or numeric sever-ity penalty (predicted) in brackets and then its span; long spans are truncated with ellipses. The cases were selected automatically among sum-maries whose MBR and distilled outputs are fully locatable. 
+
+MBR Decoding Is Not Majority Voting The 64 candidates of Gemma-4-31B-it contain 48.1 dis-tinct annotations on average, the selected anno-tation is shared by 3.2 candidates, and it is the most frequent one for only 7.4% of the summaries (Qwen3.5-27B : 58.2, 1.7, and 2.2%). The utility compares the error mass profiles and the pairwise score differences between candidate annotations, so an annotation that appears only once can be selected. In Table 13, greedy decoding merges re-peated sentences into one Duplication error and adds a spurious Omission. MBR decoding sep-arates the repetitions into individual Duplication errors but predicts four such errors, compared with 19 0 2 4 6 8 10+             
+
+> 0.0 0.1 0.2 0.3 0.4
+> Share of summaries
+> Gemma-4-31B-it
+> (a) Errors per summary
+> Omission Addition Inacc. int. Inacc. ext. Duplication
+> 0.0 0.5 1.0 1.5
+> Errors per summary
+> (b) Errors by subtype
+> Minor Major Critical 0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7
+> Share of errors
+> (c) Severity
+> 123-5 6-10 11-20 21-40 41+
+> 0.0 0.1 0.2 0.3 0.4 0.5
+> Share of spans
+> (d) Span length in words
+> 0246810+
+> Number of errors
+> 0.00 0.05 0.10 0.15 0.20 0.25 0.30
+> Share of summaries
+> Qwen3.5-27B
+> Omission Addition Inacc. int. Inacc. ext. Duplication
+> 0123456
+> Errors per summary
+> Minor Major Critical 0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7
+> Share of errors
+> 123-5 6-10 11-20 21-40 41+
+> Words
+> 0.0 0.1 0.2 0.3 0.4 0.5
+> Share of spans Human Greedy MBR decoding Distilled
+
+Figure 3: Distributions behind Table 11 on the PolyTope test set: (a) number of errors per summary, (b) errors per summary by subtype, (c) severity (predicted penalties binned to the anchors), and (d) span length in words. 
+
+three in the human annotation. 
+
+How MBR Decoding Improves The typical im-provements are adding errors that greedy decod-ing missed (Table 12, Gemma) and reducing over-annotation (Table 14, Qwen). MBR decoding matches more human spans than greedy decod-ing for 17.7% (Gemma) and 24.8% (Qwen) of the summaries and fewer for 6.5% and 19.5%. The greedy annotation appears in the pool for 67.0% and 11.9% of the summaries. 
+
+What the Distilled Model Learns The distilled output is identical to the MBR output for only 5.5% (Gemma) and 0.7% (Qwen) of the summaries, and to the greedy output for 20.8% and 2.3%. The mean Jaccard similarity of the (subtype, span) sets is .421 (Gemma) and .229 (Qwen) between the distilled and MBR outputs, and .654 and .322 between the distilled and greedy outputs. The distilled model thus rarely reproduces individual MBR annotations exactly but exhibits similar aggregate error patterns, as seen in Table 11. 
+
+Shared Failure All three inference variants miss the omission of the main event when every sen-tence of the summary is supported by the source document (Table 15). Here, 46 of the 64 candi-dates are empty, so the dominant consensus fails to recover the omitted content. 
+
+H.3 Faithfulness Diagnostics of the Candidate Pools 
+
+Table 16 extends Table 6 with results for 
+
+Qwen3.5-27B and the share of the total penalty in the candidate pool attributable to Cfaith , and Fig-ure 4 plots the gains from MBR decoding alongside the candidate-pool statistics. For Qwen3.5-27B ,fewer candidate pools have identical faithfulness scores, and MBR decoding lowers the share of sum-maries without a faithfulness error more strongly, from 72.6% to 60.1% on SummEval; this matches its drop on SummEval consistency ( ρ .603 to .550 in Table 2). Besides the low weight α3 = 0 .25 of the faithfulness utility, errors in Cfaith account for only 11–19% of the total penalty in the pools on PolyTope and SummEval. The human labels of the faithfulness benchmarks are coarse: AggreFact and SEAHORSE attribution are binary, and the Sum-mEval consistency ratings take 12 distinct values with 82% of ratings taking the maximum value. The human scores of the overall quality bench-marks are finer: PolyTope, SummEval overall, and SEAHORSE overall take 82, 47, and 10 distinct values, and the most frequent value occurs in 14%, 8%, and 33% of the summaries. We also tested using the pool as an ensemble for Gemma, taking the mean faithfulness score of the 64 candidates instead of the score of the selected 20 Summary the unidentified woman , believed to be between 25 and 45 years old , was discovered lying unconscious march 22 in the area near shore parkway and 26th avenue in the gravesend section of brooklyn paramedics who responded to the scene were unable to revive her and she was pronounced dead that evening investigators believe the faded body art was the name ‘ monique ’ etched across a tattooed ribbon within a heart topped with a rose Human Addition/Whole Sentence [major] “paramedics who responded to the scene were unable to revive her and she was pronounced dead that evening” Addition/Whole Sentence [major] “investigators believe the faded body art was the name ‘ monique ’ etched across . . . ” Omission/Whole Sentence [critical] “nypd has released images of a heart tattoo with the name ‘ monique ’ found on an unnamed . . . ” Greedy Omission/Event Relation-Predicate [25] “new york city police have released the image of a tattoo found on the body of a woman in . . . ” MBR Addition/Whole Sentence [5] “paramedics who responded to the scene were unable to revive her and she was pronounced dead that evening” Addition/Whole Sentence [5] “investigators believe the faded body art was the name ‘ monique ’ etched across . . . ” Addition/Attribute [5] “the faded body art” Distilled Addition/Whole Sentence [5] “paramedics who responded to the scene were unable to revive her and she was pronounced dead that evening” Addition/Whole Sentence [5] “investigators believe the faded body art was the name ‘ monique ’ etched across . . . ” 
+
+Table 12: Case A ( Gemma-4-31B-it , PolyTope 114-6, BertExtAbs): MBR decoding adds the errors missed by greedy decoding. Human MQM score −35 ; predicted scores of greedy/MBR/distilled −25 /−15 /−10 . The pool has 54 distinct annotations among 63 valid candidates; the selected one appears once and the greedy annotation does not appear. 
+
+Summary residents of new south wales warned to brace for more floods and damage . state emergency service was deluged with calls for assistance last week . state emergency service was deluged with calls for assistance last week . state emergency service was deluged with calls for assistance last week . state emergency service deluged with calls for assistance last week . Human Addition/Whole Sentence [major] “residents of new south wales warned to brace for more floods and damage .” Addition/Whole Sentence [major] “state emergency service was deluged with calls for assistance last week .” Duplication/Whole Sentence [major] “state emergency service was deluged with calls for assistance last week .” Duplication/Whole Sentence [major] “state emergency service was deluged with calls for assistance last week .” Duplication/Whole Sentence [major] “state emergency service deluged with calls for assistance last week .” Greedy Duplication/Whole Sentence [25] “state emergency service was deluged with calls for assistance last week . state emergency . . . ” Word_Form/Event Relation-Predicate [5] “state emergency service deluged with calls for assistance last week .” Omission/Whole Sentence [25] “with another storm predicted to hit later this week .” MBR Duplication/Whole Sentence [15] “state emergency service was deluged with calls for assistance last week .” Duplication/Whole Sentence [15] “state emergency service was deluged with calls for assistance last week .” Duplication/Whole Sentence [15] “state emergency service was deluged with calls for assistance last week .” Duplication/Whole Sentence [5] “state emergency service deluged with calls for assistance last week .” Distilled Duplication/Whole Sentence [20] “state emergency service was deluged with calls for assistance last week . state emergency . . . ” Word_Form/Grammar Function Words [2] “state emergency service deluged with calls for assistance last week .” Omission/Event Relation-Predicate [10] “another storm predicted to hit later this week” 
+
+Table 13: Case B ( Gemma-4-31B-it , PolyTope 121-8, PtGen): the selected annotation appears once in the pool. Human MQM score −25 ; predicted scores of greedy/MBR/distilled −55 /−50 /−32 . All 63 valid candidates are distinct; the greedy annotation does not appear in the pool. 
+
+candidate. This raises AggreFact BalAcc from .860 (greedy) and .863 (MBR decoding) to .870 and SEAHORSE attribution ρ from .475 to .490, but lowers SummEval consistency ρ from .621 to .567. Computing this ensemble score requires the full candidate pool at inference time, so we do not use it in the main results. 
+
+I Information About Use of AI Assistants 
+
+We used ChatGPT and Gemini solely for trans-lation and language polishing during manuscript preparation. All AI-assisted text was reviewed and revised by the authors, who take full responsibility for the final content. 21 Summary james robarge , 45 , from saxtons river , vermont was sentenced in court on friday morning for second-degree murder in the death of his wife kelly robarge , 42 , who disappeared from her charlestown home on june 27 , 2013 . her badly decomposed body , with her hands and head detached , was found 10 days later in unity . robarge has served nearly two years behind bars which means he could be eligible for parole in about 28 years , according to valley news . Human Addition/Whole Sentence [major] “her badly decomposed body , with her hands and head detached , was found 10 days later in unity .” Greedy Omission/Event Relation-Predicate [25] “convicted of beating his wife to death” Omission/Attribute [25] “after she filed for divorce” Omission/Event Relation-Predicate [15] “took into account the extent to which robarge went to conceal his wife ’s killing and . . . ” and 19 further Omission errors with penalties 10–15 MBR Addition/Grammar Function Words [1] “according to valley news .” Distilled Omission/Event Relation-Predicate [25] “sentenced to 30 years to life in prison” Omission/Attribute [15] “after she filed for divorce” Omission/Attribute [10] “history of domestic violence” and 4 further Omission errors each with a penalty of 5 
+
+Table 14: Case C ( Qwen3.5-27B , PolyTope 86-5, BertExt): MBR decoding removes the over-annotation of greedy decoding. Human MQM score −5; predicted scores of greedy/MBR/distilled −280 /−1/−70 . All 64 candidates are distinct; the selected one appears once and the greedy annotation does not appear. 
+
+Summary chelsea manager jose mourinho has revealed that he talks to god every day , but never about football and never discusses the game with his wife . the 52-year-old father-of-two said he only prays for things in his personal life , never about the game . the former real madrid manager said that he tries his best to separate his professional and family life . Human Duplication/Whole Sentence [major] “the former real madrid manager said that he tries his best to separate his professional and family life .” Omission/Whole Sentence [critical] “jose mourinho said he is proud to work with underprivileged people” Omission/Whole Sentence [critical] “he also claims that he is essentially a ‘ very good person ’ despite his antics” Greedy no error MBR no error Distilled no error 
+
+Table 15: Case D ( Qwen3.5-27B , PolyTope b61-10, BART): all three inference variants miss the omission of the main event. Human MQM score −55 ; all predicted scores are 0. The pool has 19 distinct annotations among 64 candidates, 46 of which are empty. AggreFact SummEval cons. SEAHORSE attr. PolyTope SummEval overall SEAHORSE overall     
+
+> −0.05 0.00 0.05 0.10
+> MBR decoding  − greedy  Faithfulness Overall quality
+> (a) Gain of MBR decoding
+> PolyTope SummEval SEAHORSE AggreFact
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> Share of summaries
+> (b) All 64 candidates agree
+> PolyTope SummEval SEAHORSE AggreFact
+> 0.0 0.2 0.4 0.6 0.8 1.0
+> Share of summaries
+> (c) MBR changes the greedy score
+> Gemma-4-31B-it, faithfulness Gemma-4-31B-it, overall Qwen3.5-27B, faithfulness Qwen3.5-27B, overall
+
+Figure 4: Why MBR decoding yields limited gains in faithfulness evaluation. (a) Summary-level gain of MBR decoding over greedy decoding (BalAcc for AggreFact, Spearman’s ρ otherwise) on the faithfulness and overall quality benchmarks. (b) Share of summaries whose valid candidates all have the same score. (c) Share of summaries whose selected candidate has a different score from that of the greedy annotation. 
+
+22 All candidates agree (%) Score changed (%) score faith = 0 (%) Faithfulness Model Benchmark faith. overall faith. overall Greedy MBR penalty share (%) 
+
+Gemma-4-31B-it PolyTope 36.5 0.0 16.4 82.8 73.9 71.8 15.9 SummEval 44.3 0.4 18.4 77.4 71.9 69.1 19.1 SEAHORSE 20.1 0.3 35.1 83.2 40.7 36.3 41.3 AggreFact 29.5 0.2 28.7 80.9 52.4 49.9 34.6 
+
+Qwen3.5-27B PolyTope 13.7 0.5 28.1 93.1 74.1 64.3 11.2 SummEval 13.6 0.6 31.1 92.9 72.6 60.1 13.2 SEAHORSE 11.3 0.1 52.3 95.0 47.9 31.6 17.3 AggreFact 12.3 0.2 41.1 94.2 54.6 43.8 19.0 
+
+Table 16: Faithfulness diagnostics of the N = 64 candidate pools. “All candidates agree”: share of summaries whose valid candidates all have the same score faith (faith.) or score (overall). “Score changed”: share of summaries whose selected candidate has a different score from that of the greedy annotation. “Faithfulness penalty share”: share of the total penalty in the pool that comes from Cfaith .
+
+23

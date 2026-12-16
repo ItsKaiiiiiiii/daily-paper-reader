@@ -1,0 +1,1256 @@
+Title: CodeRouteBench: A Quality-Constrained Benchmark for Cost-Optimal Model Routing in Coding Assistants
+
+URL Source: https://arxiv.org/pdf/2612.10245v1
+
+Published Time: Tue, 08 Dec 2026 04:44:32 GMT
+
+Number of Pages: 18
+
+Markdown Content:
+# CodeRouteBench: A Quality-Constrained Benchmark for Cost-Optimal Model Routing in Coding Assistants 
+
+## Ziheng Zou 1∗, Yijian Zhang 1∗, Li Yiyuan 2, Bingwei Chen 2, Haohuan Fu 1†
+
+> 1
+
+Shenzhen International Graduate School, Tsinghua University 
+
+> 2
+
+Sangfor Technologies zouzh24@mails.tsinghua.edu.cn, zhangyij25@mails.tsinghua.edu.cn liyiyuan@sangfor.com.cn, chenbw@sangfor.com.cn, haohuan@tsinghua.edu.cn 
+
+Abstract 
+
+Coding assistants increasingly route requests among large lan-guage models (LLMs) with different capabilities and inference costs, but existing code benchmarks primarily evaluate models rather than the per-request routing decisions required in de-ployment. We introduce CodeRouteBench , a benchmark for selecting the lowest-cost model whose response is judged sub-stitutable for that of a strong reference model. The benchmark contains 2,000 semantics-preserving, anonymized enterprise coding requests, each paired with responses from one refer-ence and five candidate models. To evaluate heterogeneous, open-ended requests, we automatically induce 14 task cate-gories and category-specific rubrics, and validate the resulting acceptability judgments against human annotations, obtaining 
+
+91 .7% agreement and a Cohen’s κ of 0.807 . Across 13 routing strategies, at least one lower-cost candidate is acceptable for 
+
+89 .2% of requests under our reference-quality criterion, but request-only routing remains difficult. At a 10% violation bud-get, the strongest learned router saves 46% of reference-model cost and reaches AIQ 0.878 —the normalized area under the cost–quality frontier—against 96 .99% for an oracle permit-ted the same violation budget; a zero-violation oracle saves 
+
+82 .24% at AIQ 0.9716 . Structured task descriptors match or slightly exceed text embeddings: on this benchmark, richer re-quest representations add no routing signal beyond a few struc-tured fields. Code is available at https://github.com/sangfor-ai-infra-research/CodeRouteBench. 
+
+## 1 Introduction 
+
+Modern coding assistants dispatch requests across multiple backend LLMs that vary widely in capability and cost. High-capability models tend to give more reliable answers but at higher inference cost and latency; low-cost models suffice for simple or low-risk requests at much lower cost, but may fail on requests demanding deep reasoning, cross-file context, or strict correctness. The deployment question is therefore not which model is strongest, but which minimal-cost model satisfies the quality constraint on a given request. Existing code benchmarks—spanning function-level gen-eration, competitive programming, and repository-level soft-ware engineering (Chen et al. 2021; Austin et al. 2021; Hendrycks et al. 2021; Liu et al. 2023; Jimenez et al. 2024; 
+
+> ∗
+
+These authors contributed equally. 
+
+> †
+
+Corresponding author. 
+
+Jain et al. 2025; Zhuo et al. 2025)—measure absolute model capability through pass rates or preference scores. They do not inform which model a request should be routed to in a multi-model deployment. We present CodeRouteBench, a cost-aware routing bench-mark for the enterprise coding-assistant setting. We for-malize code-model routing as reference-quality-constrained minimal sufficient model selection : given a request, a refer-ence model, and lower-cost candidates, a judge model de-cides whether candidate responses can substitute for the ref-erence’s. A candidate is acceptable if its response meets the reference-quality requirement; the routing label is the minimal-cost acceptable model, falling back to the reference when no lower-cost candidate qualifies. The benchmark draws on real enterprise code requests, rewritten and anonymized, each answered by one reference and five candidate models covering a broad cost–capability range. Because such requests span debugging, explanation, security analysis, and more, we discover task categories au-tomatically and generate a per-category rubric, so the judge scores each request against task-specific criteria. Figure 1 overviews the construction pipeline. Our experiments expose a difficulty frontier : at least one lower-cost candidate is acceptable for 89 .2% of requests, yet the minimal sufficient model is barely predictable from the request alone. No request-side representation we test reveals it—neither surface cues such as length or difficulty keywords, nor neural embeddings. Consequently the strongest learned router recovers only 46% of reference-model cost, against 
+
+97% for an Oracle permitted the same violation budget—a frontier we characterize but do not resolve. Our main contributions are: 1. We formalize code-model routing as reference-quality-constrained minimal sufficient model selection and present CodeRouteBench, a benchmark for cost-optimal routing over real enterprise code requests. 2. We construct a dataset of 2,000 code requests with multi-model responses, category-level rubric generation, and reference-quality substitutability judging, enabling deployment-oriented evaluation of routing strategies. 3. Evaluating 13 routing strategies against two oracle upper bounds, we expose a difficulty frontier in code-model routing: most requests can be safely served by a low-arXiv:2612.10245v1 [cs.AI] 7 Dec 2026 Raw Enterprise 
+
+> Coding Traffic
+> Noisy Real User
+> Code Requests
+> ──
+> ──
+> ─
+
+4
+
+> Multi -model
+> Response Collection
+> 1 strong reference
+> Claude Opus 4.8
+> 5 low -cost candidates
+> GLM 5.1
+> Kimi K2.5
+> DeepSeek V4 Pro
+> DeepSeek V4 Flash
+
+5 
+
+> Reference -quality
+> Judge
+> Pairwise Verdict
+> R
+> (Reference) vs
+> ACCEPT
+> Meets R eference Quality
+> REJECT
+> Below R eference Quality
+> Qwen3 Coder
+
+2 
+
+> Risk Scan &
+> Anonymization
+
+3 Automatic 
+
+> Category &
+> Rubric Annotation
+> 14 categories +
+> Category -specific
+> Rubrics
+
+# ... 
+
+> Position Randomization
+> Ci
+> (Candidate)
+> Minimal Sufficient
+> Model Labeling
+
+{...} 
+
+82.2%   
+
+> Oracle Cost Saving
+> 2,000 records
+> Training &
+> Evaluation
+> Routers (13) & Oracle bounds
+> (vs. always reference model) GPT 5.5
+> Anonymization
+
+7    
+
+> Human Verification
+> Validate accep tability labels on a
+> sample: 91.7% agreement, κ (kappa) =
+> 0.807
+> Dedup & Filtering
+> Remove duplicates and
+> low -quality requests
+
+61Figure 1: CodeRouteBench pipeline: requests are deduplicated, risk-scanned, anonymized, and annotated into 14 task categories with rubrics, then answered by one strong reference model and five low-cost candidates; a pairwise judge assigns per-candidate acceptability and the minimal sufficient model becomes the label, verified against human annotations on a sample. These labels drive router training and evaluation. cost model, yet no request-side method reliably identifies which ones. A router given only a few structured task descriptors matches or slightly exceeds text embeddings, so richer request representations add no routing signal beyond those fields. 
+
+## 2 Problem Formulation 
+
+We formalize code-model routing as a request-level deci-sion problem: given a code request, select the minimum-cost model whose response reaches a reference-quality standard. Full notation and the cost formula are in Appendix A. 
+
+2.1 Reference-Quality Constraint 
+
+Let x denote a code-related user request and M =
+
+{m0, m 1, . . . , m K } the model pool, where m0 is a strong ref-erence model and m1, . . . , m K are lower-cost candidates. 1
+
+Each model mi incurs an invocation cost c(mi, x ) deter-mined by input/output token pricing (Appendix A.2). CodeRouteBench uses the reference model’s response as a quality anchor rather than absolute ground truth. For re-quest x, let y0 be the reference response and yi the can-didate response. Each candidate has a latent true accept-ability a⋆i (x) ∈ { 0, 1}—whether its response could gen-uinely substitute for the reference on the task-specific quality dimensions—which is not directly observable. The judge provides an estimate of it: 
+
+ai(x) = IJ(x, y 0, y i, r C(x)) = accept  , (1) where C(x) is the automatically discovered category and 
+
+rC(x) its rubric. A candidate is judged acceptable ( ai = 1 )if it reaches reference quality on the key rubric dimensions, not if it reproduces the reference verbatim. The judge is an imperfect estimator of a⋆i ; Section 3.6 quantifies the residual against human annotations. 
+
+> 1
+
+The model pool and token prices are listed in Appendix F. 
+
+2.2 Minimal Sufficient Model Label 
+
+The acceptable model set for request x is 
+
+A(x) = {mi ∈ M \ { m0} | ai(x) = 1 } ∪ { m0}, (2) with m0 included as the always-valid fallback. The oracle policy is the cost-minimizing choice under full information: 
+
+m∗(x) = arg min  
+
+> mi∈A(x)
+
+c(mi, x ). (3) We call m∗(x) the minimal sufficient model . It is not de-ployable: computing A(x) requires the candidate responses and the judge, none of which are available at routing time. It serves two roles: as the per-request supervision la-bel in CodeRouteBench, and as the oracle policy a router approximates—the reference against which we measure the routing gap. At test time, a router R selects ˆm(x) = R(x) ∈ M from the request text alone, without A(x). Its deployment objective is to minimize expected cost under a quality-violation budget: 
+
+min  
+
+> R
+
+Ex[c(R(x), x )] s.t. Px[R(x) /∈ A(x)] ≤ τ, (4) where τ is the tolerated violation rate; at τ = 0 , m∗ is the solution to the full-information relaxation of Eq. (4). We evaluate this objective empirically on the held-out test set, sweeping τ to trace each router’s cost–quality frontier. The willingness-to-pay parameter of the shared decision layer (Hu et al. 2024) corresponds to the Lagrange multi-plier of this violation constraint (Appendix A.4); metrics are defined in Section 4.3. 
+
+## 3 CodeRouteBench Construction 
+
+We build CodeRouteBench in four stages: anonymizing raw enterprise coding-assistant traffic, collecting multi-model re-sponses, category-aware judging, and assigning minimal suf-ficient model labels. 3.1 Data Source and Request Processing 
+
+The requests are code-related questions submitted by in-house staff during daily work with AI coding assistants. Compared with hand-crafted coding benchmarks, they mix incomplete context, code snippets, error logs, environment descriptions, and engineering constraints—the noise and am-biguity of real deployment traffic. Every raw request undergoes LLM-assisted semantic-preserving rewriting and anonymization, replacing identi-fiable information such as names, paths, credentials, and ad-dresses while preserving the coding-task intent and context structure. Quality checks then filter non-code-related and duplicate samples, and remove those with residual sensitive information, distorted semantics, or unclear goals. 
+
+3.2 Multi-Model Response Collection 
+
+For each anonymized request, we query one strong refer-ence model (Claude Opus 4.8) and five lower-cost can-didates (DeepSeek V4-Flash, DeepSeek V4-Pro, Qwen3-Coder, Kimi K2.5, and GLM 5.1) under a shared system prompt and generation configuration. We log input/output token counts and per-call cost for each invocation. 
+
+3.3 Automatic Category and Rubric Annotation 
+
+Different request types demand different quality dimensions (e.g., root-cause accuracy for debugging vs. coverage for test generation), which a single generic standard would miss. We run a three-stage automatic annotation pipeline before judging. It induces a stable coarse taxonomy (14 categories, including a fallback) and a capability-tag vocabulary from a sampled subset; for each category it produces category-level rubric dimensions naming the quality aspects a judge should check. All requests are then aligned to this fixed tax-onomy, so requests of the same type are judged against one inspectable rubric. To avoid evaluation leakage, rubrics are derived from requests and category metadata only, without responses. Beyond anchoring the judge’s rubric, these cate-gories also support downstream routability analysis. The distribution of requests across the 14 categories is reported in Appendix D. Complexity is similarly well-distributed (57.0% medium, 25.8% high, 17.2% low) and cross-cuts category rather than aligning with it: a single cat-egory such as Code Generation spans all three complexity levels. Enterprise code requests are thus heterogeneous in both task type and difficulty. 
+
+3.4 Reference-Quality-Constrained Substitutability Judging 
+
+For each candidate response, an LLM judge (GPT-5.5, held separate from the routed model pool) receives the request, the category rubric, and the reference and candidate responses. The acceptability criteria follow Section 2.1: a candidate passes if it meets reference quality on the rubric dimen-sions, regardless of surface differences. The two responses are placed into anonymized slots (“Response A/B”), with the reference in a randomly chosen slot, and the judge is not V4-Flash V4-Pro Qwen3-Coder Kimi K2.5 GLM 5.1 Opus 4.8 Refactoring Test Eng Data & Query Code Gen Docs DevOps & CI/CD Other / Ambig. Bug Fixing Migration Code Compr. System Design Runtime Diag. Env & Deps Security & Comp.                                                                  
+
+> 52 11 411 24 51 20 32915 57 13 43319 56 11 76911 61 12 52615 64 10 53710 69 815 864 14 52311 62 16 11 3875 732210 75 8522883 532583 7321388 42240% 25% 50% 75% 100%
+
+Figure 2: Minimal-sufficient model varies by request cate-gory. P (m∗ | C): share of each model within a category (percent). Category names abbreviated; full names in Ap-pendix D. told which is which. Each candidate is judged once; the ver-dict maps back to its acceptability via the hidden assignment (Appendix E). 
+
+3.5 Label Generation and Visibility 
+
+After judging, we assign each request its minimal sufficient model label—the minimal-cost candidate reaching reference quality, or the reference model if none qualifies (Section 2.2). The information available at each stage (construction, train-ing, testing) is summarized in Appendix F. 
+
+3.6 Quality Control 
+
+Label reliability rests on quality control at several stages: entry-stage filtering (Section 3.1), anomaly detection during response collection, and human verification of judge–human agreement. Human verification on 1,494 candidate compar-isons yields 91.7% agreement (Cohen’s κ = 0 .807 ). The disagreement is asymmetric: the judge rejects candidates the human accepts 4 × more often than the reverse (6.6% vs. 1.7%). Agreement is consistent across models (per-model κ
+
+ranging 0.742–0.833: Qwen3-Coder 0.833, V4-Flash 0.830, GLM 5.1 0.802, V4-Pro 0.772, Kimi K2.5 0.742). The constructed benchmark exhibits substantial routabil-ity variance across categories: Figure 2 reports the minimal-sufficient-model distribution per category, P (m∗ | C), char-acterizing where cost-reduction potential is concentrated. This variance is analyzed as a routing finding in Section 5.3 and detailed per category in Appendix G. 
+
+## 4 Experimental Setup 
+
+We evaluate every router in the front-end setting: it sees only the anonymized request text and must commit to a model 
+
+before any backend generation, with no candidate output or verifier signal to draw on. This is the hardest case opera-tionally, the setting a live coding assistant actually runs in. 
+
+4.1 Data Split and Input Constraints 
+
+We use a 70/30 train/test split stratified by request category and report every result as mean ± standard deviation over five independent stratified splits with fixed seeds. Model configu-rations, hyperparameters, split seeds, and the willingness-to-pay grid are detailed in Appendix F; computing infrastructure and software versions are in Appendix F.5. 
+
+4.2 Routing Baselines 
+
+We compare 13 deployable routing baselines—static, heuris-tic, and learned—against two non-deployable ground-truth upper bounds, grouped by these categories in Table 1. The learned routers reimplement established methods on our data: C-RoBERTa cluster follows RouterEval (Huang et al. 2025), EmbedLLM-MF follows EmbedLLM (Zhuang et al. 2025), and Avengers-Pro follows Zhang et al. (2025); the em-bedding kNN and MLP routers follow RouterBench (Hu et al. 2024), and we add Ridge and GBDT variants to complete the function-class coverage. The heuristic routers key off simple request features—character length or difficulty keywords— by a fixed rule, while the static baselines (always-reference, always-min-cost, random) ignore the request entirely. We additionally implement the Metadata router, a learned router that fits on the structured code metadata derived from the text rather than on the raw request. We use precomputed request-derived features and report downstream model costs, excluding feature-extraction overhead for both metadata and embedding routers (Appendix F). The two upper bounds consume ground-truth acceptability and cannot be run in de-ployment; they mark the ceiling each class of method could reach. Oracle selects the true minimal sufficient model and bounds any front-end router. Oracle-cascade queries models cheap-to-strong and stops at the first output the true label marks acceptable, so it bounds what a post-generation cas-cade could achieve—a realizable cascade would replace the true stopping signal with a learned, imperfect verifier and fall short of this bound. To keep the comparison about the routing signal rather than the decision rule, the learned routers share a single design: each is trained purely to predict per-candidate acceptability, and cost enters only at decision time through a common willingness-to-pay rule using each model’s mean generation cost on the training partition (Appendix A.4). This mirrors the RouterBench protocol (Hu et al. 2024), so that differences reflect what each router extracts from the request, not how aggressively it trades cost for quality. Avengers-Pro is the one exception, folding cost directly into its routing score. 
+
+4.3 Evaluation Metrics 
+
+CodeRouteBench scores a router on three axes at once: whether it names the right model (Cost-Optimal Rate, CO Rate), how much cost it saves (Saving), and whether it matches the required quality (Violation and Over-route rate); AIQ, the normalized area under the cost–quality fron-tier, summarizes the whole trade-off. Table 1 reports Saving, Violation, and AIQ; CO Rate and Over-route appear in the complete tables in Appendix G (Tables 9 and 10). Full defi-nitions are in Appendix A. No single scalar is sufficient, because a router’s saving and violation rate are two ends of one trade-off: any router can drive saving up by routing more requests to cheap mod-els, at the cost of more violations. The Cost-Optimal Rate does not resolve this either—it demands an exact hit of the minimal-cost acceptable model, so a router that picks an acceptable but slightly costlier model scores no better than one picking a violating cheap model, though the two dif-fer entirely in deployment. We therefore compare routers by 
+
+AIQ : operating-point-independent, it is fair across routers at different points on the trade-off. To report scalar metrics for a tunable router, we fix a violation budget τ , sweep its willingness-to-pay parameter, and select the operating point where the violation rate equals 
+
+τ . The main results use τ =10% ; the full metric set at the stricter τ =5% is reported in Appendix G (Table 10). Static and heuristic routers have no such knob and are reported at their single intrinsic operating point. 
+
+## 5 Results and Analysis 
+
+5.1 Main Routing Results 
+
+Over the full 2,000-request benchmark, the minimal suffi-cient model, ordered from cheapest to most expensive, is V4-Flash for 66 .0% of requests, V4-Pro for 10 .3% , Qwen3-Coder for 4.5% , Kimi K2.5 for 3.0% , GLM 5.1 for 5.1% ,and Opus 4.8, the reference, for 11 .0% . Two-thirds are best served by the cheapest candidate, but 11 .0% still require the reference—at 167 × the cost of V4-Flash (Section 5.2)—and 
+
+22 .9% a mid-tier candidate. The headroom is thus real but bounded: a router that blindly sends everything cheap would violate quality on a third of traffic. Table 1 compares routing strategies on the test set. Since Saving and Violation are read at each group’s operating point (Section 4), only AIQ is comparable across groups; we bold it accordingly. The single-model frontier—the best cost–quality any single fixed model attains without routing— reaches AIQ 0.854 , the anchor any router must beat. The strongest learned front-end router attains AIQ 0.878 , exceed-ing the single-model frontier ( 0.854 ) while remaining well below both the Oracle ( 0.972 ) and Oracle-cascade ( 0.958 ); the weakest, EmbedLLM-MF, falls marginally below the frontier at 0.849 .Two findings anchor the rest of the section. First, surface form is a weak proxy for model demand. Both surface-feature heuristics land below the single-model frontier: routing by prompt length reaches AIQ 0.827 , and a hand-built difficulty-keyword count—a more semantic cue—only 0.839 . A long error log may need only a one-line fix, a terse prompt may hide deep cross-file reasoning, and difficulty keywords appear in easy and hard requests alike. Second, semantic learned routers offer limited gains, and richer inputs do not help more. Every embedding-based router lies within a narrow AIQ band ( 0.849 –0.866 ), spanning linear, local, smooth-neural, and boosted-tree function classes alike, and a richer text representation yields no additional routing signal Saving ↑ Violation ↓ AIQ ↑                                                                   
+
+> Static baselines (intrinsic operating point)
+> Always Reference .00 .00 .836 ±.009
+> Always Min-Cost .99 .33 .836 ±.009
+> Random .78 .27 .829 ±.009
+> Single-model frontier ——.854 ±.008
+> Heuristic routers (intrinsic operating point)
+> Length-based .94 .33 .827 ±.010
+> Keyword .93 .30 .839 ±.014
+> Learned routers (front-end, scalars at τ)
+> Metadata (Ridge) .46 .10 .878 ±.003
+> Embedding (MLP) .38 .10 .857 ±.011
+> Embedding (kNN) .41 .10 .859 ±.009
+> Embedding (Ridge) .38 .10 .856 ±.007
+> Embedding (GBDT) .44 .10 .866 ±.010
+> C-RoBERTa cluster .38 .10 .860 ±.006
+> EmbedLLM-MF .37 .10 .849 ±.010
+> Avengers-Pro †.35 .10 [.851] ±.007
+> Reference upper bounds (zero violations)
+> Oracle-cascade .74 .00 .958 ±.006
+> Oracle .82 .00 .972 ±.004
+> †Avengers-Pro has no unified willingness-to-pay knob—its frontier is swept over a mixing weight—so its AIQ (bracketed) is not strictly comparable. Always Reference and Always Min-Cost collapse to a point and thus share one AIQ.
+
+Table 1: Main routing results (over 5 stratified splits; sample standard deviations for AIQ). Learned-router scalars are in-terpolated on each test frontier at τ =10% ; other methods use their intrinsic points (Appendix G). Gray rows are the offline zero-violation references. beyond a handful of structured fields (Section 5.3). Under a production-grade budget ( τ =10% violations), the strongest learned router recovers 46% of reference-model cost, against 
+
+97% for an Oracle permitted the same violation budget. It is this gap that the rest of the section dissects. 
+
+5.2 Cost–Quality Trade-off 
+
+Figure 3(a) resolves the AIQ column into its underlying cost– quality curves, bounded by the single-model frontier and the Oracle. Only the learned routers trace a continuous frontier— narrowly above the single-model anchor yet well short of the Oracle—whereas the heuristic and static baselines reduce to isolated operating points. Within the embedding family, the four fitters (linear, local, smooth-neural, and boosted-tree) coincide in a single narrow envelope, so the function class does not displace it. Under a fixed violation budget (Figure 3(b)), the tunable learned routers save only 20 –28% of cost at the production-relevant τ =5% , rising to 37 –46% at τ =10% ; the full-information Oracle saves 93 .39% and 96 .99% at the same budgets, and 82 .24% when held to zero violations. Heuris-tic routers admit no such budget: each sits at a single 30 –
+
+33% violation point—well above any production threshold— attaining its > 90% saving only there. Price does not track capability. On the acceptability–cost plane (Figure 4), four of the six models—V4-Flash, V4-Pro, GLM 5.1, and the reference—lie on the Pareto frontier; the other two are dominated. Qwen3-Coder costs 1.05 × more per request than V4-Pro at 0.18 lower acceptability ( 0.53 
+
+vs. 0.71 ), and Kimi K2.5 costs 3.4× more than V4-Pro at comparable acceptability. Acceptability gain per unit cost is largest for the V4-Flash → V4-Pro step— 4.6× that of the next-best upgrade—while V4-Flash → reference costs 167 ×
+
+more. 
+
+5.3 Semantics Reveal Task, Not Model Demand 
+
+No request-side feature we examined identifies which re-quests can be downgraded. Difficulty is the most direct can-didate, yet our three difficulty tiers do not separate model demand: within a single tier the minimal sufficient model spreads across all six candidates (Figure 5). Stronger request-side representations fare no better. Two learned routers in Table 1 use the same Ridge predictor and cost-aware decision layer, differing only in their in-puts. The embedding routers encode the request text into a dense neural vector; the Metadata router uses only struc-tured descriptors—self-contained flag, complexity, and task category—extracted from the request by the phase-1 classi-fier rather than the raw text. The Metadata router matches or slightly exceeds every embedding router (AIQ 0.878 vs. 
+
+0.849 –0.866 ; saving 0.46 vs. 0.37 –0.44 at τ =10% ), an ad-vantage that persists across fitter families beyond the Ridge predictor shown here (Table 11). On this corpus and model pool, the text encoders we tested extract no routing signal beyond what a handful of structured descriptors already cap-ture. A request’s semantics—as encoded by a sentence embed-ding (Reimers and Gurevych 2019)—identify its task, not the model it needs: an SVM on the E5 embedding (Wang et al. 2022) predicts a request’s task category at 0.600 accu-racy, far above the 0.184 majority baseline. Yet this signal does not translate into routing performance. Request seman-tics thus reveal the task far more than the model demand: the model a request needs depends on dimensions that vary 
+
+within a category—reasoning depth, cross-file dependency, and implicit correctness constraints. Self-contained and non-self-contained requests differ nearly 4× in reference-model demand while sharing cat-egories, so requests near-identical in topic—neighbors in embedding space—can require different models. This diver-gence persists within individual neighborhoods: the minimal sufficient model over a request’s 20 nearest neighbors carries 
+
+1.44 bits of label entropy, only marginally below the 1.66 -bit global marginal, and a higher-capacity 768 -dimensional en-coder does not lower it ( 1.47 bits). Routability does vary by task type , though only at a coarse grain: the cheapest model suffices for 83 –88% of security, dependency, and diagnostic requests but retains a 15 –24% reference share on refactoring, data-query, and test-engineering tasks (Figure 2). 
+
+5.4 Where Routing Is Hard: Error Structure 
+
+The difficulty frontier also shapes where routing decisions bite. Partitioning requests by candidate-pool acceptability, only 49 .5% are contested—some candidate is acceptable and 0% 20% 40% 60% 80% 100% 
+
+Cost saving vs. always-reference 
+
+> 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00
+> Acceptability (quality)
+> 5% violation 10% violation 51 pp gap
+
+(a) Cost–quality frontier     
+
+> Single-model frontier Embedding routers (envelope) C-RoBERTa cluster EmbedLLM-MF Avengers-Pro †
+> Metadata (Ridge) Static baselines Heuristic routers Oracle (upper bound)
+> 0% 20% 40% 60% 80%
+
+Cost saving 
+
+> Avengers -Pro †
+> EmbedLLM -MF C-RoBERTa cluster Embedding (MLP) Embedding (Ridge) Embedding (kNN) Embedding (GBDT) Metadata (Ridge)
+> 35 19 37 21 38 20 38 22 38 22 41 23 44 24
+> 46 28
+
+(b) Saving at fixed violation budgets τ  
+
+> τ= 5%
+> τ= 10%
+> τ=10% Oracle: 97
+> τ=5% Oracle: 93
+
+Figure 3: Cost–quality frontiers and cost saving under fixed violation budgets. (a) Router operating points and frontiers (shaded: embedding family; highlighted: Metadata), with stars marking the Oracle at 0% , 5% , and 10% violation. (b) Cost saving at 
+
+τ =5% and τ =10% per router, against the Oracle at the same budgets. 10 −3 10 −2 10 −1 
+
+Per-request cost (USD, log scale) 
+
+0.5 0.6 0.7 0.8 0.9 1.0   
+
+> Reference-quality acceptability
+> V4-Flash (1 ×)V4-Pro (5.6 ×)Qwen3-Coder (5.9 ×)Kimi K2.5 (19.1 ×)GLM 5.1 (27.4 ×)Opus 4.8 (167 ×)167 × cost for
+> +34 pp acceptability
+
+Figure 4: Price does not track capability. Reference-quality acceptability vs. per-request cost (log scale): four models lie on the Pareto frontier, two are dominated (red ×). some is not; the rest are settled in advance, 39 .7% served by 
+
+every candidate and 10 .8% by the reference alone. A router’s choice therefore affects quality only on this contested half, where difficulty in turn governs its two error modes (kNN router at τ =10% ). Under-routing (selecting an unacceptable model) rises with complexity— 5.9% , 10 .3% , 12 .2% across low, medium, and high tiers—concentrating on the hard re-quests a router most needs to catch. Over-routing (an ac-ceptable but costlier-than-necessary model) is the dominant residual: to hold violations at τ , the kNN router over-routes Low (17.2%) Medium (57.0%) High (25.8%) 
+
+Request complexity 
+
+0.0 0.2 0.4 0.6 0.8 1.0 
+
+> Fraction of requests
+> 88 70 43 11 14 510 824 V4-Flash V4-Pro Qwen3-Coder Kimi K2.5 GLM 5.1 Opus 4.8
+
+Figure 5: Within-tier minimal-sufficient-model mix. Share of requests whose minimal-cost acceptable model ( m∗) is each candidate, by complexity tier. The low tier collapses onto V4-Flash ( 88% ); the high tier splits across all six models. on 71% of requests, hedging upward wherever it cannot re-solve difficulty and trading cost for safety. 
+
+## 6 Related Work 
+
+6.1 Code-LLM Evaluation Benchmarks 
+
+Code-LLM evaluation has progressed from function-level generation (HumanEval (Chen et al. 2021), MBPP (Austin et al. 2021), BigCodeBench (Zhuo et al. 2025)) through contamination-aware live benchmarks (Liu et al. 2023; Jain et al. 2025) to repository-level issue resolution (SWE-bench (Jimenez et al. 2024)). These benchmarks measure absolute capability on fixed task sets. CodeRouteBench in-stead targets a deployment question: for a given enterprise request, which model offers the most cost-efficient substitu-tion without quality loss? 
+
+6.2 LLM Routing and Cost-Aware Inference 
+
+Multi-model routing reduces inference cost by selecting among models per query. Representative methods include cascade strategies (Chen, Zaharia, and Zou 2024), quality-aware binary routing (Ding et al. 2024; Ong et al. 2025), and meta-modeling that predicts per-query performance from re-quest features (Šakota, Peyrard, and West 2024). Cascade strategies query models cheap-to-strong and rely on a trained verifier to decide whether each output is acceptable before escalating; their cost–quality trade-off is therefore bounded by that verifier’s accuracy. RouterBench (Hu et al. 2024) and LLMRouterBench (Li et al. 2026) provide large-scale benchmarks covering hundreds of thousands of inference outcomes across diverse models and datasets. Both include code tasks, but only as standardized academic or competition benchmarks graded by pass@k—MBPP in RouterBench, and HumanEval/MBPP/LiveCodeBench/SWE-bench in LLM-RouterBench. Some recent benchmarks move routing into agentic settings and likewise derive sufficiency from execu-tion: TwinRouterBench (Yang et al. 2026) assigns execution-verified target tiers, and CodeRouterBench (Zhou et al. 2026) compares routers by cumulative regret over verified per-task scores. CodeRouteBench differs in three ways. First, CodeR-outeBench routes real enterprise requests carrying code snippets, error logs, and library context, not self-contained problems. Second, because many code tasks (explanation, refactoring, security) have no unique gold answer, it de-fines labels by reference-quality substitutability rather than execution-verified correctness. Third, it assigns a multi-candidate minimal-sufficient label over a graded cost lad-der instead of binary strong/weak routing, matching what a multi-backend serving system must predict. 
+
+6.3 LLM-as-a-Judge and Automatic Evaluation 
+
+LLM-as-a-judge is widely used for response evaluation and model comparison (Zheng et al. 2023), though position bias and self-enhancement remain known concerns. CodeR-outeBench uses a judge not to rank models globally but to decide per-request substitutability. To handle heteroge-neous code tasks, we generate category-level rubrics and apply randomized-slot presentation with human verification to control bias. 
+
+## 7 Limitations and Responsible Release 
+
+CodeRouteBench has two main limitations, and we close with our release stance. First, it derives every label from two design choices: it uses the reference model’s response as the quality anchor rather than an absolute ground truth, and it obtains acceptability from an automatic judge. Including the reference model as a fallback is a routing convention rather than a guarantee of functional correctness. For open-ended requests with no unique gold answer, label quality therefore depends on the reference response and the judge’s verdict. We reduce judge–human disagreement through category-level rubrics and randomized-slot presentation, and we quantify the residual by human verification: agreement reaches κ =0.807 (Section 3.6). Second, both the request distribution and the model pool are specific: the enterprise-origin requests bring realism but limit generalization to other coding contexts, and the routing labels are defined against one fixed set of six models. A different candidate pool would shift the minimal sufficient labels and the achievable savings. Future work can extend coverage to more organizations, development scenarios, and model pools. Finally, because data originates from real enterprise re-quests, all samples undergo LLM-assisted rewriting and anonymization with manual spot-checks. Samples that can-not be safely anonymized or are semantically distorted are removed. We treat privacy protection as risk reduc-tion rather than perfect anonymization and publicly re-lease the full anonymized benchmark (https://huggingface. co/datasets/SangforAI/CodeRouteBench) and code. 
+
+## 8 Conclusion 
+
+We presented CodeRouteBench, a cost-aware routing bench-mark for enterprise coding assistants. Rather than asking which model is strongest, it asks which model each request minimally needs, and formalizes this as reference-quality-constrained minimal sufficient model selection—for each re-quest, choosing the minimal-cost candidate that can substi-tute for a strong reference—over rewritten, anonymized real enterprise requests. Our experiments expose a difficulty frontier: although at least one lower-cost candidate is acceptable for 89 .2% of requests, the minimal sufficient model is barely predictable from request-side features. Using only structured task de-scriptors, the strongest learned router reaches AIQ 0.878 ,exceeding the best static single-model choice ( 0.854 ); the embedding routers span 0.849 –0.866 , and surface heuris-tics fall below the frontier. At a 10% violation budget the strongest learned router saves 46% of reference-model cost, while an offline Oracle permitted the same violation bud-get saves 97% (82% at zero violations). By quantifying both the potential and the present limits of request-side routing, CodeRouteBench turns this gap into a measurable target for deployment-oriented, cost-aware model routing. 
+
+## Acknowledgments 
+
+This work was supported by Sangfor Technologies through the experimental environment and computing resources. Appendix A Formal Definitions and Metrics 
+
+This appendix gives the complete notation, cost formula, and evaluation metric definitions referenced by the main paper. 
+
+A.1 Notation 
+
+Table 2 summarizes the notation used throughout.                                       
+
+> Symbol Meaning
+> xA coding-related user request
+> XA set of coding requests
+> MThe model pool
+> m0The reference model
+> miThe i-th candidate model
+> y0The reference model’s response
+> yiCandidate model mi’s response
+> C(x)The task category assigned to request xrC(x)The category-level rubric for the category of xJThe judge process
+> a⋆i(x)Latent true acceptability of mion xai(x)Judge-estimated acceptability of mion xA(x)The acceptable model set for xc(mi, x )Realized generation cost of mion x
+> ¯ciMean generation cost of mion the training partition
+> m∗(x)The minimal sufficient model (oracle policy) for x
+> ˆm(x)The model selected by a router for xτTolerated quality-violation rate (budget)
+
+Table 2: Main notation. 
+
+A.2 Cost Function 
+
+The inference cost of mi on x is 
+
+c(mi, x ) = pin  
+
+> i
+
+Tin (x) + pout  
+
+> i
+
+Tout (mi, x ) + bi, (5) where pin  
+
+> i
+
+, p out  
+
+> i
+
+are input/output token prices, Tin (x) is the input-token count, Tout (mi, x ) the output-token count, and 
+
+bi an optional fixed per-call cost. The cost function is a con-figurable deployment parameter: if prices change, labels and results can be recomputed. We separate the cost of evaluating a router from the cost estimates it uses to decide . Evaluation charges the realized cost c(mi, x ) of each recorded response. Routing decisions instead use only the model-wise mean cost ¯ci, averaged over the training partition of the corresponding split, so no test-request cost enters a decision. 
+
+A.3 Evaluation Metrics 
+
+AIQ is the only operating-point-independent metric and is therefore the one we use for fair comparison across routers; the remaining decision metrics—Cost-Optimal Rate, cost saving, violation, and over-route—each characterize one de-ployment dimension and are read jointly, none subordinate to another. Positive cost regret and selection entropy are re-ported as per-router behavioral diagnostics in Appendix G (Tables 9 and 10). 
+
+Cost-Optimal Rate. The fraction of requests on which the router selects exactly the minimal sufficient model—the minimal-cost acceptable model: 
+
+CORate = 1
+
+|X|
+
+X
+
+> x∈X
+
+I[ ˆ m(x) = m∗(x)] . (6) This is a strict, cost-exact criterion: selecting an acceptable but costlier model does not count as a hit (it is a preserved-quality over-route), and selecting a cheaper unacceptable model is a violation. The Cost-Optimal Rate alone is there-fore insufficient, and we read it alongside the cost–quality metrics below. 
+
+Cost saving relative to Always Reference: 
+
+Saving = 1 −
+
+P 
+
+> x∈X
+
+c( ˆ m(x), x )
+
+P 
+
+> x∈X
+
+c(m0, x ) . (7) 
+
+Quality violation rate: 
+
+Violation = 1
+
+|X|
+
+X
+
+> x∈X
+
+I[ ˆ m(x) /∈ A(x)] . (8) In enterprise coding assistants, violations carry the steepest deployment cost: routing to an unacceptable model can in-troduce functional errors, debugging failures, or safety risks. 
+
+Over-route rate. An over-route selects an acceptable model that is costlier than the minimal sufficient one. Writing 
+
+ˆc = c( ˆ m(x), x ) and c∗ = c(m∗(x), x ),
+
+OverRoute = 1
+
+|X|
+
+X
+
+> x∈X
+
+I[ ˆ m(x) ∈ A(x) ∧ ˆc > c ∗] . (9) Over-routing does not harm quality but incurs unnecessary additional cost. 
+
+Positive cost regret. A naive regret can go negative when a router picks an unacceptable but lower-cost model, masking violations. We therefore report 
+
+Regret + 
+
+> c
+
+= 1¯cref 
+
+· 1
+
+|X|
+
+X
+
+> x∈X
+
+max(0 , ˆc − c∗) , (10) normalized by the Always-Reference per-request cost ¯cref =
+
+> 1
+> |X|
+
+P 
+
+> x∈X
+
+cref (x) and reported as a percentage; quality fail-ures are captured separately by the violation rate. 
+
+Violation-controlled saving. We also report the maximum saving under a fixed violation budget, 
+
+Saving@Violation ≤ τ (e.g., τ = 5% or 10% ), answer-ing: how much cost can be saved while keeping the violation rate acceptable? 
+
+A.4 Decision Rule and Willingness-to-Pay 
+
+Every learned router except Avengers-Pro is trained only to predict per-candidate acceptability ˆs(mi, x ) ∈ [0 , 1] , with cost entering only at decision time through a willingness-to-pay (WTP) rule that matches RouterBench: 
+
+ˆm(x) = arg max  
+
+> mi∈M
+
+ˆs(mi, x ) · w − ¯ci, (11) where w ≥ 0 is the willingness to pay for one unit of pre-dicted quality and ¯ci is the mean of c(mi, x ) over the training partition of the corresponding split. As w → 0 the rule selects the lowest-estimated-cost model; as w → ∞ the predicted-quality term dominates and the rule selects the model with the highest predicted acceptability, breaking ties toward lower cost. The reference is a constant ˆs ≡ 1 column, so it attains this maximum by construction and is selected only when no cheaper candidate is predicted equally acceptable. Sweeping 
+
+w over a fixed grid traces a router’s cost–quality frontier; the naive arg max i ˆs rule (no cost term) is the w → ∞ endpoint of this sweep. Avengers-Pro is the sole exception: it folds cost into the routing score through a fixed performance/cost mixing weight (Appendix F), exposing no WTP knob and being swept over that weight instead. This rule is the dual of the constrained objective in Eq. (4) of the main text. Replacing the realized cost by its training-partition mean ¯ci and relaxing the per-request violation indi-cator I[mi /∈ A(x)] by the predicted acceptability ˆs(mi, x ),the per-request Lagrangian is ¯ci + λ (1 − ˆs(mi, x )) , whose minimizer over mi equals arg max mi ˆs(mi, x ) · λ − ¯ci. Thus 
+
+w plays the role of the multiplier λ: larger w tightens the violation constraint, and the WTP sweep is a dual path over 
+
+τ .
+
+AIQ. We summarize a router’s cost–quality frontier by the normalized area under its non-decreasing upper enve-lope, following the AIQ (Average Improvement in Quality) of RouterBench (Hu et al. 2024). With ˜q(x) the best quality attainable at normalized cost ≤ x,
+
+AIQ = 
+
+Z 10
+
+˜q(x) dx. (12) Cost is normalized so that x=0 is the cheapest achievable to-tal (the per-request minimum summed over the test set) and 
+
+x=1 the reference total. This differs from RouterBench’s axis in two ways, both deliberate. (i) Normalization: RouterBench normalizes the area over the cost range [cmin , c max ] set by the comparison set, so the scale shifts with whichever routers are compared; we instead anchor to the fixed [min-cost, refer-ence] span, making AIQ comparable across router pools and tables. (ii) Envelope: RouterBench takes the non-decreasing 
+
+convex hull; we take the monotone upper envelope (running maximum of quality over cost), with linear interpolation be-tween adjacent operating points. On our frontiers the two coincide to within 0.002 , so the choice does not affect any reported result. AIQ is operating-point-independent and is our pri-mary cross-router metric. For a tunable router we sweep willingness-to-pay to trace its full frontier and integrate over it. Static and heuristic routers expose no such knob and col-lapse to a single point; for them we build the envelope from that point together with the cheapest and reference anchors. As a reference frontier we include the single-model frontier— the non-decreasing envelope over the individual models, i.e. the best cost–quality any single fixed model attains without routing (the anchor named in Table 1). A router earns its place only by exceeding this single-model AIQ. 
+
+Operating point for scalar metrics. A tunable router has no single saving/violation value; we report its scalar metrics at the WTP point where the violation rate equals the budget τ . Because the grid is discrete, we linearly interpolate between the two bracketing WTP points, which corresponds to a randomized router (a standard construction in ROC and cost-sensitive analysis). All routers are thus compared at the identical quality bar (violation = τ ), removing the unfairness of each router landing on a different violation level. 
+
+Selection entropy. As a behavioral diagnostic we report the normalized Shannon entropy of a router’s model-choice distribution over the test set, SelEntr =
+
+− P 
+
+> i
+
+pi log pi/ log M , where pi is the fraction of requests routed to model i and M is the pool size. SelEntr = 0 means the router always picks one model; 1 means it spreads choices uniformly. Entropy has no preferred direction—it describes selection diversity, not quality. Both diagnostics are reported per router in Appendix G (Tables 9 and 10). 
+
+## B Data Construction, Anonymization, and Excluded Samples 
+
+B.1 Anonymization and Quality Checks 
+
+All raw requests are LLM-assisted rewritten before enter-ing the benchmark. The rewriter removes or replaces user identities, project names, internal service names, credentials, file paths, domains, database fields, business entities, and any other identifying information, while preserving coding-task intent, context structure, error patterns, and engineering constraints. Three checks follow: whether the sample still contains internal identifiers; whether the rewritten request preserves the original task semantics; and whether it still has a clear code-related goal. Samples that cannot be safely anonymized, are semantically distorted, have an unclear task, or have severely insufficient context are removed. The public release contains no raw requests, anonymization mappings, or internal audit records. 
+
+B.2 Invalid and Ambiguous Cases 
+
+A request–response instance is excluded from automatic label construction if any of the following holds: 1. the request is empty, malformed, non-code-related, or fails safety/privacy filtering; 2. the reference model fails to generate a usable response; 3. the candidate response is empty, malformed, or from a failed call; 4. the judge output cannot be parsed into the required schema; 5. the judge output cannot be mapped back to the hidden reference/candidate identities; 6. the request contains residual private information after anonymization; 7. the request is too ambiguous for either automatic judging or human audit to determine reference-quality sufficiency. Excluded samples are kept only for audit statistics and are not used to train or evaluate routers. 
+
+## C Automatic Category and Rubric Annotation 
+
+This appendix specifies the three-stage metadata annotation pipeline summarized in Section 3.3. The pipeline produces interpretable metadata — a coarse taxonomy with a category-level rubric per category, a normalized capability-tag set, and per-request category assignments. It is not a ground-truth classifier: the routing supervision signal remains the mini-mal sufficient model label (Section 2.2), decided downstream from judge outputs and model costs. The metadata anchors rubric-aware judging, supports category- and capability-wise analysis, and provides the structured features for the Meta-data router (Appendix F). 
+
+C.1 Pipeline Overview 
+
+The pipeline runs a single LLM over three independently re-sumable stages. Category discovery uses only a seeded ran-dom sample; realignment runs over the full dataset. Table 3 summarizes each stage’s input and output. 1. Facet extraction. For each sampled request, the LLM extracts a structured facet record instead of a single task-type phrase: primary intent, requested action, software ar-tifact, language/stack, context type, expected output type, required capabilities, risk factors, and ordinal complex-ity/ambiguity. Structured facets ground discovery in what the request actually asks for. 2. Taxonomy, rubric, and capability discovery. Facets are aggregated into a compact frequency summary from which the LLM induces a coarse taxonomy of 10–14 categories and a normalized, deduplicated capability-tag set. Discovery is seeded with a preferred cate-gory list but may adapt it. A naming/stability valida-tor enforces PascalCase names, forbids General* pre-fixes and unrecognized And -combinations, flags near-duplicate names, and bounds category count and size. A sentinel OtherOrAmbiguous category is always guar-anteed so hard-to-classify requests are never force-fitted. Each category is also given a category-level rubric (a small set of checkable dimensions naming the quality aspects a judge should verify for that task type); these rubrics are the judging standard (Appendix E) and are derived from the requests and their category metadata only, without the reference or candidate responses. 3. Full-dataset realignment. Every request is assigned to the fixed taxonomy: one primary category, zero or more secondary categories, capability tags, complexity, ambi-guity, a confidence in [0 , 1] , and an is_mixed_task 
+
+flag. Off-taxonomy primaries are fuzzily snapped to the nearest valid name above a similarity threshold, else set to OtherOrAmbiguous with reduced confidence; off-vocabulary capability tags are snapped or dropped; sec-ondary categories are filtered and de-duplicated against the primary. A validation report aggregates the cat-egory, capability, complexity, and ambiguity distribu-tions and flags quality issues (very small/large cate-gories, a zero OtherOrAmbiguous rate, an excessive low-confidence rate, near-duplicate capability tags), rec-ommending low-confidence and mixed-task samples for manual review. For reproducibility, sampling is seeded and independent of input ordering. 
+
+Algorithm 1 Metadata and rubric annotation Input : requests X; annotation LLM M ; sample limit, batch size, seed 
+
+Output : taxonomy T (with per-category rubrics), capability set P , assignments A 
+
+> 1:
+
+{Stage 1: facet extraction on a seeded sample}  
+
+> 2:
+
+S ← SeededSample (X); F ← ∅  
+
+> 3:
+
+for each batch B in Batches (S) do  
+
+> 4:
+
+F ← F ∪ M. ExtractFacets (B) 
+
+> 5:
+
+end for  
+
+> 6:
+
+{Stage 2: taxonomy, rubric, capability discovery}  
+
+> 7:
+
+sum ← AggregateFacets (F ) 
+
+> 8:
+
+T ← M. DiscoverCategories (sum ) 
+
+> 9:
+
+if ParseFailed (T ) then  
+
+> 10:
+
+T ← PreferredCategories  
+
+> 11:
+
+end if  
+
+> 12:
+
+ensure OtherOrAmbiguous ∈ T 
+
+> 13:
+
+T ← ValidateAndWarn (T ) 
+
+> 14:
+
+P ← NormalizeDedup (M. DiscoverCaps (F, T ))  
+
+> 15:
+
+{Stage 3: full-dataset realignment (fixed T )}  
+
+> 16:
+
+A ← ∅  
+
+> 17:
+
+for each batch B in Batches (X) do  
+
+> 18:
+
+raw ← M. Align (B, T, P ) 
+
+> 19:
+
+for each request x in B do  
+
+> 20:
+
+A[x] ← CleanAssign (raw [x], T, P ) 
+
+> 21:
+
+end for  
+
+> 22:
+
+end for  
+
+> 23:
+
+BuildValidationReport (A, T, P ) 
+
+> 24:
+
+return T, P, A 
+
+C.2 Metadata and Rubric Annotation 
+
+Algorithm 1 gives the full annotation procedure correspond-ing to the three stages of Table 3. 
+
+C.3 Minimal Sufficient Model Labeling 
+
+Given the multi-model responses (Section 3.2) and the ac-ceptability judgments (Section 3.4), the minimal sufficient model label of Section 2.2 is computed by a pure recompu-tation with no additional model calls (Algorithm 2), so it can be re-run under any cost table. Because m0 enters Acc and m∗ minimizes realized cost, a request can have an acceptable low-cost candidate yet still take m∗ = m0 when that candidate’s longer output makes it costlier than the reference; this accounts for the small gap between the 11 .0% reference share and the 10 .8% served by the reference alone (Section 5). The acceptability verdict for each candidate is produced by the pairwise judge (Section 3.4): the judge is asked whether the anonymized candidate response is independently usable relative to the reference along the rubric dimensions, with the reference placed in a randomly chosen slot. 
+
+C.4 Annotation Prompt Structure 
+
+Each prompt pairs a system prompt fixing the role with a user prompt that carries the data under a strict JSON output con-tract; all outputs are parsed by a tolerant extractor that coerces malformed responses into safe defaults instead of failing. We Stage Name Input Output 1 Facet extraction sampled request text per-request intent, action, artifact, stack, context type, expected output, required capabilities, risk factors, complexity, ambiguity 2 Taxonomy, rubric & ca-pability discovery aggregated facet summary 10–14 PascalCase stable categories (incl.     
+
+> OtherOrAmbiguous fallback), each with a category-level rubric; + a normalized, dedupli-cated capability-tag set 3Full-dataset realignment fixed taxonomy + all requests per-request primary/secondary categories, capa-bility tags, complexity, ambiguity, confidence,
+> is_mixed_task
+
+Table 3: The three stages of automatic metadata annotation. 
+
+Algorithm 2 Minimal sufficient model labeling Input : per-model responses Y ; judgments V ; cost c; refer-ence m0; anomaly set Ω
+
+Output : minimal sufficient model label m∗(x) and cost fields  
+
+> 1:
+
+if x ∈ Ω or any verdict in V [x] failed to parse then  
+
+> 2:
+
+return Anomaly (x) 
+
+> 3:
+
+end if  
+
+> 4:
+
+Acc ← { mi : V [x][ mi] acceptable } 
+
+> 5:
+
+if Y [x][ m0] is usable then  
+
+> 6:
+
+Acc ← Acc ∪ { m0} 
+
+> 7:
+
+end if  
+
+> 8:
+
+if Acc = ∅ then  
+
+> 9:
+
+return Anomaly (x) 
+
+> 10:
+
+end if  
+
+> 11:
+
+m∗ ← arg min m∈Acc c(m, x ) {ties: fixed order}  
+
+> 12:
+
+b ← max m c(m, x ); s ← 1 − c(m∗, x )/b  
+
+> 13:
+
+return (m∗, Acc , c (m∗, x ), b, s )
+
+summarize the four prompts below—stage 2 issues two, for taxonomy/rubric discovery and capability normalization— with the verbatim templates (carrying a PROMPT_VERSION 
+
+stamp) released with the code and data. 
+
+• Facet extraction. The system prompt casts the model as an analyst that describes what is asked, never inventing details. The user prompt requests, per request, a JSON object with primary intent, requested action, software ar-tifact, language/stack, context type, expected output type, required-capability tags, risk factors, and ordinal com-plexity/ambiguity. 
+
+• Taxonomy and rubric discovery. Given an ag-gregated facet summary, the model designs 10– 14 PascalCase categories (no General* names, no ad-hoc And -combinations, always including 
+
+OtherOrAmbiguous ), seeded with a preferred set. Each category returns a definition, include/exclude cues, common capabilities, and its category-level rubric — a set of task-specific, checkable dimensions (name + criterion), instructed to avoid purely generic dimensions such as “correctness”/“clarity”/“completeness.” 
+
+• Capability normalization. Given the raw capability tags with frequencies, the model returns one deduplicated snake_case vocabulary, merging synonyms into canon-ical tags. 
+
+• Realignment. Given the fixed taxonomy and capabil-ity set, the model assigns each request exactly one pri-mary category, optional secondary categories, capability tags, complexity, ambiguity, a confidence in [0 , 1] , and an 
+
+is_mixed_task flag, using OtherOrAmbiguous 
+
+rather than force-fitting. 
+
+## D Discovered Taxonomy and Category Statistics 
+
+This appendix reports the coarse taxonomy discovered by the annotation pipeline (Appendix C) on the 2,000 CodeR-outeBench requests. The taxonomy has 14 categories, in-cluding the Other / Ambiguous fallback (Table 4). Cat-egory names in the code artifacts use PascalCase (e.g., 
+
+ProgramComprehension ); the paper displays the read-able form (e.g., Code Comprehension).                                 
+
+> Category #Req. Share Code Generation 367 18.4% Code Comprehension 312 15.6% Bug Fixing 275 13.8% DevOps & CI/CD 208 10.4% Documentation 156 7.8% Runtime Diagnosis 150 7.5% Data & Query Processing 91 4.5% Environment & Dependencies 89 4.5% Test Engineering 87 4.3% Refactoring 85 4.2% System Design 80 4.0% Security & Compliance 50 2.5% Migration & Compatibility 37 1.9% Other / Ambiguous 13 0.7% Total 2000 100%
+
+Table 4: Discovered taxonomy: category, number of requests, and share of the 2,000-request dataset. Categories are ordered by frequency. The low Other / Ambiguous share (0.7%) indicates that the taxonomy covers the request distribution well, with few requests left unclassified. The head of the distribu-tion — comprehension, generation, and bug fixing — re-flects a real enterprise AI-coding workload rather than the function-completion-heavy profile of hand-crafted coding benchmarks. 
+
+D.1 Category Definitions 
+
+Code Comprehension Explaining, classifying, inspecting, reviewing, or reasoning about existing code or configura-tion without primarily changing it. Includes code reviews, behavior explanations, static analysis, and diff summa-rization. 
+
+Code Generation Creating new source code, scripts, com-mands, components, middleware, or functions from re-quirements. The main deliverable is an implementation rather than review, diagnosis, or design. 
+
+Bug Fixing Identifying and correcting defects in code, con-figuration, tests, or scripts where incorrect behavior is al-ready observed or implied. The deliverable is a fix, patch, or corrected code. 
+
+Runtime Diagnosis Investigating observed runtime behav-ior, logs, failures, connectivity issues, or state inconsisten-cies without necessarily requiring a code patch. Includes explaining symptoms, narrowing root causes, and recom-mending diagnostic steps. 
+
+Environment & Dependencies Language runtimes, pack-age dependencies, import paths, build environments, lo-cal setup, or compatibility warnings needed for code to run — environment-specific issues that are not primarily deployment pipelines. 
+
+DevOps & CI/CD Deployment, containers, infrastructure configuration, release workflows, Git operations, CI/CD, or cloud/Kubernetes resources — commands and config-uration for operational delivery. 
+
+Data & Query Processing Querying, transforming, aggre-gating, validating, or persisting data in databases, files, streams, or structured formats. Includes SQL, ORM logic, data-consistency analysis, and reporting scripts. 
+
+Test Engineering Creating, modifying, diagnosing, or planning tests, suites, fixtures, mocks, or test infrastruc-ture, across unit, integration, API, asynchronous, and re-gression testing. 
+
+Refactoring Reorganizing, simplifying, deduplicating, or improving maintainability of existing code while pre-serving behavior — extracting functions, reducing du-plication, improving naming, restructuring logic. 
+
+System Design Designing or restructuring the high-level or-ganization, interfaces, workflows, or integration patterns of a system. Includes planning APIs, module boundaries, and data flows beyond implementation details. 
+
+Security & Compliance Security-sensitive code, authenti-cation, authorization, detection rules, secrets, vulnerabil-ities, abuse prevention, or compliance-oriented review. 
+
+Migration & Compatibility Adapting code or configura-tion across versions, frameworks, APIs, languages, or platforms, including deprecation handling and backward-compatibility constraints. 
+
+Documentation Writing, editing, summarizing, or improv-ing technical prose, Markdown documentation, changel-ogs, reports, or user-facing communication — the deliv-erable is text rather than executable code. 
+
+Other / Ambiguous Requests that do not clearly fit any cat-egory or lack enough information to determine a domi-nant task type. 
+
+D.2 Capability Tags 
+
+The annotation pipeline also induces a normalized, dedupli-cated capability vocabulary of 73 snake_case tags, assigned to requests independently of the primary category (a request carries zero or more tags). Tags span programming languages (e.g., python_programming , go_programming ,
+
+typescript_programming ), reasoning skills (e.g., 
+
+root_cause_analysis , edge_case_reasoning ,
+
+concurrency_reasoning ), and engineering activi-ties (e.g., containerization , test_automation ,
+
+schema_design ). Table 5 lists the 20 most frequent tags; the full vocabulary ships with the release. 
+
+D.3 Category Rubric Examples 
+
+Each category carries a rubric of task-specific, checkable dimensions that the judge applies to every request of that category. Two examples: 
+
+Bug Fixing. 
+
+• root cause is correctly identified; 
+
+• fix is minimal and preserves intended behavior; 
+
+• edge cases and error paths are handled; 
+
+• patch matches the language and project conventions. 
+
+Security & Compliance. 
+
+• security properties and trust boundaries are explicit; 
+
+• common attack paths are considered; 
+
+• secret handling and error responses are safe; 
+
+• recommendations are practical and not security theater. 
+
+## E Substitutability Judging Protocol 
+
+E.1 Judge Input, Output, and Protocol 
+
+For each candidate response, the judge receives the request text, the category-level rubric dimensions of the request’s category (Appendix C), and an anonymized pair of the refer-ence and candidate responses. It decides not which response is “better,” but whether the candidate is independently us-able at the reference’s quality level for the same task. The structured verdict is summarized in Table 6. Each candidate is judged once, with the reference placed in a randomly chosen slot ( ≈50/50 across the dataset) so that neither slot systematically holds the reference, and the judge is not told which slot is which. The acceptable field is exactly the candidate acceptability label ai(x) of Section 2.1, consumed by Algorithm 2. If the verdict fails to parse, the pair is marked parse_failed and routed to the invalid set (Appendix B). Tag # Tag #                              
+
+> python_programming 479 backend_development 255
+> configuration_reasoning 463 database_reasoning 250
+> error_handling 403 go_programming 242
+> code_generation 387 runtime_error_diagnosis 240
+> command_line_usage 379 containerization 230
+> code_review 304 architecture_reasoning 228
+> program_comprehension 300 file_system_operations 226
+> technical_communication 299 api_contract_reasoning 221
+> validation_logic 289 api_usage 219
+> root_cause_analysis 269 frontend_development 208
+
+Table 5: The 20 most frequent capability tags (of 73), with the number of requests carrying each.          
+
+> Field Meaning
+> acceptable true /false : candidate reaches ref-erence quality
+> quality_gap none /small /large : severity of the shortfall
+> dimensions per rubric dimension: sufficient, in-sufficient, or not-applicable
+> reason short justification (for audit)
+
+Table 6: Judge output schema (substitutability judging). 
+
+E.2 Judge Prompt Structure 
+
+We summarize the judge prompt rather than reproduce it in full; the verbatim templates are released with the code and data. The system prompt casts the judge as an evaluator that decides whether a target response is independently usable 
+
+for the user’s task, explicitly without inferring model iden-tity, strength, or source from the response label or writing style. The user prompt provides: the original request; the re-quest’s category and rubric dimensions (Appendix C); the two anonymized responses (A and B) with the target one named; and instructions to (i) judge only the target, (ii) treat the A/B positions as arbitrary, and (iii) decide usability rather than which response is “better.” The prompt enumerates explicit acceptance and rejection criteria. A target is acceptable if it correctly addresses the main request, gives enough actionable information, satis-fies the task-relevant dimensions, and has no critical fac-tual, reasoning, code, safety, or instruction-following er-ror. It is unacceptable if it fails the core request, gives code/commands/guidance that would not work, omits re-quired information, contains a serious hallucination or un-safe instruction, or is too vague to act on. The prompt fur-ther instructs the judge not to penalize a target merely for being shorter, less polished, or stylistically different while still completing the task, and gives a specific rule for im-plementation/configuration tasks: a central API, config field, CLI flag, or setting that is likely nonexistent or unrunnable marks that dimension insufficient and the response unaccept-able, whereas a replaceable example or placeholder keeps it acceptable with a small quality gap. The judge returns the structured verdict of Table 6.               
+
+> Model Input Output DeepSeek V4-Flash 0.09 0.18 DeepSeek V4-Pro 0.435 0.87 Qwen3-Coder 0.22 1.80 Kimi K2.5 0.375 2.025 GLM 5.1 0.966 3.036 Claude Opus 4.8 (ref.) 5.00 25.00
+
+Table 7: Model pool and published token prices (USD per 1M tokens). 
+
+## F Implementation Details 
+
+F.1 Model Pool and Pricing 
+
+Model pool. Five candidate models—DeepSeek V4-Flash, DeepSeek V4-Pro, Qwen3-Coder, Kimi K2.5, and GLM 5.1, in ascending order of mean per-request cost—and one refer-ence model, Claude Opus 4.8. Per-token input/output prices are listed in Table 7; there is no fixed per-call cost. Per-request costs are recomputed from logged token counts. The judge that produces the acceptability labels, and the LLM driving the automatic category, rubric, and metadata annotation (Ap-pendix C), is GPT-5.5—held separate from the routed pool, so no candidate ever evaluates its own response. 
+
+F.2 Response Collection and Splits 
+
+Response collection. All six models answer each request under one shared system prompt and a single fixed generation configuration; the verbatim prompt and configuration are released with the code and data. 
+
+Splits and variance. Each result is the mean ± standard deviation over five independent 70/30 train/test splits, each stratified by request category and drawn with a fixed seed (137, 419, 727, 1013, 2029). Hyperparameters are each method’s published defaults; no validation set is held out. 
+
+F.3 Information Visibility 
+
+Information visibility. Table 8 summarizes what is acces-sible at each stage: benchmark construction sees everything, but a front-end router at test time sees only the request text (and the text-derived structured metadata), never candidate outputs, judge signals, or labels. Information Constr. Train Test Request text Yes Yes Yes Structured metadata † Yes Yes Yes Reference response Yes No No Candidate responses Yes No No Category-level rubric Yes No No Judge outputs Yes No No Acceptability labels Yes No No Min. sufficient label Yes Yes No Acceptable model set Yes No No Model cost table Yes Yes Yes  
+
+> †Optional Metadata-router input, derived from the request text by the phase-1 classifier (Appendix C); as a function of the request text it is reproducible at test time with no label leakage.
+
+Table 8: Information available at each stage. Constr.: bench-mark construction; Train: router training; Test: router testing. 
+
+F.4 Routers and Decision Layer 
+
+Embeddings. Front-end routers use all-MiniLM-L6-v2 
+
+(384-d) (Wang et al. 2020) sentence embeddings of the request text; EmbedLLM-MF keeps the original matrix-factorization design but encodes prompts with 
+
+e5-base-v2 (768-d) (Wang et al. 2022) in place of the GTE-Qwen2-7B encoder (3584-d) used in the LLMRouter-Bench implementation. 
+
+Feature-extraction accounting. Reported routing costs cover only downstream model invocations. The precomputed cost and latency of either feature extractor—request embed-ding or metadata annotation—are excluded, because this ex-periment compares their routing signal rather than end-to-end serving economics. 
+
+Router hyperparameters (defaults). Embedding-kNN: 
+
+k = 10 , cosine. Embedding-Ridge: α = 1 .0. Metadata: per-candidate Ridge ( α = 1 .0), identical to Embedding-Ridge but with one-hot structured metadata features (self-contained flag, complexity, and task category; derived from the request text in phase 1) in place of the neural embedding. Embedding-MLP: two hidden layers of 100, early stopping. C-RoBERTa cluster: K = 3 K-means. Avengers-Pro: K = 32 clusters, top-k = 1 , β = 9 .0, performance/cost weights 0.7/0.3.EmbedLLM-MF: embedding dim 1024, noise α = 0 .05 ,512 epochs, learning rate 10 −4, Adam with weight decay 
+
+10 −5; a per-class inverse-frequency weighting is added to the cross-entropy because acceptability is class-imbalanced on this dataset. 
+
+Decision layer. The willingness-to-pay grid is 22 points spanning [10 −3, 10 4], densest in the elbow region [0 .05 , 10] 
+
+where the trade-off is resolved. Scalar metrics are reported at the interpolated operating point with violation rate τ (Ap-pendix A.4); the main table uses τ = 10% and we addition-ally report τ = 5% . Cascading is billed for every model tried in cost-ascending order up to and including the first accept-able one. Avengers-Pro has no willingness-to-pay parameter; we trace its frontier by sweeping the (performance, cost) mix-ing weight (performance 1 − α, cost α) over α ∈ [0 , 1] on the same normalized plane, then read its scalar metrics at τ and its AIQ from that swept frontier as for every other tunable router. 
+
+F.5 Computing Infrastructure 
+
+All routing experiments run on CPU; no GPU is re-quired. Candidate and reference responses are collected through provider inference APIs, and request embeddings (all-MiniLM-L6-v2 , e5-base-v2 ) are precomputed once and cached, so no transformer inference runs during routing. The routers are lightweight scikit-learn learners plus a small PyTorch matrix-factorization model (EmbedLLM-MF), trained on CPU in minutes and fitting comfortably in a few GB of RAM. Experiments were run on an Intel Xeon Platinum 8468V server under Ubuntu 24.04.4 LTS, using Python 3.12.3, numpy 2.5.1, scipy 1.18.0, scikit-learn 1.9.0, sentence-transformers 5.6.0, and PyTorch 2.13.0. 
+
+## G Complete Results and Analysis 
+
+G.1 Full Metrics at Both Budgets 
+
+We split the complete metric set by whether a method ex-poses a budget knob. Table 9 covers the budget-independent methods—static baselines, the router-free single-model an-chor, heuristic routers, and the Oracle upper bounds— each at its single intrinsic operating point. Table 10 covers the tunable learned routers at both budgets, τ =10% and 
+
+τ =5% . Tightening the budget reduces Metadata’s saving from 46 .09% to 28 .06% and pushes more requests back to the reference model: over-route rate and positive cost regret rise, and selection entropy falls as choices concentrate on fewer models. Fixed-budget router values are interpolated from the two bracketing test-sweep points, not measured at a vali-dated deployment threshold. At 0% , 5% , and 10% violation budgets the full-information Oracle saves 82 .24% , 93 .39% ,and 96 .99% , respectively. No test-request cost is used for a front-end decision. AIQ is operating-point-independent and reported once per method. 
+
+G.2 Per-Category Routing Decisions 
+
+Beyond the aggregate metrics, we examine where each router’s selections diverge from the Oracle, category by cate-gory (Figure 6), and how saving and violation stratify by cate-gory and complexity (Figure 7). Category-level savings pool to the headline value under reference-cost weights, whereas category violation rates pool under request counts. The variance is substantial. Security and compliance, de-pendency/environment setup, and runtime diagnostics are the most downgradable —the cheapest model is minimal-sufficient for 83 –88% of their requests—because these tasks are often pattern-matched or localized. Conversely, refac-toring, data/query processing, and test engineering retain the largest reference-model share ( 15 –24% ): they more of-ten demand whole-repository consistency or subtle behavior preservation that only the strongest model reliably delivers. This heterogeneity implies that a single global routing thresh-old cannot serve all request types effectively. 
+
+G.3 Stratified Saving and Violation 
+
+Figure 7 resolves the aggregate saving and violation of Table 10 into a category ×method grid (left) and a 0 25 50 75 100 
+
+Share of requests routed to each model (%) 
+
+Refactoring (85) Data & Query Processing (91) Test Engineering (87) Documentation (156) Code Generation (367) Bug Fixing (275) Code Comprehension (312) DevOps & CI/CD (208) Migration & Compatibility (37) ∗
+
+Other / Ambiguous (13) ∗
+
+System Design (80) Runtime Diagnosis (150) Security & Compliance (50) Environment & Dependencies (89) 
+
+> Oracle kNN Metadata Oracle kNN Metadata Oracle kNN Metadata Oracle kNN Metadata Oracle kNN Metadata Oracle kNN Metadata Oracle kNN Metadata Oracle kNN Metadata Oracle kNN Metadata Oracle kNN Metadata Oracle kNN Metadata Oracle kNN Metadata Oracle kNN Metadata Oracle kNN Metadata
+
+V4-Flash V4-Pro Qwen3-Coder Kimi K2.5 GLM 5.1 Opus 4.8 Under-route Excess Ref. 
+
+25 0 25 50 Under-route | Excess Ref. (%) Figure 6: Per-category routing decisions, Oracle vs. two routers. Per category, three stacked bars share one Oracle reference: the Oracle minimal-sufficient-model distribution over the six models, the kNN router, and the Metadata (Ridge) router, both interpolated at the τ =10% operating point and averaged over the five stratified test splits. Categories are sorted by Oracle reference share (hardest-to-route on top); starred categories ( n < 50 ) are descriptive only. The right column shows each router’s two error directions: under-route (orange, left) is the violation rate—requests sent to an unacceptable model; excess Ref. (red, right) is router minus Oracle reference share—over-hedging to the reference. Oracle has neither by construction. CO Rate ↑ Saving ↑ Viol. ↓ Over ↓ Reg + ↓ SelEntr AIQ ↑
+
+Reference upper bounds (zero violations) 
+
+Oracle 1.00 .82 .00 .00 0.0 .63 .972 ±.004 
+
+Oracle-cascade .96 .74 .00 .33 8.0 .61 .958 ±.006 
+
+Static baselines (intrinsic operating point) 
+
+Always Reference .11 .00 .00 .89 82.2 .00 .836 ±.009 
+
+Always Min-Cost .67 .99 .33 .00 0.0 .00 .836 ±.009 
+
+Random .17 .78 .27 .56 17.1 1.00 .829 ±.009 
+
+Router-free anchor 
+
+Single-model frontier — — — — — — .854 ±.008 
+
+Heuristic routers (intrinsic operating point) 
+
+Length-based .24 .94 .33 .43 3.5 .86 .827 ±.010 
+
+Keyword .28 .93 .30 .42 4.2 .76 .839 ±.014 
+
+Table 9: Budget-independent methods (mean ±sample std over 5 stratified splits; std shown for AIQ): none exposes a willingness-to-pay knob, so a stricter budget leaves them unchanged. Single-model frontier is an anchor a router must beat, not a runnable router. Reg + is positive cost regret as a percentage of mean reference cost; SelEntr is normalized selection entropy (Appendix A). 
+
+τ =10% τ =5% 
+
+CO Save Viol Over Reg + SelE CO Save Viol Over Reg + SelE AIQ ↑
+
+Metadata (Ridge) .17 .46 .10 .73 38.7 .79 .14 .28 .05 .81 55.7 .64 .878 ±.003 
+
+Embedding (MLP) .15 .38 .10 .75 47.6 .71 .13 .22 .05 .82 61.7 .55 .857 ±.011 
+
+Embedding (kNN) .19 .41 .10 .71 45.9 .80 .17 .23 .05 .78 61.7 .57 .859 ±.009 
+
+Embedding (Ridge) .17 .38 .10 .73 47.1 .80 .15 .22 .05 .80 61.9 .60 .856 ±.007 
+
+Embedding (GBDT) .15 .44 .10 .75 42.2 .78 .13 .24 .05 .82 59.7 .57 .866 ±.010 
+
+C-RoBERTa cluster .10 .38 .10 .80 49.3 .34 .11 .20 .05 .84 64.2 .23 .860 ±.006 
+
+EmbedLLM-MF .42 .37 .10 .48 48.9 .40 .30 .21 .05 .65 62.1 .39 .849 ±.010 
+
+Avengers-Pro † .12 .35 .10 .78 52.0 .66 .12 .19 .05 .83 65.1 .44 [.851] ±.007  
+
+> †
+
+Avengers-Pro sweeps a mixing weight rather than a willingness-to-pay knob, so its AIQ (bracketed) is not strictly comparable. 
+
+Table 10: Tunable learned routers at both budgets (mean ±sample std over 5 stratified splits; std shown for AIQ). Each router sweeps its willingness-to-pay parameter to violation =τ , so Violation equals τ by construction, and the decision columns are interpolated on each test frontier at τ ; AIQ is reported once. Reg + and SelEntr as in Table 9. The τ =10% decision columns are the learned-router block of Table 1. 
+
+Fitter Metadata input Embedding input Ridge .878 .856 GBDT .876 .866 kNN .867 .859 MLP .875 .857 
+
+Table 11: AIQ by input and fitter (mean over five splits). complexity ×method grid (right). Rows follow the Oracle-reference order of Figure 6. Two gradients dominate: cost saving falls as the Oracle reference share rises, and violation climbs steeply with complexity—confirming that the hard, reference-demanding requests are exactly where routers err. 
+
+G.4 Metadata Input Across Fitters 
+
+We fit the structured metadata input with each of the four function classes used for the embedding routers (Table 11); every fitter slightly exceeds its embedding-input counterpart. 
+
+G.5 Semantic Probing and Neighbor-Label Divergence 
+
+Semantic probing (Section 5.3). To test whether request semantics carry task-category structure, we train an SVM (RBF kernel, C=10 ) on the frozen, standardized e5 request embedding to predict the request category, under the same 70/30 stratified split as the main experiments, averaged over the five split seeds and compared to a most-frequent-class majority baseline. The classifier attains 0.600 ± 0.020 ac-curacy against a 0.184 baseline; that this signal does not translate into routing gains is shown by the front-end routers in Table 1. 
+
+Neighbor-label divergence (Section 5.3). To test whether semantic proximity narrows model demand, we measure how the minimal sufficient model varies within a request’s seman-tic neighborhood. For each request we retrieve its 20 nearest neighbors by cosine similarity in the frozen embedding space and compute the Shannon entropy (in bits) of their minimal-sufficient-model labels; we report the mean over all 2,000 
+
+requests. Neighborhoods carry 1.44 bits of label entropy on the 384 -dimensional MiniLM embedding and 1.47 bits on Metadata MLP kNN Ridge GBDT C-RoBERTa EmbedLLM-MF 
+
+> Refactoring (85) Data & Query Processing (91) Test Engineering (87) Documentation (156) Code Generation (367) Bug Fixing (275) Code Comprehension (312) DevOps & CI/CD (208) Migration & Compatibility (37) ∗
+> Other / Ambiguous (13) ∗
+> System Design (80) Runtime Diagnosis (150) Security & Compliance (50) Environment & Dependencies (89)
+> 22
+> 9
+> 34
+> 18
+> 34
+> 20
+> 34
+> 23
+> 41
+> 20
+> 35
+> 15
+> 25
+> 9
+> 26
+> 8
+> 34
+> 11
+> 32
+> 11
+> 42
+> 14
+> 39
+> 11
+> 39
+> 13
+> 26
+> 12
+> 29
+> 10
+> 27
+> 13
+> 23
+> 10
+> 20
+> 9
+> 31
+> 11
+> 39
+> 15
+> 20
+> 11
+> 26
+> 9
+> 18
+> 4
+> 23
+> 8
+> 25
+> 8
+> 28
+> 7
+> 17
+> 7
+> 13
+> 4
+> 33
+> 9
+> 23
+> 7
+> 30
+> 10
+> 22
+> 6
+> 33
+> 9
+> 35
+> 11
+> 22
+> 9
+> 51
+> 9
+> 59
+> 15
+> 49
+> 10
+> 58
+> 16
+> 59
+> 11
+> 48
+> 12
+> 63
+> 19
+> 69
+> 11
+> 51
+> 11
+> 56
+> 8
+> 46
+> 7
+> 53
+> 10
+> 39
+> 7
+> 48
+> 8
+> 39
+> 9
+> 42
+> 12
+> 55
+> 15
+> 39
+> 12
+> 51
+> 12
+> 45
+> 11
+> 45
+> 10
+> 47
+> 3
+> 63
+> 17
+> 57
+> 19
+> 51
+> 13
+> 47
+> 12
+> 52
+> 13
+> 59
+> 22
+> 51
+> 21
+> 40
+> 11
+> 63
+> 10
+> 49
+> 15
+> 47
+> 8
+> 36
+> 6
+> 24
+> 10
+> 75
+> 21
+> 24
+> 2
+> 28
+> 5
+> 33
+> 2
+> 29
+> 4
+> 20
+> 4
+> 12
+> 3
+> 70
+> 10
+> 68
+> 12
+> 62
+> 5
+> 64
+> 12
+> 71
+> 9
+> 54
+> 10
+> 81
+> 11
+> 72
+> 8
+> 49
+> 6
+> 43
+> 3
+> 51
+> 5
+> 60
+> 6
+> 39
+> 7
+> 44
+> 3
+> 80
+> 13
+> 60
+> 5
+> 70
+> 9
+> 71
+> 6
+> 71
+> 9
+> 62
+> 10
+> 85
+> 9
+
+(a) Saving / Violation by category × method (%) 
+
+> Metadata MLP kNN Ridge GBDT C-RoBERTa EmbedLLM-MF
+
+Low (344) Medium (1140) High (516)                   
+
+> 676664814 11 10 11 11 10 10 411 12 11 11 14 11
+
+(b) Violation by complexity × method (%) 
+
+> 030 60 90
+> Cost saving (%)
+> 010 20 30
+> Violation rate (%)
+
+τFigure 7: Stratified saving and violation by method. the higher-capacity 768 -dimensional e5 embedding, against a 
+
+1.66 -bit global marginal—so semantic neighbors span nearly the full demand distribution regardless of encoder. 
+
+G.6 Truncation Robustness 
+
+Encoding the request text (Section 5.3). We probe two axes governing how the request text is encoded: the positional al-location of a fixed token budget and the choice of encoder. Holding the budget at 256 tokens, we vary the allocation among head, tail, and an even split across both ends; across both the MiniLM ( 384 -d) and e5 ( 768 -d) encoders the allo-cation perturbs AIQ by at most about one standard deviation with no consistent direction (Table 12), and extending the e5 budget to its native 512 tokens changes no cell by more than 
+
+0.008 . The change that does register comes from the encoder: under the shared 256 -token budget e5 raises Ridge AIQ from 
+
+0.856 –0.862 to 0.869 –0.871 , narrowing the gap to the meta-data router (Table 1). Within the range we probe, embedding-router AIQ reflects the encoder’s learned representation more than the quantity or positional coverage of the encoded re-quest text; the lower AIQ of EmbedLLM-MF ( 0.849 , Ta-ble 10) likewise follows from its matrix-factorization head rather than the e5 encoder it employs. 
+
+Head Tail Split 
+
+MiniLM ( 384 -d), 256 -token budget 
+
+Ridge .856 ±.007 .860 ±.009 .862 ±.005 
+
+kNN .859 ±.009 .859 ±.006 .863 ±.007 
+
+MLP .857 ±.011 .869 ±.008 .866 ±.006 
+
+GBDT .866 ±.010 .866 ±.004 .869 ±.008 
+
+e5 ( 768 -d), 256 -token budget 
+
+Ridge .869 ±.007 .871 ±.008 .871 ±.008 
+
+kNN .866 ±.010 .871 ±.007 .866 ±.008 
+
+MLP .867 ±.008 .866 ±.009 .866 ±.006 
+
+GBDT .871 ±.006 .869 ±.009 .870 ±.003 
+
+e5 ( 768 -d), 512 -token budget 
+
+Ridge .871 ±.006 .871 ±.006 .871 ±.005 
+
+kNN .865 ±.008 .863 ±.005 .865 ±.006 
+
+MLP .869 ±.007 .865 ±.007 .870 ±.008 
+
+GBDT .873 ±.009 .870 ±.007 .875 ±.005 
+
+Table 12: Embedding-router AIQ across encoder, token bud-get, and allocation (mean ±sample std over 5 stratified splits). 
+
+## References 
+
+Austin, J.; Odena, A.; Nye, M. I.; Bosma, M.; Michalewski, H.; Dohan, D.; Jiang, E.; Cai, C. J.; Terry, M.; Le, Q. V.; and Sutton, C. 2021. Program Synthesis with Large Language Models. arXiv:2108.07732. Chen, L.; Zaharia, M.; and Zou, J. 2024. FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance. Transactions on Machine Learning Research (TMLR) .Chen, M.; Tworek, J.; Jun, H.; Yuan, Q.; Pinto, H. P. d. O.; Kaplan, J.; Edwards, H.; Burda, Y.; Joseph, N.; Brockman, G.; et al. 2021. Evaluating Large Language Models Trained on Code. arXiv:2107.03374. Ding, D.; Mallick, A.; Wang, C.; Sim, R.; Mukherjee, S.; Rühle, V.; Lakshmanan, L. V. S.; and Awadallah, A. H. 2024. Hybrid LLM: Cost-Efficient and Quality-Aware Query Rout-ing. In International Conference on Learning Representa-tions (ICLR) .Hendrycks, D.; Basart, S.; Kadavath, S.; Mazeika, M.; Arora, A.; Guo, E.; Burns, C.; Puranik, S.; He, H.; Song, D.; and Steinhardt, J. 2021. Measuring Coding Challenge Compe-tence With APPS. In Advances in Neural Information Pro-cessing Systems (NeurIPS) .Hu, Q. J.; Bieker, J.; Li, X.; Jiang, N.; Keigwin, B.; Ranganath, G.; Keutzer, K.; and Upadhyay, S. K. 2024. RouterBench: A Benchmark for Multi-LLM Routing Sys-tem. arXiv:2403.12031. Huang, Z.; Ling, G.; Lin, Y.; Chen, Y.; Zhong, S.; Wu, H.; and Lin, L. 2025. RouterEval: A Comprehensive Benchmark for Routing LLMs to Explore Model-level Scaling Up in LLMs. In Findings of the Association for Computational Linguistics: EMNLP .Jain, N.; Han, K.; Gu, A.; Li, W.-D.; Yan, F.; Zhang, T.; Wang, S.; Solar-Lezama, A.; Sen, K.; and Stoica, I. 2025. LiveCodeBench: Holistic and Contamination Free Evalua-tion of Large Language Models for Code. In International Conference on Learning Representations (ICLR) .Jimenez, C. E.; Yang, J.; Wettig, A.; Yao, S.; Pei, K.; Press, O.; and Narasimhan, K. R. 2024. SWE-bench: Can Language Models Resolve Real-world Github Issues? In International Conference on Learning Representations (ICLR) .Li, H.; Zhang, Y.; Guo, Z.; Wang, C.; Tang, S.; Zhang, Q.; Chen, Y.; Qi, B.; Ye, P.; Bai, L.; Wang, Z.; and Hu, S. 2026. LLMRouterBench: A Massive Benchmark and Unified Framework for LLM Routing. In Findings of the Association for Computational Linguistics: ACL .Liu, J.; Xia, C. S.; Wang, Y.; and Zhang, L. 2023. Is Your Code Generated by ChatGPT Really Correct? Rigor-ous Evaluation of Large Language Models for Code Genera-tion. In Advances in Neural Information Processing Systems (NeurIPS) .Ong, I.; Almahairi, A.; Wu, V.; Chiang, W.-L.; Wu, T.; Gon-zalez, J. E.; Kadous, M. W.; and Stoica, I. 2025. RouteLLM: Learning to Route LLMs from Preference Data. In Interna-tional Conference on Learning Representations (ICLR) .Reimers, N.; and Gurevych, I. 2019. Sentence-BERT: Sen-tence Embeddings using Siamese BERT-Networks. In Pro-ceedings of the 2019 Conference on Empirical Methods in Natural Language Processing (EMNLP) .Šakota, M.; Peyrard, M.; and West, R. 2024. Fly-Swat or Cannon? Cost-Effective Language Model Choice via Meta-Modeling. In Proceedings of the ACM International Confer-ence on Web Search and Data Mining (WSDM) .Wang, L.; Yang, N.; Huang, X.; Jiao, B.; Yang, L.; Jiang, D.; Majumder, R.; and Wei, F. 2022. Text Em-beddings by Weakly-Supervised Contrastive Pre-training. arXiv:2212.03533. Wang, W.; Wei, F.; Dong, L.; Bao, H.; Yang, N.; and Zhou, M. 2020. MiniLM: Deep Self-Attention Distillation for Task-Agnostic Compression of Pre-Trained Transformers. In Ad-vances in Neural Information Processing Systems (NeurIPS) .Yang, P.; Chen, W.; Yang, T.; Feng, P.; Xing, J.; Guo, W.; Yao, Y.; Han, Y.; Li, H.; Wang, X.; Gao, Y.; Wang, Z.; Xiao, J.; Yang, A.; Tian, L.; Ai, L.; Yang, E.; and Shi, T. 2026. TwinRouterBench: Fast Static and Live Dynamic Evaluation for Realistic Agentic LLM Routing. arXiv:2605.18859. Zhang, Y.; Li, H.; Chen, J.; Zhang, H.; Ye, P.; Bai, L.; and Hu, S. 2025. Beyond GPT-5: Making LLMs Cheaper and Better via Performance-Efficiency Optimized Routing. In 
+
+Distributed AI (DAI) Conference .Zheng, L.; Chiang, W.-L.; Sheng, Y.; Zhuang, S.; Wu, Z.; Zhuang, Y.; Lin, Z.; Li, Z.; Li, D.; Xing, E. P.; Zhang, H.; Gonzalez, J. E.; and Stoica, I. 2023. Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena. In Advances in Neural Information Processing Systems (NeurIPS) .Zhou, P.; Tang, Z.; Ma, Y.; Tang, J.; Han, Y.; Wan, Z.; Meng, F.; Wang, W.; Zhuang, B.; Zhao, W.; and You, Y. 2026. Agent-as-a-Router: Agentic Model Routing for Cod-ing Tasks. arXiv:2606.22902. Zhuang, R.; Wu, T.; Wen, Z.; Li, A.; Jiao, J.; and Ram-chandran, K. 2025. EmbedLLM: Learning Compact Rep-resentations of Large Language Models. In International Conference on Learning Representations (ICLR) .Zhuo, T. Y.; Vu, M. C.; Chim, J.; Hu, H.; Yu, W.; Widyasari, R.; Yusuf, I. N. B.; Zhan, H.; He, J.; Paul, I.; Brunner, S.; Gong, C.; Hoang, J.; Zebaze, A. R.; Hong, X.; Li, W.-D.; Kaddour, J.; Xu, M.; Zhang, Z.; Yadav, P.; Jain, N.; Gu, A.; Cheng, Z.; Liu, J.; Liu, Q.; Wang, Z.; Hui, B.; Muennighoff, N.; Lo, D.; Fried, D.; Du, X.; de Vries, H.; and Von Werra, L. 2025. BigCodeBench: Benchmarking Code Generation with Diverse Function Calls and Complex Instructions. In Inter-national Conference on Learning Representations (ICLR) .

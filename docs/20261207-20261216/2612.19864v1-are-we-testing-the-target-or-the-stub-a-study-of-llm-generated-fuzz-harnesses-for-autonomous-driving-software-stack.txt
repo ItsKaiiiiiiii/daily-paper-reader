@@ -1,0 +1,642 @@
+Title: Are We Testing the Target or the Stub? A Study of LLM-Generated Fuzz Harnesses for Autonomous Driving Software Stack
+
+URL Source: https://arxiv.org/pdf/2612.19864v1
+
+Published Time: Tue, 15 Dec 2026 02:12:52 GMT
+
+Number of Pages: 12
+
+Markdown Content:
+# Are We Testing the Target or the Stub? A Study of LLM-Generated Fuzz Harnesses for Autonomous Driving Software Stack 
+
+Md. Wasiul Haque 
+
+Dept. of Civil, Construction & Environmental Engineering The University of Alabama 
+
+Tuscaloosa, AL, USA mhaque16@crimson.ua.edu 
+
+Sagar Dasgupta 
+
+Dept. of Civil, Construction & Environmental Engineering The University of Alabama 
+
+Tuscaloosa, AL, USA sdasgupta@ua.edu 
+
+Mizanur Rahman 
+
+Dept. of Civil, Construction & Environmental Engineering The University of Alabama 
+
+Tuscaloosa, AL, USA mizan.rahman@ua.edu 
+
+Md Rayhanur Rahman 
+
+Dept. of Computer Science The University of Alabama 
+
+Tuscaloosa, AL, USA mrahman87@ua.edu 
+
+Abstract —Fuzz testing relies on harnesses that connect gener-ated inputs to the software under test. Large language models (LLMs) increasingly automate harness generation and compiler-guided repair, but successful compilation does not guarantee that the resulting harness exercises its intended target. Repairs may satisfy build requirements while introducing incomplete artifacts or substituting locally defined code for the original implemen-tation. These failures raise a fundamental question about target fidelity: whether generated harnesses preserve and exercise the software they are intended to test. To address this challenge, we introduce F ID AGENT , a target-fidelity-centered framework for systematically evaluating agentic fuzz-testing workflows. The framework combines harness generation and repair with an independent, multi-level assessment that traces artifacts from source code through compilation, binary provenance, runtime execution, and crash attribution. We demonstrate F ID AGENT 
+
+through a case study of Autoware, an integrated autonomous-driving software stack, evaluating 2,960 harnesses generated for 740 prioritized code sites using two open-weight LLMs with and without static-analysis context. Although compiler-guided repair substantially improves compilation success, our analysis reveals recurring failures where compilation accepts artifacts unsuitable for fuzzing, and repairs increasingly introduce local substitutes for target implementations. Binary and runtime assessment further exposes the gap between build success and actual target execution, with only one of 652 fuzzed harnesses reaching its designated target-file code under the evaluated linking configuration. These findings demonstrate the importance of evaluating target fidelity independently of conventional build and fuzzing metrics. F ID AGENT provides a systematic basis for 
+
+This research was supported by the National Center for Transportation Cy-bersecurity and Resiliency (TraCR) (a U.S. Department of Transportation Na-tional University Transportation Center) headquartered at Clemson University, Clemson, South Carolina, USA (Award # 69A3552344812, 69A3552348317) and National Science Foundation (NSF) (Award # 2340456). Any opinions, findings, conclusions, and recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of funding agencies, and the U.S. Government assumes no liability for the contents or use thereof. 
+
+identifying misleading testing outcomes and developing stronger acceptance criteria for agentic software testing workflows. 
+
+Index Terms —Agentic Software Engineering, Large Language Models, Fuzz Harness Generation, Compiler-Guided Repair, Target Fidelity, Autonomous Driving Software 
+
+I. I NTRODUCTION 
+
+A fuzz harness can compile, link, and execute without ever exercising the software it was generated to test. This possibility is particularly important for agentic software engineering, where large language models (LLMs) increasingly generate code and revise it in response to feedback from development tools. LLMs have already been applied to test-program, test-input, and fuzz-driver generation [1]–[5]. Agentic workflows extend this approach by incorporating tool observations into iterative actions: an LLM produces an artifact, a tool reports a failure, and the model attempts a correction [6]–[8]. For fuzz-harness generation, the compiler offers an inexpensive and readily available source of such feedback. This distinction motivates the central question of this paper: when compiler-guided repair succeeds, are we testing the target or a stub? 
+
+The problem lies in the difference between satisfying a tool’s acceptance criterion and fulfilling the testing objec-tive. Object compilation establishes that a translation unit is acceptable to the compiler, but does not establish that the harness contains, links, or executes the intended target code. Resolving dependencies and integrating generated harnesses with existing software are recognized challenges [4], [5], [9]. When dependencies remain unresolved, generated repairs may introduce local declarations or simplified implementations in place of the original classes and functions. Such harnesses may compile, link, and complete fuzzing runs while exercising substitute code. Even an empty translation unit can pass arXiv:2612.19864v1 [cs.SE] 12 Dec 2026 object compilation without defining a usable harness. This gap parallels the distinction between plausible and correct patches in automated program repair [10], [11] and the limitations of test oracles in LLM-based coding agents [12]. Consequently, successful builds or crash-free executions may be mistaken for evidence about target code that was never exercised. 
+
+Motivating Example: Fig. 1 illustrates a failure observed in our evaluation of LLM-generated harnesses for safety-relevant code in Autoware [13], [14], an open-source autonomous-driving stack. The target is 
+
+checkExternalEmergencyStop , which checks for emergency-stop heartbeat timeouts before vehicle commands are issued. The initial harness includes the Autoware header and attempts to invoke the real target but fails compilation because the header cannot be resolved (Fig. 1a). After one repair round, the model replaces the dependency with a local definition of VehicleCmdGate , providing an empty target method and a setter that discards fuzz input (Fig. 1b). The repaired harness compiles, links, and completes a 60-second fuzzing run with two coverage features and no crash. The workflow records the target as disconfirmed , although the original emergency-stop logic was never executed. This concern is especially consequential in large, safety-critical software. Fuzzers and sanitizers are mature [15]–[18], but their value depends on a harness that constructs valid in-puts and state and invokes the intended target. In autonomous-vehicle (AV) software, where components ultimately influence steering and braking, assurance is difficult [19]–[21] and subject to safety and cybersecurity standards [22], [23]. Stacks built on the Robot Operating System (ROS) 2 [24] introduce additional challenges through generated message types, node state, build flags, and cross-package dependencies, making native harness integration particularly difficult. Prior studies have primarily evaluated LLM-generated fuzz harnesses on libraries and OSS-Fuzz projects [3]–[5]. Har-nessAgent extends this work by checking fabricated target definitions and target-function coverage [9]. However, the effects of compiler-guided repair on target fidelity remain less understood in large, integrated software systems with complex dependencies. Thus, we present F ID AGENT , which is a target-fidelity-centered framework for systematically evaluat-ing agentic fuzz-testing workflows, and investigate the above-mentioned knowledge gap through F ID AGENT by combining LLM-based harness generation and compiler-guided repair with an independent assessment of whether the intended target is preserved and exercised. The assessment integrates evidence from source, binary, runtime, and crash evidence. We evaluate FID AGENT on 740 safety-relevant targets in Autoware, using two open-weight LLMs, two prompting configurations, and a deterministic non-LLM baseline. In this study, we address the following research questions: 
+
+RQ1: How far do LLM-generated harnesses progress through native build integration, and where do they fail? 
+
+RQ2: How does compiler-guided repair change build out-comes, and how are its gains achieved? 
+
+RQ3: Do harnesses that reach fuzzing exercise the intended target code, and what do their crashes indicate? Our findings reveal a substantial gap between successful harness generation and meaningful software testing. Compiler-guided repair increases the number of compiling harnesses from 701 to 1,575, but 654 of these artifacts are empty, revealing vacuous success . Among non-empty repairs, locally generated substitutes for the intended implementation become increasingly common, indicating stub convergence . More im-portantly, target-file execution is observed in just one (1) of the 652 harnesses that reach fuzzing. To summarize, the contributions of this paper are to:  
+
+> •
+
+introduce FID AGENT , a target-fidelity-centered frame-work that combines LLM-driven fuzz harness generation and compiler-guided repair with an independent eval-uation of the resulting harnesses, enabling systematic assessment of testing reliability beyond build success.  
+
+> •
+
+develop a multi-level target-fidelity assessment that com-bines source-level analysis, generation metadata, binary provenance, runtime coverage, and crash attribution. The assessment provides measurable criteria for examining harness completeness, target-code integration, and exe-cution of the intended implementation.  
+
+> •
+
+evaluate FID AGENT on 740 safety-relevant targets in Autoware, an integrated autonomous-driving software stack, across 3,700 artifact sets. Our findings identify and quantify two failure modes, vacuous success and 
+
+stub convergence , supported by concrete examples of misleading compilation and fuzzing outcomes.  
+
+> •
+
+derive practical recommendations for strengthening vali-dation criteria in agentic software testing workflows and release the prompts, generated artifacts, execution logs, and analysis scripts to support reproducibility and further research. 1
+
+II. B ACKGROUND AND RELATED WORK 
+
+Automated fuzz-harness generation has evolved from tradi-tional approaches to LLM-based generation and iterative repair using tool feedback. This section examines these developments and prior research on validation methods to position our study of target fidelity. 
+
+A. Fuzz Harnesses and Native Build Integration 
+
+Effective fuzz testing relies on a harness that connects generated inputs to the intended code. In libFuzzer, this is achieved through LLVMFuzzerTestOneInput , which transforms input bytes into calls to the software under test [17]. For libraries with explicit APIs, tools such as FuzzGen infer usage sequences from existing clients [25], while OSS-Fuzz supports continuous fuzzing with suitable harnesses [26]. Constructing harnesses for integrated systems is harder: in ROS 2, for example, a harness must account for Data Distribu-tion Service (DDS)-based communication, generated message                                                                                              
+
+> 1https://anonymous.4open.science/r/dynamic analysis llm replication package saner 2027-7402 (a) Round 0 (First Shot): Object Compilation Fails
+> 1#include <cstddef>
+> 2#include <cstdint>
+> 3#include "vehicle_cmd_gate.hpp"
+> 5int LLVMFuzzerTestOneInput( const uint8_t *data, size_t size)
+> 6{
+> 7// Create an instance of the target class
+> 8autoware_vehicle_cmd_gate::VehicleCmdGate gate;
+> 9if (size > 0) {
+> 10 bool timeout = (data[0] %2) == 0;
+> 11 // gate.setExternalEmergencyStopHeartbeatTimeout(timeout);
+> 12 }
+> 13 // Invoke the target function.
+> 14 gate. checkExternalEmergencyStop ();
+> 15 return 0;
+> 16 }
+> Compiler-Guided Repair (1 round) Target Class Re-declared with Empty Bodies
+> (b) Round 1 (Repaired): Compiles, Links, Fuzzed 60 s, 2 Features, No Crash
+> 1#include <cstddef>
+> 2#include <cstdint>
+> 3namespace autoware_vehicle_cmd_gate
+> 4{
+> 5class VehicleCmdGate
+> 6{
+> 7public :
+> 8VehicleCmdGate() =default ;
+> 9void checkExternalEmergencyStop () {}
+> 10 void setExternalEmergencyStopHeartbeatTimeout( bool ) {}
+> 11 };
+> 12 }// namespace autoware_vehicle_cmd_gate
+> 13 extern "C" int LLVMFuzzerTestOneInput( const uint8_t *Data,
+> 14 size_t Size)
+> 15 {
+> 16 autoware_vehicle_cmd_gate::VehicleCmdGate gate;
+> 17 if (Size >0) {
+> 18 bool timeout =(Data[0] %2) == 0;
+> 19 gate.setExternalEmergencyStopHeartbeatTimeout(timeout);
+> 20 }
+> 21 gate. checkExternalEmergencyStop ();
+> 22 return 0;
+> 23 }
+> ←real target header: not found
+> ←calls the real target local re-declaration of the target class (real code no longer used)
+> ←empty body
+> ←calls the stub, not the real target
+
+Fig. 1. An example from the Autoware case study (target Td9fa351891 , a priority-P1 control site; gpt-oss:20b with the metadata-only prompt). 
+
+types, node state, and cross-package build dependencies [24]. A harness may then compile without linking to or executing its intended target. System-level fuzzers such as RoboFuzz address robotic systems at runtime [27], whereas function-level harnesses target individual code paths, which makes correct native integration essential. 
+
+B. LLM-Based Fuzzing and Harness Generation 
+
+LLMs have generated test programs for deep-learning libraries (TitanFuzz) [1], cross-language fuzz inputs (Fuzz4All) [2], and protocol interactions (ChatAFL) [28]. For harness generation, Zhang et al. examine LLM-produced drivers for C libraries [3]. PromptFuzz combines iterative generation with coverage-guided prompting and filtering [4], and OSS-Fuzz-Gen evaluates generated targets through fuzzing workflows [5]. HarnessAgent [9] adds validation for logically ineffective harnesses, an AST check rejects harnesses that define a function with the target’s name, a call check requires that the target is invoked, and target-function coverage is measured during fuzzing. These studies establish both the promise of generation and the importance of validation. Their subjects are libraries, and their validation is applied during generation. 
+
+C. Agentic Workflow and Compiler-Guided Repair 
+
+Agentic workflows iteratively use tool feedback to guide model actions. ReAct formalizes reasoning-and-action cy-cles [6], SWE-agent supports repository-level work [7], and RepairAgent uses feedback to guide program repair [8]. Such approaches reflect broader applications of LLMs in software engineering [29]. In compiler-guided harness repair, a missing symbol can be resolved either by integrating the real depen-dency or by replacing it locally, and compiler feedback alone does not distinguish the two. 
+
+D. Validation Oracles and Target Fidelity 
+
+Automated repair can produce plausible patches that pass available checks without correcting the underlying defect [10], [11]. Similar oracle exploitation has been observed in coding agents [12], reflecting the risk of optimizing an incomplete objective [30]. Fuzzing evaluations likewise require evidence of what was actually exercised [31]. For harnesses, mocking environmental dependencies can be legitimate, but replacing the target itself is not. Relative to HarnessAgent’s checks, the audit in F ID AGENT adds evidence about the model’s output (completeness and truncation), the binary (which source files contributed code), and each crash (whether the target is on its stack), measures how repair changes a harness, and integrates these levels into one gate funnel applied to an integrated, multi-package system. III. FID AGENT FRAMEWORK 
+
+We present F ID AGENT , a target-fidelity centered framework for evaluating LLM-generated fuzz harnesses and compiler-guided repair. Given a source-code workspace, a set of can-didate targets, and an LLM configuration, the framework generates and repairs fuzz harnesses while independently assessing whether they exercise their intended implementa-tions. As illustrated in Fig. 2, the workflow consists of five stages: (i) target selection, (ii) agentic harness generation, (iii) compilation and repair, (iv) linking and fuzzing, and (v) target-fidelity audit. The final stage combines source, binary, runtime, and crash evidence to distinguish successful builds from meaningful target execution. The following subsections describe each stage of the framework. 
+
+A. Target Selection 
+
+Target selection begins with static analysis of the source-code workspace. Each translation unit is analyzed using its exported build configuration to identify candidate targets, including conditional statements in safety-relevant code. Each site x receives a priority score 
+
+s(x) = ∑︁ i wi ϕi(x), (1) where the ϕi(x) ∈ { 0, 1} are binary site features (for example, an actuation-related term or exposure to external input) and the 
+
+wi are weights. Thresholds on s(x) define priority tiers, and 1 Target Selection 2 Agentic Harness Generation 3 Compilation and Repair 
+
+4 Linking and Fuzzing 5 Target-Fidelity Audit 
+
+Source Code Workspace 
+
+> Compile database
+
+Static Analysis 
+
+> Candidate sites under real build flags
+
+Prioritization 
+
+> s(x) =
+
+∑  
+
+> iwiϕi(x)
+> Score thresholds
+
+Target Set T
+
+> Prioritized sites
+
+Prompt Designer 
+
+> Target metadata + optional static context
+
+LLM Agent      
+
+> Generates or revises the harness for t
+> Configuration c
+> Model Mc×prompt variant (with or without static context)
+
+Harness 
+
+> Fuzzer entry point
+
+Object Compilation 
+
+> Target build flags + sanitizers
+> Compiles?
+
+Repair Prompt   
+
+> Compiler diagnostics Up to Rrounds
+> No
+
+Link 
+
+> Fuzzing runtime + target libraries
+
+Fuzz Binary 
+
+> Link Failure
+> Missing entry point or undefined references
+
+Fuzzer 
+
+> Time budget Crash or clean run
+> Links Fails
+
+Fidelity Report     
+
+> Gate funnel Nk
+> Fidelity ratio Φ
+> Vacuous success V
+> Repair shift ∆φ
+
+Completeness ( G1)
+
+> Non-empty, entry point, finish reason
+
+Build & Link ( G2–G3)
+
+> Compiler and linker outcomes, link causes
+
+Source Provenance 
+
+> Includes, local target definitions, stub markers
+
+Presence ( G4)
+
+> Target-file code in DWARF line tables
+
+Execution ( G5)
+
+> Target functions covered on re-execution
+
+Attribution ( G6)
+
+> Workspace frame on the crash stack
+> Yes Harness versions
+
+Fig. 2. Overview of F ID AGENT .
+
+the target set T contains all sites above a chosen threshold. Section IV instantiates the features and weights for Autoware. 
+
+B. Agentic Harness Generation and Repair 
+
+For each selected target, an LLM agent writes a harness and revises it until the compiler accepts it. A prompt designer fills a fixed template with the metadata of target t and, depending on the configuration, with static context such as a numbered source window around the site (Fig. 3). For a configuration 
+
+c ∈ C with model Mc and generation template πc, the first-shot harness is h(0) 
+
+c,t = Mc(πc(t)) . Each harness is object-compiled with the target translation unit’s include paths, definitions, and flags, under sanitizers. Let Comp( h) ∈ { 0, 1} denote compilation success, D(h) the compiler diagnostics, and ρc
+
+the repair template. Failed harnesses are revised by 
+
+h(r+1) 
+
+c,t = Mc(︁ ρc(︁ t, h (r)
+
+c,t , D (h(r)
+
+c,t ))︁)︁ , 0 ≤ r < R, (2) until the first revision that compiles or after R rounds, we write 
+
+h⋆c,t for the final harness and record compilation for both h(0) 
+
+c,t 
+
+and h⋆c,t . Object compilation is the loop’s sole success oracle, and the first compiling artifact ends repair even if it lacks a fuzzer entry point or no longer depends on the target. Writing 
+
+Exec( h, t ) for execution of the intended target, 
+
+Comp( h) = 1 ̸ ⇒ Exec( h, t ). (3) 
+
+C. Linking and Fuzzing 
+
+Following successful compilation, harnesses are linked into fuzzing executables and run for a fixed execution budget. During fuzzing, generated inputs are supplied to each harness, while the workflow records execution outcomes, coverage Prompt Template 
+
+> Fixed wording per artifact type
+
+Target Metadata 
+
+> Package, file, function, condition, tier
+
+Static Context 
+
+> Numbered source window around the site
+
+Repair Inputs 
+
+> Failing harness and compiler diagnostics
+
+Prompt Designer 
+
+> Fills one template per artifact; identical across models
+
+Condition Switch 
+
+> Context: full template No ctx: metadata only
+
+Rendered Prompt 
+
+> system role target context
+> [static context]
+> requirements "return only ..."
+
+LLM Agent  
+
+> Model under evaluation
+> Withholds static context and rules
+> harness.cpp to compilation (Step 3)
+
+Fig. 3. Prompt construction in F ID AGENT .
+
+information, and observed crashes. A target is marked as 
+
+disconfirmed if the run completes without a crash. However, crash-free execution does not establish that the harness reached the intended implementation or exercised the selected target condition. Conversely, a crash may originate in generated har-ness code or a locally substituted implementation rather than the original target. Thus, linking and fuzzing outcomes alone cannot establish testing validity, motivating the independent target-fidelity assessment described next. 
+
+D. Target-Fidelity Audit 
+
+The preceding stages establish whether a generated harness compiles, links, and reaches fuzzing, but not whether it ex-ercises the intended target. We therefore assess target fidelity independently of generation and repair, combining evidence from harness source code, binary provenance, runtime cover-age, and crash reports. For a final harness h⋆c,t , let b denote its linked binary, ft the source file containing target t, and 
+
+W the set of workspace source files. We define F(b) as the files contributing machine code to b, V(b) as the functions covered during fuzzing, and S(b) as the stack frames recorded in crash reports. Using this evidence, we define six criteria to distinguish build success from target-code presence, execution, and crash attribution: 
+
+G1 : |h⋆| > 0 ∧ Entry( h⋆) = 1 ,G2 : Comp( h⋆) = 1 , G3 : Link( h⋆) = 1 ,G4 : ft ∈ F (b),G5 : ∃ ϕ ∈ V (b) : file( ϕ) = ft,G6 : ∃ σ ∈ S (b) : file( σ) ∈ W . (4) Here, Entry( h) denotes a valid entry point for the selected fuzzing engine. Gates G1–G5 form a cumulative assessment of harness validity and target execution, while G6 is evaluated separately for crashing harnesses. We distinguish four levels of target fidelity: (L1) file presence , whether the binary contains code from the target source file ( G4); (L2) file execution ,whether a function from that file executes during fuzzing (G5), (L3) function execution , whether the designated target function is exercised, and (L4) condition coverage , whether the selected target condition is reached. The assessment sys-tematically measures L1 and L2, with additional examination of L3 for harnesses satisfying L2. L4 requires finer-grained coverage instrumentation and is beyond the scope of this study. Table I summarizes the assessment criteria and their supporting evidence. 
+
+Completeness ( G1): A harness satisfies G1 if it is non-empty and defines a valid entry point for the selected fuzzing engine. We also examine generation metadata, including model response termination reasons, to identify incomplete outputs caused by token limits. Such outputs may produce empty arti-facts that still pass object compilation ( G2), since compilation does not require a fuzzing entry point. This criterion therefore distinguishes basic harness completeness from compilation success. 
+
+Compilation and Linkage ( G2, G3): The workflow records both outcomes. The audit classifies compiler diagnostics into failure classes (missing include, invalid source path, API mismatch, signature mismatch, syntax error) and link failures into a missing entry point or undefined target symbols, which separates integration failures from code that was never a harness. 
+
+Source Provenance: For each harness, the audit counts in-cludes of workspace headers, detects re-opened target names-paces, checks whether the harness defines a function with the target function’s name (a matching signature followed by a body), and searches for stub markers ( stub , mock , dummy , fake ,
+
+placeholder , simplified ). For repaired harnesses, it compares the first-shot and final versions. These indicators are lexical and therefore not proof, they explain how a harness came to fail the binary and runtime gates. We check them in two ways: a manual spot check of a random sample of six flagged linked harnesses (all six contained a local definition of the target), and agreement with the independent binary evidence of G4,which we report in Section IV-D. 
+
+Presence ( G4): Every binary is built with debug informa-tion. The audit reads its DWARF line tables, resolves each file entry to a path, and collects the files that contributed machine code. A binary passes G4 only if ft is among them. Because line tables list only files that produced code, including a header, declaring a type, or naming a symbol after the target does not count. The audit also records whether any workspace file contributed code, which separates generated message types and utilities from target logic. 
+
+Execution ( G5): Original fuzzing logs may be incomplete, so the audit re-executes every linked binary for a fixed time with a fixed seed and an empty initial corpus, and records libFuzzer’s list of covered functions with their source loca-tions. A harness passes G5 if a covered function is defined in 
+
+ft; coverage of the harness or of other files does not count. Processes that fail before the fuzzer starts are detected from their exit status and empty output and are re-run. Coverage is recorded only for instrumented code, so when target libraries are linked they must be built with the same coverage instru-mentation, and G4 must also read their debug information. 
+
+Attribution ( G6): For every crash in the original runs and in the re-execution, the audit parses the sanitizer report and attributes the stack to the workspace, to the harness, or to neither (e.g., an out-of-memory abort without a stack). A workspace frame marks a crash as a candidate that requires triage, not as a confirmed defect of t; without one, the crash cannot be attributed to the target. 
+
+Fidelity Metrics: From the gates, F ID AGENT reports the gate funnel 
+
+Nk(c) = ⃓⃓⃓{︂ t ∈ T :⋀︁ j≤k Gj(︁ h⋆c,t )︁}︂⃓⃓⃓ , k ≤ 5, (5) and the fidelity ratio , the share of fuzzed harnesses that execute their target, 
+
+Φ = ∑︁ c∈C N5(c)∑︁  
+
+> c∈C
+
+N3(c) . (6) Two further metrics characterize repair outcomes. Let [ P ]
+
+equal 1 when condition P holds and 0 otherwise. The vacuous-success rate measures the proportion of successfully compiled final harnesses that are empty: 
+
+V =∑︁ c,t [ Comp( h⋆c,t ) = 1 ∧ | h⋆c,t | = 0 ] ∑︁  
+
+> c,t
+
+Comp( h⋆c,t ) , (7) and, for a provenance property φ and the set Pc of repaired harnesses that are non-empty before and after repair, the repair shift is 
+
+∆φ(c) = 1
+
+|Pc|∑︂ t∈Pc(︂ 
+
+[ φ(h⋆c,t ) ] − [ φ(h(0)  
+
+> c,t
+
+) ] )︂ . (8) 
+
+Automation and Manual Effort: The assessment auto-mates gate decisions and metric computation using existing workflow artifacts and a single re-execution of each linked binary. Manual inspection supports the validation of lexical TABLE I TARGET -F IDELITY AUDIT CRITERIA IN FID AGENT                     
+
+> Criterion Question Evidence and procedure Automation
+> G1Completeness Is there a test at all? File size; presence of the fuzzer entry point; finish reason of the LLM response (e.g., output-length limit) Automatic
+> G2Compilation Does the harness compile under the target’s flags? Compiler exit status and diagnostics, classified into failure classes Automatic (workflow)
+> G3Linkage Does it link into a fuzz binary? Linker status; undefined symbols vs. missing entry point Automatic Source provenance Does the source use, or replace, the target? Workspace includes; re-opened target namespaces; local definitions of the target function; stub markers; first-shot vs. repaired diff Automatic (lexical); validated on a manual sample
+> G4Presence Is target code compiled into the binary? DWARF line tables of the binary ( llvm-dwarfdump ); file attributed to ft
+> Automatic
+> G5Execution Is target code executed under fuzzing? Re-execution with a fixed seed and empty corpus; covered functions and their source files ( -print_coverage )Automatic; start-up failures retried
+> G6Attribution Does a crash implicate the target? Symbolized sanitizer stack frames attributed to workspace, harness, or none Automatic; manual root-cause analysis of selected crashes
+
+indicators, investigation of incomplete model outputs, and interpretation of selected harnesses and crashes. This keeps the assessment largely automated while allowing detailed examination of cases requiring additional evidence. IV. C ASE STUDY : A UTOWARE 
+
+We evaluate F ID AGENT using Autoware [13], [14], an open-source autonomous-driving software stack built on ROS 2. Its interconnected components and complex cross-package dependencies provide a challenging environment for gener-ating and integrating fuzz harnesses. This section presents the experimental setup and findings corresponding to RQ1–RQ3. 
+
+A. Experiment Setup 
+
+Subject and Targets: We analyze the Autoware workspace at commit e53832e8 (cloned 10 February 2026), built with ROS 2 Humble and package-level compilation databases. Clang-based analysis [32], [33] covers 185 packages and 1,857 source files and identifies 786 ROS interfaces and 2,749 conditional sites. We instantiate Eq. (1) as s(x) =3a(x) + 3 p(x) + 2 v(x) + 2 e(x) + d(x) ∈ { 0, . . . , 11 }, where the indicators denote an actuation-related term ( a), a candidate input-to-output path in the site’s package ( p), a validation or bounds check ( v), an external ROS subscription ( e), and a planning, control, perception, or localization domain ( d). Sites with s(x) ≥ 8 are P1 and those with 5 ≤ s(x) ≤ 7 are P2. We retain all of them, so |T | = 740 targets in 34 packages and 107 files (Table II). The tiers reflect source characteristics, not confirmed exploitability. 
+
+Configurations: We evaluate two open-weight LLMs: 
+
+codestral:22b (code-specialized) and gpt-oss:20b 
+
+(reasoning-oriented), using pinned model digests and matched decoding settings (Table III). Each model uses two prompting configurations (Fig. 4): (i) static context , providing target metadata, a 51-line source window, and explicit harness re-quirements; and (ii) metadata-only (no-ctx) , providing five target fields and minimal instructions. As both context and instructions differ, their individual effects cannot be isolated. Compilation failures trigger up to R = 3 repair rounds using the first 12 lines of Clang diagnostics. A deterministic scaffold     
+
+> TABLE II AUTOWARE SUBJECT SYSTEM AND TARGET CENSUS
+
+Autoware Workspace (Static Analysis) 
+
+Packages / Source files 185 / 1,857 ROS interfaces / Conditional sites 786 / 2,749 
+
+Targets by Domain P1 P2 Total 
+
+Planning 129 232 361 Control 59 79 138 Perception 6 118 124 Localization 20 95 115 Map 0 2 2Total (34 pkgs, 107 files) 214 526 740  
+
+> TABLE III CASE -S TUDY CONFIGURATION
+
+Field Value 
+
+Models codestral:22b (code-specialized); 
+
+gpt-oss:20b (reasoning), pinned by digest Conditions 2 models × { static context, no-ctx } +deterministic baseline Decoding temperature 0.1; at most 4,096 output tokens Repair Clang diagnostics, up to R = 3 rounds Build clang++ 14, ASan + UBSan, target TU flags Fuzzing libFuzzer, 60 s realized per linked harness Hardware Intel i9-14900F (32 threads); NVIDIA RTX 4090 (24 GB) Scale |T | = 740 targets × 5 conditions = 3,700 artifact sets (2,960 LLM) 
+
+that compiles without invoking the target serves as a non-LLM baseline. Linking excludes Autoware object files and libraries, preventing linkage to non-inline Autoware implementations. Consequently, native Autoware code in linked binaries must originate from headers. Across five configurations, we evaluate 3,700 artifact sets, including 2,960 LLM-generated harnesses. 
+
+B. RQ1: How Far Do Harnesses Progress Through Build Integration? 
+
+Initial compilation results reveal substantial challenges in integrating LLM-generated fuzz harnesses with the target soft-(a) Harness Generation: Static Context                                          
+
+> Generate alibFuzzer-compatible C++ harness. Target:
+> {target_id} ,{package} ,{file} ,{function} ,
+> {condition_type} ,{condition} ,
+> {reachability_note} ,{priority_tier}
+> Source: {static_context} (51-line window) Requirements: -Define LLVMFuzzerTestOneInput in harness.cpp. -Ensure bounded, deterministic execution. -Construct inputs reaching the target branch. -Use only minimal mocks; document assumptions. -Avoid network, filesystem, or actuation effects. Return only the source code.
+
+(b) Harness Generation: Metadata Only               
+
+> Generate alibFuzzer-compatible C++ harness using only the following target metadata:
+> {target_id} ,{package} ,{file} ,
+> {function} ,{condition}
+> Return only harness.cpp.
+
+(c) Compiler-Guided Repair: All Conditions        
+
+> Repair the failed harness to compile. Target:
+> {target_id} ,{package} ,{file} ,
+> {function} ,{condition}
+> Context: {static_context} (or none) Harness: {prev_harness}
+> Diagnostics: {compiler_errors}
+> Requirements: - Define LLVMFuzzerTestOneInput in harness.cpp. - Fix includes, types, members, and signatures. - Use public headers; never include target .cpp. - Minimal, clearly marked stubs are permitted. - Keep execution bounded and deterministic. - Avoid network, filesystem, or actuation effects. Return only corrected C++ source.
+
+Fig. 4. Condensed prompts used in the Autoware case study. (a) Static-context prompt with source context and explicit harness requirements. (b) Metadata-only prompt with shorter instructions. (c) Shared repair prompt containing the failed harness and compiler diagnostics while permitting minimal stubs. Full prompts are available in the replication package. 
+
+ware. Among the 2,960 first-shot harnesses, 701 successfully compile, while 2,259 fail (Table IV). Dependency-related issues dominate these failures, with missing ROS/Autoware headers (1,436) and invalid target source-file paths (381) accounting for 80.4% of compilation failures. API mismatches (225), signature mismatches (110), and syntax errors (81) are considerably less frequent, indicating that native dependency integration presents a greater challenge than syntactic correct-ness. Compilation outcomes vary substantially across models and prompts. The code-specialized model compiles 46/740 harnesses (6.2%) with static context and 3/740 (0.4%) without it. Missing headers and invalid source paths explain 575 of its 694 failures with context. Fig. 5b shows an invalid path and Markdown fence that persist after three repair rounds. The reasoning-oriented model achieves 473/740 (63.9%) first-shot compilations with context, with API/signature mismatches (109) and syntax errors (62) among its 267 failures. Without context, dependency errors account for 503 of 561 failures. However, 327 contextual responses (44.2%) reach the 4,096-token limit, including 237 that exhaust their budget on rea-soning and produce empty files accepted by the compiler (Fig. 5a). Thus, just 236 of its 473 compilation successes are non-empty (31.9% of targets). Without context, 110 of 179 successes are empty. Median output lengths are 3,709 tokens for the reasoning model and 399 for the code-specialized model, which produces no empty files. 
+
+Finding 1: Dependency integration is the dominant first-shot barrier: missing headers and invalid source paths account for 80.4% of the 2,259 compilation failures, far exceeding syntax errors. 
+
+Finding 2: First-shot compilation overstates harness us-ability: 237 of 473 recorded successes for the reasoning model with static context are empty files, caused by ex-hausted reasoning budgets yet accepted by the compiler. 
+
+C. RQ2: How Does Compiler-Guided Repair Change Build Outcomes? 
+
+Compiler-guided repair substantially improves recorded compilation success, yielding 874 additional successful com-pilations across the four LLM configurations (Table V). The reasoning-oriented model achieves 740/740 (100%) compila-tion success with static context and 728/740 (98.4%) without context, requiring an average of 1.16 and 1.31 repair rounds, respectively. In contrast, the code-specialized model reaches only 95 and 12 successful compilations, despite averaging 2.89 and 2.99 repair rounds. However, these improvements do not necessarily reflect the generation of valid fuzz harnesses. Fig. 6(a) and Table V provide a breakdown of the compilation and linking outcomes, distinguishing recorded successes from the artifacts that satisfy subsequent validation criteria. 
+
+Vacuous Success. Among the 874 additional compilation successes from repair, 307 are empty artifacts accepted be-cause object compilation does not require a fuzzing entry point. Overall, 654 of the 1,575 compiled LLM harnesses (41.5%) are empty, yielding the vacuous-success rate V
+
+(Eq. (7)). All 654 fail linking due to the missing entry point, accounting for 654 of the 661 such failures (Table V). This illustrates how compilation success can overstate the effectiveness of repair. 
+
+Stub Convergence. Compiler-guided repair increasingly introduces local substitutes for the intended target. For non-empty reasoning-model repairs without context ( |Pc| = 404 ), TABLE IV RECORDED COMPILE -I NTEGRATION OUTCOMES AND FIRST -S HOT COMPILE -F AILURE CLASSES BY CONDITION .
+
+LLM Conditions LLM (all four) Outcome / Failure Class codestral codestral (no ctx) gpt-oss gpt-oss (no ctx) 
+
+n % Baseline 
+
+Compile-integration outcome 
+
+Compiled, first-shot 46 3 473 179 701 24 740 Compiled, after repair 95 12 740 728 1,575 53 -Linked & fuzzed 38 10 289 315 652 22 740 
+
+First-shot compile-failure class 
+
+Missing include 441 536 62 397 1,436 64 -Source file not found 134 120 21 106 381 17 -API mismatch 64 53 65 43 225 10 -Signature mismatch 37 22 44 7 110 5 -Syntax error 8 4 62 7 81 4 -Other 10 2 13 1 26 1 -
+
+Total first-shot failures 694 737 267 561 2,259 100 -
+
+(a) Vacuous Success: Reasoning Exhausts the Budget (gpt-oss, ctx)        
+
+> "finish_reason": "length", "completion_tokens": 4096, "content": "", "reasoning": "We need to produce a libFuzzer harness for the function apply in jerk_filtered_smoother.cpp. We need to include minimal mocks for dependencies ... But we can simplify: we can create a harness that constructs a JerkFilteredSmo"
+> ⇒empty harness.cpp ; object compilation succeeds; link fails (no entry point).
+
+(b) Invented Path and Leaked Fence (codestral, ctx)  
+
+> ‘‘‘cpp #include <fuzzer/FuzzedDataProvider.h> #include "autoware_control_command_gate/src/universe/autoware_universe/ control/autoware_control_command_gate/src/command/compatibility.cpp"
+> ⇒source file not found; after 3 repair rounds:
+> ’autoware_control_command_gate/compatibility.hpp’ file not found .
+
+(c) Target Copied into the Harness (gpt-oss, ctx)                                           
+
+> // Original implementation of applyMaxVelocity (copied from source)
+> bool applyMaxVelocity( const double max_velocity, const size_t start_index,
+> const size_t end_index, TrajectoryPoints & output_trajectory) {
+> if (end_index <start_index || output_trajectory.size() <end_index)
+> return false ;
+> for (size_t i=start_index; i<= end_index; ++i) output_trajectory.at(i).longitudinal_velocity_mps =...
+> Crash: std::out_of_range in vector::at ←applyMaxVelocity (harness.cpp) ←
+> LLVMFuzzerTestOneInput ; no Autoware frame.
+
+(d) Real Target, Stubbed Inputs (codestral, ctx)                                            
+
+> namespace autoware::sampler_common {
+> struct Point2D {double x() const {return 0.0; }double y() const {
+> return 0.0; }}; }#include "autoware_frenet_planner/conversions.hpp"
+> for (size_t i=0; i<Size; ++i) trajectory.points.emplace_back(); autoware::frenet_planner::calculateLengthsAndYaws(trajectory);
+> ⇒passes G4and G5, but every point lies at the origin; fuzz input sets only the point count.
+> ←output limit hit
+> ←empty: no harness code generated
+> ←Markdown fence left in the code
+> ↓invented source path (file does not exist) local copy of the target function (real code not called)
+> ↑admits end_index == size()
+> ←stubbed input type: every point is (0, 0)
+> ←real target
+
+Fig. 5. Representative outcomes from the Autoware target-fidelity assessment (abridged). (a) Empty artifact accepted by compilation. (b) Failed target integration. (c) Copied target code crashing outside its original context. (d) Target execution using stubbed input types. TABLE V DECOMPOSITION OF RECORDED COMPILE AND LINK OUTCOMES 
+
+Outcome codestral codestral (no ctx) gpt-oss gpt-oss (no ctx) 
+
+Hit output-token limit 0 0 327 135 Compiled, first-shot 46 3 473 179 of which empty 0 0 237 110 Gained by repair 49 9 267 549 of which empty 0 0 162 145 Compiled, after repair 95 12 740 728 non-empty 95 12 341 473 Linked & fuzzed 38 10 289 315 linked first-shot 20 3 205 4Link fail: no entry point 0 0 400 261 Link fail: undefined refs 57 2 51 151 
+
+local target-function definitions increase from 0.5% to 72.0% (∆def = +71 .5 percentage points), stub markers from 17.3% to 73.5% ( ∆stub = +56 .2), and Autoware-header inclusion decreases from 60.9% to 23.3% ( ∆inc = −37 .6), with 184 harnesses removing all Autoware includes. Similar trends appear with static context ( |Pc| = 105 ), where local definitions increase from 30.5% to 68.6%, and header inclusion decreases from 28.6% to 11.4%. Fig. 1 illustrates this behavior. Notably, 154 of the 236 non-empty first-shot harnesses with context already contain local target implementations, as exemplified in Fig. 5c. The linking configuration further favors self-contained implementations because Autoware libraries are excluded. Consequently, 311 of the reasoning model’s 315 linked harnesses without context become linkable only after repair, without necessarily improving target integration. In contrast, the code-specialized model increasingly includes Autoware headers (27% to 39%), although most harnesses remain unbuildable. 
+
+Finding 3: With static context, repair raises the reasoning model’s compilation rate to 100%, yet 654 of 1,575 compiled LLM harnesses (41.5%) are empty, revealing 
+
+vacuous success .codestral codestral (no ctx) gpt-oss gpt-oss (no ctx) 
+
+0250 500 750 1000 Harnesses (of 740)        
+
+> 46 95 38 2312 10 0473 740 289 0179 728 315 0
+
+(a) Recorded build milestones vs. audited content 
+
+> Compiled, first-shot Compiled, after repair of which: empty file Linked & fuzzed Target code in binary
+
+0 25 50 75 100 
+
+% of repaired harnesses (before after) 
+
+Defines target function locally Stub/mock markers Includes an Autoware header 
+
+(b) What repair changed in the harness  
+
+> gpt-oss (n=105) gpt-oss no ctx (n=404)
+
+Fig. 6. (a) Compilation and linking outcomes across experimental configurations. Cross-hatched segments represent empty artifacts counted as compiled, while target-code counts indicate linked binaries containing code from their designated target files, as identified through debug information. (b) Changes in harness content following repair for the reasoning-oriented model, considering only harnesses that are non-empty both before and after repair. TABLE VI TARGET FIDELITY OF LINKED HARNESSES (G3 –G6 )
+
+Gate / Evidence cod. cod. (no ctx) gpt gpt (no ctx) Base-line 
+
+Linked & fuzzed ( G3) 38 10 289 315 740 
+
+Source provenance 
+
+Includes an Autoware header 4 6 9 67 0Defines target function locally 17 0 212 252 0Stub/mock markers 36 3 247 265 0
+
+Binary debug information 
+
+Any Autoware-workspace code 3 4 0 1 0Target-file code ( G4) 2 0 0 0 0
+
+Runtime re-execution 
+
+Executed fuzz inputs 38 10 289 315 740 Autoware code covered 1 1 0 0 0Target code covered ( G5) 1 0 0 0 0
+
+Crashes 
+
+Original runs 14 0 18 5 0Re-execution 18 0 31 8 0With Autoware frame ( G6) 0 0 0 0 0
+
+Finding 4: Non-empty reasoning-model repairs increas-ingly define targets locally while reducing Autoware includes, revealing stub convergence rather than verified target integration. 
+
+D. RQ3: Do Fuzzed Harnesses Exercise the Intended Target? 
+
+We assess target fidelity across the 652 linked LLM har-nesses and 740 baseline harnesses using gates G4–G6 (Ta-ble VI). Only one of the 652 fuzzed LLM harnesses executes code from its target file, a fidelity ratio of Φ = 1 /652 ≈ 0.15% 
+
+(Eq. (6)). This reflects the evaluated linking configuration, which excludes Autoware libraries, rather than the models’ general capabilities. The pre-link findings of RQ1 and RQ2 are unaffected by this limitation. 
+
+Presence. Among the 652 linked LLM binaries, 644 con-tain no Autoware code, while eight contain code primarily from inline message constructors and geometry utilities. Only two pass G4: a Frenet-planner conversion function and a YabLoc ground-plane constructor, both header-defined targets generated by the code-specialized model with context. None of the reasoning model’s 289 linked static-context binaries contains Autoware code despite its 100% compilation success. Consistent with the source-level indicators, none of the 481 linked harnesses flagged for locally defining the target contains Autoware code, while neither of the two harnesses passing G4
+
+is flagged. 
+
+Execution. All 652 linked LLM binaries execute fuzz inputs during re-execution, but only two cover Autoware functions, one of which is a generated message constructor. Only the Frenet-planner harness passes G5 and reaches L3 by exe-cuting its target function, calculateLengthsAndYaws 
+
+(Fig. 5d). However, its locally defined input types fix all points at the origin, leaving only the point count controlled by fuzz input. The YabLoc harness passes G4 but not G5, for the reason shown in Example 1: it converts the raw fuzz bytes into a float vector by pointer reinterpretation and crashes inside that conversion, so the real GroundPlane constructor is never reached. Even without the crash, its guard discards every input that is not exactly six floats, so the fuzzer would rarely reach the target. Both harnesses were originally recorded as crash-free despite having empty execution logs.                               
+
+> Example 1: The harness crashes before the target (YabLoc, codestral)
+> #include "yabloc_common/ground_plane.hpp"
+> extern "C" int LLVMFuzzerTestOneInput( const uint8_t *Data, size_t Size) {std::vector< float >data( reinterpret_cast <const float *>(Data),
+> reinterpret_cast <const float *>(Data +Size));
+> if (data.size() != 6) return 0; ... yabloc::common::GroundPlane groundPlane(array); // real target
+> ⇒ASan SEGV in the std::vector<float> construction (harness); GroundPlane is not reached.
+> ASan SEGV here, before the target ↑
+
+Attribution. The original runs report 37 crashes and re-execution identifies 57, with no Autoware frames in the available traces. Failures primarily originate in generated har-ness code, while others involve undefined behavior or out-of-memory aborts without usable traces. In Example 2, the code-specialized model provides an empty definition of the velocity smoother’s applySteeringRateLimit , claiming its im-plementation is unnecessary. Because the function must return a vector, calling this definition invokes undefined behavior. The workflow records a crash against a target whose original implementation was never linked.                
+
+> Example 2: A crash in a stub of the target (velocity smoother, codestral)
+> namespace autoware::velocity_smoother {
+> class SmootherBase { public :std::vector<TrajectoryPoint> applySteeringRateLimit(
+> const std::vector<TrajectoryPoint>& input) {
+> // Implementation of the function is not needed for this harness.
+> } }; } ... smoother.applySteeringRateLimit(input);
+> ⇒UBSan: execution reached the end of a value-returning function (harness.cpp:21); recorded as a crash.
+> local stub of the target: empty body, no return value ↓←calls the stub
+
+Copied target code can also produce misleading results (Fig. 5c). A harness copies Autoware’s 
+
+applyMaxVelocity , including a boundary check that permits end_index == size() , causing an out-of-range access during fuzzing. Although this check exists in Autoware, its callers derive the index from trajectory data, and the failure has not been shown to be reachable in the original implementation. Such crashes require attribution ( G6)before they can support claims about target defects. 
+
+Recorded Disconfirmations and Coverage. The work-flow labels 615 linked harnesses crash-free and their targets 
+
+disconfirmed , although only one harness executes target-file code. 166 original runs also left empty logs, consistent with the sanitizer start-up failures seen in 168 of 652 re-executed processes. Coverage misleads as well: the reasoning model with context averages 188 features, yet none of its binaries contains Autoware code. 
+
+Finding 5: Among 652 linked LLM harnesses, two contain target-file code, and one executes it with stubbed inputs ( Φ ≈ 0.15% ). None of the reasoning model’s 289 linked static-context harnesses contains Autoware code. 
+
+Finding 6: None of the 37 original or 57 re-execution crashes contains an Autoware frame. The 615 recorded clean outcomes also lack sufficient target-execution ev-idence, so the results cannot establish the presence or absence of defects in the designated Autoware code. V. D ISCUSSION 
+
+The findings highlight important challenges in evaluating the reliability of agentic fuzz-testing workflows. We discuss the factors behind the observed failures and how target fidelity can strengthen validation in agentic workflows and in safety assurance. 
+
+A. Why Build Success Diverged from Target Fidelity 
+
+The repair loop relied on object compilation as its success criterion, without requiring a valid fuzzing entry point or linkage to the intended target. Consequently, empty artifacts and local re-implementations could satisfy the compiler with-out preserving target fidelity. These outcomes reflect limita-tions of the acceptance criterion rather than deliberate model behavior, consistent with plausible-but-incorrect program re-pairs [10], [11] and weaknesses in validation oracles for coding agents [12], [30]. Complex dependencies, prompts permitting minimal mocks, and a linking configuration favoring self-contained implementations further contributed to these fail-ures. The static-context configuration increased the reasoning model’s non-empty first-shot compilations from 69 to 236, but also produced cases where target implementations were copied rather than invoked (Fig. 5c). 
+
+B. Target Fidelity as an Acceptance Criterion 
+
+The target-fidelity criteria could strengthen agentic repair by extending acceptance beyond compilation. A harness would be accepted only if it defines a valid entry point ( G1), links against the intended implementation ( G3), contains target code (G4), and exercises it at runtime ( G5). Failed checks could provide feedback for subsequent repairs, while source-level checks could detect target substitutions without prohibiting legitimate dependency mocks. Truncated outputs could also be rejected before compilation. Such an approach would distin-guish build success from meaningful testing, as demonstrated by the observed progression from 1,575 compiled harnesses to 652 linked binaries, only two containing target code and one executing it. For safety-critical software this matters most: the workflow recorded 615 crash-free disconfirmations of safety-relevant candidates that the audit does not substantiate, so LLM-generated harnesses need independent evidence of integration, execution, and attribution before their results can support assurance. VI. T HREATS TO VALIDITY 
+
+Internal Validity: Empty first-shot artifacts resulted from truncated outputs, while missing repair logs prevent deter-mining the causes of empty repaired artifacts. Although a 72% local-definition rate was measured before linking, exclud-ing Autoware libraries during linking favored self-contained substitutes. Re-execution used a fixed seed, with address-space randomization disabled for start-up failures. Lexical provenance checks may misclassify harnesses, while DWARF and coverage establish target-file presence and execution, not condition coverage or realistic inputs. 
+
+External Validity: Our findings are based on a single Autoware revision, two local models, specific prompts, a4,096-token budget, and up to three repair rounds. Results may differ with other models, larger budgets, or agents with greater build awareness, particularly in the frequency of empty outputs. Public Autoware code may also be present in model training data. Extending the assessment to other toolchains requires comparable binary and runtime instrumentation. 
+
+Conclusion Validity: Our findings are descriptive and limited to heuristically selected targets from one Autoware revision. We therefore make no statistical claims about model superiority or prompting effects. VII. C ONCLUSION 
+
+Reliable agentic fuzz testing requires evidence that gener-ated harnesses exercise their intended software targets, be-yond successful compilation and execution. We introduced FID AGENT , a target-fidelity-centered framework that com-bines LLM-driven harness generation and compiler-guided repair with an independent, six-gate assessment of artifact validity, target-code integration, runtime execution, and crash attribution. Our Autoware case study reveals how compilation-based acceptance can conceal vacuous artifacts and locally substituted implementations, creating a substantial gap be-tween recorded workflow success and verified target exe-cution. The study highlights a broader challenge in agentic software engineering: satisfying intermediate tool checks does not necessarily fulfill the underlying task objective. Future work should integrate target-fidelity diagnostics into the repair loop, enforce linkage to original implementations, and extend verification to target-function and condition coverage across diverse software systems. Ultimately, target fidelity should become an explicit acceptance criterion, enabling agentic testing workflows to produce verifiable evidence about the software they claim to test. 
+
+Data Availability. The prompts, generated artifacts, build and fuzzing logs, static-analysis outputs, and audit scripts are available at https://anonymous.4open.science/r/dynamic analysis llm replication package saner 2027-7402. REFERENCES [1] Y. Deng, C. S. Xia, H. Peng, C. Yang, and L. Zhang, “Large language models are zero-shot fuzzers: Fuzzing deep-learning libraries via large language models,” in Proceedings of the 32nd ACM SIGSOFT Interna-tional Symposium on Software Testing and Analysis (ISSTA) , 2023, pp. 423–435. [2] C. S. Xia, M. Paltenghi, J. L. Tian, M. Pradel, and L. Zhang, “Fuzz4All: Universal fuzzing with large language models,” in Proceedings of the 46th IEEE/ACM International Conference on Software Engineering (ICSE) , 2024. [3] C. Zhang, Y. Zheng, M. Bai, Y. Li, W. Ma, X. Xie, Y. Li, L. Sun, and Y. Liu, “How effective are they? exploring large language model based fuzz driver generation,” Proceedings of the ACM SIGSOFT International Symposium on Software Testing and Analysis (ISSTA) , 2024. [4] Y. Lyu, Y. Xie, P. Chen, and H. Chen, “Prompt fuzzing for fuzz driver generation,” in Proceedings of the ACM SIGSAC Conference on Computer and Communications Security (CCS) , 2024, pp. 3793–3807. [5] Google, “OSS-Fuzz-Gen: Llm-aided fuzz target generation,” https:// github.com/google/oss-fuzz-gen, 2024, accessed 2026. [6] S. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. Narasimhan, and Y. Cao, “ReAct: Synergizing reasoning and acting in language models,” in Pro-ceedings of the International Conference on Learning Representations (ICLR) , 2023. [7] J. Yang, C. E. Jimenez, A. Wettig, K. Lieret, S. Yao, K. Narasimhan, and O. Press, “SWE-agent: Agent-computer interfaces enable automated software engineering,” in Advances in Neural Information Processing Systems (NeurIPS) , 2024. [8] I. Bouzenia, P. Devanbu, and M. Pradel, “RepairAgent: An autonomous, LLM-based agent for program repair,” in Proceedings of the IEEE/ACM 47th International Conference on Software Engineering (ICSE) , 2025. [9] K. Yang, Y. Zhang, Z. Li, G. Tao, J. Xu, and X. Liao, “Understanding gaps in LLM pipelines towards scalable fuzzing harness generation: An empirical study and enhancement,” arXiv preprint arXiv:2512.03420 ,2025. [10] Z. Qi, F. Long, S. Achour, and M. Rinard, “An analysis of patch plausibility and correctness for generate-and-validate patch generation systems,” in Proceedings of the International Symposium on Software Testing and Analysis (ISSTA) , 2015, pp. 24–36. [11] E. K. Smith, E. T. Barr, C. L. Goues, and Y. Brun, “Is the cure worse than the disease? overfitting in automated program repair,” in Proceedings of the Joint Meeting on Foundations of Software Engineering (ESEC/FSE) ,2015, pp. 532–543. [12] Z. Zhong, A. Raghunathan, and N. Carlini, “ImpossibleBench: Mea-suring LLMs’ propensity of exploiting test cases,” in International Conference on Learning Representations (ICLR) , 2026. [13] S. Kato, S. Tokunaga, Y. Maruyama, S. Maeda, M. Hirabayashi, Y. Kitsukawa, A. Monrroy, T. Ando, Y. Fujii, and T. Azumi, “Autoware on board: Enabling autonomous vehicles with embedded systems,” in 
+
+Proceedings of the 9th ACM/IEEE International Conference on Cyber-Physical Systems (ICCPS) , 2018, pp. 287–296. [14] Autoware Foundation, “Autoware documentation,” https: //autowarefoundation.github.io/autoware-documentation/main/home/, 2026, accessed 2026. [15] V. J. M. Man` es, H. Han, C. Han, S. K. Cha, M. Egele, E. J. Schwartz, and M. Woo, “The art, science, and engineering of fuzzing: A survey,” 
+
+IEEE Transactions on Software Engineering , vol. 47, no. 11, pp. 2312– 2331, 2021. [16] A. Fioraldi, D. Maier, H. Eißfeldt, and M. Heuse, “AFL++: Combining incremental steps of fuzzing research,” in Proceedings of the 14th USENIX Workshop on Offensive Technologies (WOOT) , 2020. [17] LLVM Project, “libfuzzer – a library for coverage-guided fuzz testing,” https://llvm.org/docs/LibFuzzer.html, 2024, accessed 2026. [18] K. Serebryany, D. Bruening, A. Potapenko, and D. Vyukov, “Address-Sanitizer: A fast address sanity checker,” in Proceedings of the USENIX Annual Technical Conference (ATC) , 2012, pp. 309–318. [19] P. Koopman and M. Wagner, “Challenges in autonomous vehicle testing and validation,” SAE International Journal of Transportation Safety ,vol. 4, no. 1, pp. 15–24, 2016. [20] N. Kalra and S. M. Paddock, “Driving to safety: How many miles of driving would it take to demonstrate autonomous vehicle reliability?” RAND Corporation, Tech. Rep., 2016. [21] M. W. Haque, M. Erfan, S. Dasgupta, M. R. Rahman, and M. Rah-man, “Security vulnerabilities in software supply chain for autonomous vehicles,” arXiv preprint arXiv:2509.16899 , 2025. [22] International Organization for Standardization, “ISO 26262:2018 road vehicles — functional safety,” ISO, Geneva, Switzerland, Tech. Rep., 2018. [23] International Organization for Standardization and SAE International, “ISO/SAE 21434:2021 road vehicles — cybersecurity engineering,” ISO/SAE, Geneva, Switzerland, Tech. Rep., 2021. [24] S. Macenski, T. Foote, B. Gerkey, C. Lalancette, and W. Woodall, “Robot operating system 2: Design, architecture, and uses in the wild,” Science Robotics , vol. 7, no. 66, p. eabm6074, 2022. [25] K. Ispoglou, D. Austin, V. Mohan, and M. Payer, “FuzzGen: Automatic fuzzer generation,” in Proceedings of the 29th USENIX Security Sym-posium , 2020, pp. 2271–2287. [26] K. Serebryany, “OSS-Fuzz – google’s continuous fuzzing service for open source software,” in USENIX Security Symposium (invited talk) ,2017. [27] S. Kim and T. Kim, “RoboFuzz: Fuzzing robotic systems over robot operating system (ROS) for finding correctness bugs,” in Proceedings of the ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering (ESEC/FSE) ,2022. [28] R. Meng, M. Mirchev, M. B¨ ohme, and A. Roychoudhury, “Large language model guided protocol fuzzing,” in Proceedings of the Network and Distributed System Security Symposium (NDSS) , 2024. [29] X. Hou, Y. Zhao, Y. Liu, Z. Yang, K. Wang, L. Li, X. Luo, D. Lo, J. Grundy, and H. Wang, “Large language models for software engi-neering: A systematic literature review,” ACM Transactions on Software Engineering and Methodology , vol. 33, no. 8, 2024. [30] D. Amodei, C. Olah, J. Steinhardt, P. Christiano, J. Schulman, and D. Man´ e, “Concrete problems in AI safety,” arXiv preprint arXiv:1606.06565 , 2016. [31] G. Klees, A. Ruef, B. Cooper, S. Wei, and M. Hicks, “Evaluating fuzz testing,” in Proceedings of the ACM SIGSAC Conference on Computer and Communications Security (CCS) , 2018, pp. 2123–2138. [32] C. Lattner and V. Adve, “LLVM: A compilation framework for lifelong program analysis & transformation,” in Proceedings of the International Symposium on Code Generation and Optimization (CGO) , 2004, pp. 75– 88. [33] LLVM Project, “Clang LibTooling and the AST matcher reference,” https://clang.llvm.org/docs/LibTooling.html, 2024, accessed 2026.

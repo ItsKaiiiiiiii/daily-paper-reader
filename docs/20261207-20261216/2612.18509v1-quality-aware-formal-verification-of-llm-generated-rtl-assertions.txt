@@ -1,0 +1,396 @@
+Title: Quality-Aware Formal Verification of LLM-Generated RTL Assertions
+
+URL Source: https://arxiv.org/pdf/2612.18509v1
+
+Published Time: Mon, 14 Dec 2026 02:59:24 GMT
+
+Number of Pages: 12
+
+Markdown Content:
+> IEEE DESIGN & TEST, MANUSCRIPT SUBMITTED FOR REVIEW 1
+
+# Quality-Aware Formal Verification of LLM-Generated RTL Assertions 
+
+Ramesh Krishnamurthy, Danial Chitnis, and Themis Prodromakis 
+
+Abstract —Large language models (LLMs) now draft assertions for register-transfer-level (RTL) designs in seconds, but a passing formal check does not establish whether an assertion adequately captures the intended design behavior. This article presents a three-component framework for building trust in LLM-generated assertions. Mutation testing exposes gaps in assertion coverage and guides refinement. RTL structure provides an early solver recommendation. When a check fails, an LLM drafts an explana-tion of the failing trace, and the engineer checks its claims against the evidence. In a Serial Peripheral Interface (SPI) controller, two harness revisions increased the effective mutation kill rate from 66.7% to 88.9%, and additional mutations exposed a design– specification mismatch. Across thirteen designs, nine achieved the 85% target under their respective mutation campaigns. Survivor diagnosis distinguished harness deficiencies from limitations of the mutant sets and verification conditions. Solver choice affected runtime by more than a factor of 50. 
+
+Index Terms —Formal verification, hardware verification, large language models, mutation testing, RTL assertions, SMT solvers. 
+
+I. I NTRODUCTION 
+
+# BOUNDED formal verification checks whether an asser-tion can fail within a specified number of clock steps under given input assumptions. A passing check does not establish that the assertion captures the intended requirement, that the assumptions permit relevant input scenarios, or that the bound is sufficient. Large language models (LLMs) now draft assertions from specifications in seconds [2], [3], faster than engineers can assess their adequacy. Assertion adequacy must therefore be measured, not assumed. Our earlier study [1] introduced a quality-aware framework that complements assertion generation. Mutation-guided re-finement (MGR) introduces controlled RTL faults to assess assertion adequacy and guide refinement. Architecture-aware solver selection recommends a solver from RTL structure before verification begins. Causal narrative synthesis (CNS) uses an LLM to explain a failing trace, and the engineer validates each claim against the trace. The framework uses the open-source Yosys and SymbiYosys tools [4]. This article presents an end-to-end serial peripheral interface (SPI) controller case study, including a design–specification discrepancy exposed by additional mutations. It extends MGR to six additional designs, diagnoses surviving mutants, and evaluates solver recommendations on eleven workloads to examine the influence of properties and input timing. We draw practical lessons for engineers using the framework. 
+
+> The authors are with the School of Engineering, The University of Edin-burgh, Edinburgh, United Kingdom. Corresponding author: Ramesh Krishna-murthy (e-mail: rkrishn3@ed.ac.uk). A preliminary version of this work was accepted at SBCCI 2026 [1].
+
+II. B ACKGROUND 
+
+This section introduces the formal verification concepts underlying the framework. 
+
+A. Assertions and Bounded Verification 
+
+An assertion specifies a condition that a design must satisfy, such as “the busy flag is low after reset.” The assertions, assumptions on legal inputs and reset behavior, and any auxiliary verification logic together form a harness . A bounded model checker (BMC) searches for an input sequence that violates an assertion within a fixed number of clock steps, known as the bound [5]. If the checker finds a violation, it returns a counterexample : a trace of inputs and signal values that the engineer can replay and analyze. Otherwise, a completed check returns a pass, establishing that no violation exists within the specified bound. Three conditions can limit the significance of a passing result. First, the bound may be insufficient: if a core produces its result 41 clock cycles after receiving an input, a 40-step bound cannot verify that result. Second, overly restrictive assumptions may exclude relevant input scenarios, potentially causing an assertion to hold vacuously [6]. Third, an assertion may be correct but incomplete, for example, by comparing only four bits of an eight-bit register. In all three cases, the checker may report a pass despite inadequate verification. Cover statements help assess the reachability of relevant events under the harness assumptions. A cover statement asks the solver to find a trace that reaches a specified event within the bound. 
+
+B. Mutation Testing and Mutant Classification 
+
+Mutation testing measures the ability of a harness to detect injected faults [7]. The mutation tool makes a small, deliberate change to a copy of the RTL, such as replacing an AND operation with an OR. The modified design is a mutant .We then check the mutant using the harness. If an assertion fails, the mutant is killed . If all assertions pass within the bound, the mutant survives . Two additional outcomes provide no conclusive detection result: the solver may reach its time limit (a timeout ), or the modified RTL may fail to produce a valid circuit (an invalid mutant). A surviving mutant can have four explanations. First, the harness may fail to detect a genuine fault. Second, the mutant may be equivalent : its observable behavior matches that of the original design for every input sequence. Third, an as-sumption may mask the effect of the mutation. For example, arXiv:2612.18509v1 [cs.AR] 11 Dec 2026 IEEE DESIGN & TEST, MANUSCRIPT SUBMITTED FOR REVIEW 2
+
+an assumption may permit only one byte to be in flight at a time. If the mutation changes behavior only for inputs that an assumption excludes, the checker cannot observe its effect. Fourth, the mutation may affect behavior only beyond the verification bound. Distinguishing these cases is essential to determining whether assertion refinement, a revision of the verification setup, or no further action is warranted. A formal equivalence check or identical synthesized logic can establish equivalence. Simulation can provide supporting evidence at lower computational cost: if sampled inputs reveal no differences, the results are consistent with equivalence. However, a rare input that distinguishes the circuits may never be sampled. We therefore distinguish argued equivalence from 
+
+proven equivalence. A simple counter illustrates why surviving mutants matter. Suppose a counter must assert done when the count reaches 10. The harness contains one assertion: done must remain low while the count is below 10. This assertion prevents premature activation but does not require done to become high. A mutant that changes the comparison from 10 to 11 delays activation by one count, yet the assertion still passes. A mutant that never asserts done would also survive. These survivors expose a gap in assertion coverage: an additional assertion must require done to be high when the count reaches 10. In contrast, a mutant that replaces count + 1 with 1+ count also survives, but is functionally equivalent to the original design. 
+
+C. Solver Selection and Counterexample Interpretation 
+
+Yosys converts the RTL and the harness into a circuit model. SymbiYosys coordinates the bounded check: the verification engine unrolls the model over the specified bound and encodes it for a satisfiability modulo theories (SMT) solver [4]. The solver determines whether an admissible input sequence can violate an assertion within the bound. We use four open-source SMT solvers: Yices, Bitwuzla, Z3, and CVC5. These solvers employ different reasoning and search strategies. No single solver consistently outperforms the others across all workloads, and differences in runtime can substantially affect verification cost. When a check fails, the resulting counterexample provides a trace of signal values leading to the assertion violation. An LLM can translate this trace into a human-readable explana-tion. However, a seemingly plausible explanation may refer to signals, events, or causal relationships unsupported by the trace. We therefore treat the explanation as a set of claims and check each against the trace evidence. III. R ELATED WORK 
+
+Recent work on LLM-assisted formal verification has fo-cused primarily on assertion generation and evaluation. As-sertLLM employs multiple LLMs to generate assertions from design specifications [2]. AssertLLM2 evaluates generated assertions in terms of syntactic validity, formal provability, coverage, and mutation-based bug detection [8]. NeuroAsser-tion combines formal trace generation with LLM-assisted refinement to improve assertion coverage [9]. Thangellamudi and Dinakarrao investigate the use of LLMs to bridge RTL designs and assertion generation [3]. Our framework complements these approaches by focusing on the adequacy of generated assertions, the computational cost of verification, and the interpretation of verification fail-ures. Rather than using mutation testing solely as an evaluation metric, the framework diagnoses surviving mutants and uses the resulting evidence to guide harness refinement. In the SPI case study, expected behavior is derived independently from the design specification [10]. The framework also com-bines solver selection and counterexample interpretation with mutation-guided refinement. MachSMT [11] employs machine learning to recommend solvers based on features extracted from an SMT formula. In contrast, our approach uses structural characteristics of the RTL design to recommend a solver before the corresponding SMT formula is constructed, providing engineers with an early, interpretable starting point for solver selection. IV. P ROPOSED FRAMEWORK 
+
+The framework starts with a harness that an LLM generates from the specification. For initial harness generation in the new experiments, we used Claude Haiku 5.5 (Anthropic) and GPT-6.2 (OpenAI). The framework assesses and improves the harness rather than replacing the assertion generator. Figure 1 illustrates its three components using an SPI status bit, exam-ined in Section V. 
+
+A. Mutation-Guided Refinement (MGR) 
+
+MGR first checks that all assertions pass on the original design and cover statements confirm reachability of relevant design behaviors within the bound. Before sampling mutants, it excludes edits that cannot affect the elaborated design (e.g., comments, simulation delays, and preprocessor-inactive code). We check each mutant using the same harness, bound, and solver. Let NK, NS, and NT denote the numbers of killed, surviving, and timed-out mutants, respectively. The effective mutation kill rate is 
+
+ρeff = NK
+
+NK + NS + NT
+
+. (1) Invalid mutants yield no verdict and are excluded. Timeouts remain in the denominator to avoid overstating fault detection. If NE survivors are proven equivalent to the original design, the adjusted effective mutation kill rate is 
+
+ρ̸ =eff = NK
+
+NK + NS + NT − NE
+
+. (2) We diagnose each survivor as described in Section II. When a survivor exposes a gap, the LLM proposes a harness revision. The engineer checks that the revised harness passes on the original design, reruns the same mutants, and records which assertions detect previously surviving mutants. The refinement loop targets ρeff ≥ 0.85 , rather than 100%, which may be unattainable with equivalent mutants. We retain the 85% target for comparability with the earlier study, where refined harnesses achieved 90–100% [1]. IEEE DESIGN & TEST, MANUSCRIPT SUBMITTED FOR REVIEW 3
+
+1 Requirement and RTL 
+
+SPSR register, reset 0x05 
+
+7 6 5 4 3 2 1 0
+
+0 0 0 0 0 1 0 1
+
+spif : bit 7, interrupt flag 
+
+Harness 
+
+Assumption: reset low at steps 0–1 
+
+Assertion A2: masks 
+
+dat_o with 8’h0F , so bit 7 (spif) is not compared 
+
+Original RTL, lines 177–178 
+
+if (~spe) spif <= #1 1’b0; 
+
+The specification gives the full byte. Revise A2 to dat_o == 8’h05 .
+
+2 Solver selection RTL profile 
+
+recommends Yices 
+
+Timing trial 
+
+Bitwuzla: 18.4 s Yices: over 120 s 
+
+Used 
+
+Bitwuzla 
+
+3 Check both designs Bounded check , SymbiYosys, k = 80 
+
+solver: Bitwuzla (measured) 
+
+Original RTL 
+
+clears spif 
+
+Four-bit A2 
+
+PASS 
+
+Revised check 
+
+PASS 
+
+Mutant M023 
+
+sets spif 
+
+Four-bit A2 
+
+PASS, survives 
+
+Revised check 
+
+FAIL, step 2 bit 7 = 1 
+
+Harness 
+
+gap? 
+
+Document why it survived 
+
+equivalent, masked by an assumption, or beyond the bound 
+
+4 Trace explanation 
+
+Expected 0x05 (reset value) 
+
+0 0 0 0 0 1 0 1
+
+Returned 0x85 at step 2 
+
+1 0 0 0 0 1 0 1
+
+Trace, mutant M023 
+
+Step 1 spe=0 spif=1 
+
+Step 2 p_adr=1 dat_o=0x85 
+
+Explain the failure (CNS) 
+
+The prompt gives assertion A2, the edit, the trace, and the failing step. 
+
+Explanation (paraphrased): the disabled controller sets spif ; one clock later the registered output carries the wrong bit. 
+
+Check against trace: the signal path agrees, and the suggested label does not fit. survivor no yes   
+
+> Fig. 1. Applying the framework to one SPI status bit. (1) The specification requires reset value 0x05 ; the first harness checks only four bits. (2) A timing trial determines which solver to use. (3) Mutant M023 sets bit 7 ( spif ) while the controller is disabled. Only the revised check, which compares all eight bits, detects M023. (4) An LLM explains the failing trace and the engineer checks the explanation.
+
+B. Architecture-Aware Solver Selection 
+
+Before constructing the SMT formula, we extract five structural metrics from Yosys statistics after proc (converting procedural code into logic and registers) and opt (removing redundant logic):  
+
+> •
+
+DA, the fraction of arithmetic and comparison cells;  
+
+> •
+
+DM, the fraction of multiplexer cells;  
+
+> •
+
+Wnorm , the mean internal word width divided by 64;  
+
+> •
+
+Dnorm R , the number of memory bits divided by 220 ; 
+
+> •
+
+IC, the ratio of port bits to wire bits. Our earlier study [1] combined these metrics into a com-posite architectural profile score, χ = DAW + DM + DR/I C.Here, each rule uses the metrics directly, allowing engineers to inspect the rationale for each recommendation. The first applicable rule in Table I determines the recommended solver.                                      
+
+> TABLE I ORDERED SOLVER -R ECOMMENDATION RULES
+> #Condition Solver 1Wnorm >0.50 (wide datapath) Bitwuzla 2DM>0.35 (multiplexer-intensive) Yices 3IC>0.35 and Wnorm <0.10 Bitwuzla 4DA>0.30 and Wnorm <0.25 Yices 5Dnorm R>0.30 (memory-intensive) Yices 6Otherwise (default) Yices
+
+C. Causal Narrative Synthesis (CNS) 
+
+When a check fails, CNS provides an LLM with the failing assertion, the RTL mutation or suspected RTL lines, a compact waveform segment, and the failing step from the solver log. The LLM generates a concise, human-readable explanation, and the engineer checks each claim against the counterexample. An explanation is faithful when it correctly identifies the failing step, relevant signals, and nature of the failure, without unsupported claims [1]. V. SPI C ONTROLLER CASE STUDY 
+
+The OpenCores SPI master core transfers bytes between a processor and a peripheral, one bit at a time, using a serial clock (SCK) [10]. Its status register (SPSR) has a specified reset value of 0x05 (binary 00000101 ): both queues are empty and the interrupt flag (bit 7) is clear. An LLM generated the initial harness from the specification. All checks used an 80-step bound. 
+
+A. Initial Harness and Surviving Mutants 
+
+The initial harness passed on the original design in 17 s. Of the 20 mutants, two were invalid. The harness killed 12 of the remaining 18, yielding an effective mutation kill rate of 66.7%. Four of the six surviving mutants motivated harness refinement. IEEE DESIGN & TEST, MANUSCRIPT SUBMITTED FOR REVIEW 4 
+
+> •
+
+M055 and M011: failure to complete a transfer. A counter divides the system clock to generate SCK. M055 modifies the counter’s stopping condition, causing it to wrap around and halting SCK. M011 makes the transmit queue appear empty, preventing the controller from initiating a transfer. The assertions checked signal values but did not require a transfer to complete, so both mutants survived.  
+
+> •
+
+M023: incorrect interrupt flag after reset. When the controller is disabled, the interrupt flag (bit 7) should remain clear (Figure 1, panel 1). M023 sets this flag to 1, causing the status register to return 0x85 instead of 0x05 . However, the reset assertion (A2) compared only the lower four bits using the mask 8’h0F , leaving bit 7 unchecked. The mutant therefore survived despite violating the specified reset behavior.  
+
+> •
+
+M054: a mutation masked by an assumption. M054 modifies the condition that allows the clock counter to count down. At the fastest clock rate, the counter remains at zero, and the mutation has no observable effect. At slower clock rates, however, the mutation causes SCK to stall. To limit verification runtime, the initial harness permitted only the fastest clock rate, thereby masking the effect of the mutation. We did not refine the harness for the remaining two sur-vivors. We proved one, which modifies an unused signal, equivalent to the original design. The other modifies the transmit-queue full flag, which cannot become active under the assumption that the host sends only one byte at a time. 
+
+B. Mutation-Guided Harness Refinement 
+
+In round 2, we revised A2 to compare all eight status bits against 0x05 and added a progress assertion requiring an accepted byte to reach its eighth SCK rising edge within 20 system clock cycles. This killed M055, M011, and M023, increasing the effective mutation kill rate to 83.3% (15 of 18). For M023, the four-bit assertion passes, whereas the full-byte assertion fails at step 2 in 0.78 s of runtime (Figure 1, panel 3). In round 3, we allowed clock-division ratios of both 2 and 4, with progress deadlines of 20 and 36 system clock cycles, respectively. The revised harness killed M054 because its counter stalls at division by 4. The rate reached 88.9% (16 of 18), exceeding the 85% target. Excluding the proven equivalent survivor yields ρ̸ 
+
+> =eff
+
+= 16 /17 = 94 .1% .
+
+C. Beyond the Mutation Kill Rate Threshold 
+
+To assess the refined harness against faults not represented in the initial mutant set, we introduced two additional mutation classes and generated 18 new mutants. The first exchanges the behavior of two branches of a case statement, causing one setting to select the behavior of another. The second shifts a bit slice, for example, causing the RTL to read bits 4 to 1 instead of bits 3 to 0. The round-3 harness killed only 6 of the 17 valid mutants (35.3%). Most surviving mutants swapped clock-division ratios as-signed to different rate settings in the lookup table. Comparing the table with the specification revealed discrepancies in three of the twelve rate settings: the public RTL implements division ratios of 8, 64, and 16, whereas the specification requires 16, 8, and 64, respectively. Simulation confirmed these discrepancies. In round 4, we restored the specified division ratios using a compile-time switch (off by default to preserve the original build) and extended the harness to allow all legal clock rates. The effective mutation kill rate for the initial mutant set remained at 88.9%, while that for the additional set increased to 64.7% (11 of 17). Of the six mutants not killed, five exchange entries corresponding to division ratios of 128 or higher: three survived and two timed out. The remaining mutant is masked by the single-byte assumption. Additional mutation classes can thus reveal verification gaps and design–specification discrepancies even after the target kill rate is reached. 
+
+D. Counterexample Interpretation 
+
+For M023, we supplied the CNS inputs described in Sec-tion IV-C in a separate Claude Sonnet 5.5 session, using a more recent model than in our earlier study. Figure 1, panel 4, shows the counterexample: at step 1, the interrupt flag is set despite the controller being disabled, and at step 2, the status register returns 0x85 instead of the expected 
+
+0x05 . The explanation correctly identified the erroneous flag at step 1 and its propagation to the data output one step later, consistent with the one-step read latency. The trace supported all referenced signals and events. The only discrepancy concerned failure classification: none of the predefined classes adequately captures unintended acti-vation of a status flag. The LLM selected “overflow-flag error,” while acknowledging that none fit. This example illustrates CNS; our earlier study provides the quantitative accuracy assessment [1]. 
+
+E. Solver Recommendation and Performance 
+
+On the round-3 harness, Bitwuzla finished in 24 s, whereas Yices, recommended by Table I, took approximately 1,400 s. Neither Z3 nor CVC5 returned a verdict within an hour. On the corrected design with the round-4 harness, only Bitwuzla finished within that limit (about 400 s). Yices took more than 50 times as long as Bitwuzla in round 3, illustrating a limitation of RTL-only recommenda-tions. Section VI extends the evaluation of MGR and solver recommendations beyond SPI. VI. E XPERIMENTAL RESULTS 
+
+We report MGR results across thirteen designs and eval-uate solver recommendations on eleven workloads. The framework code and experimental data are available at 
+
+github.com/EEdigits .
+
+A. Mutation-Guided Refinement 
+
+Table II reports seven designs from our earlier study [1] and six additional designs. The earlier campaigns retained delay-only mutations; the new campaigns exclude edits that cannot affect the elaborated design before sampling. We report the earlier rates without recomputation, so the percentages are not IEEE DESIGN & TEST, MANUSCRIPT SUBMITTED FOR REVIEW 5
+
+directly comparable across campaigns. Nine designs reached the 85% target across the two campaigns.                                                  
+
+> TABLE II BEST EFFECTIVE MUTATION KILL RATE PER DESIGN AND DIAGNOSIS OF
+> NON -K ILLED MUTANTS
+> Design Rate ≥85% Diagnosis
+> Earlier study
+> UART receiver 90.0% Yes Stimulus-limited UART (full) 90.0% Yes Not diagnosed uP8 100.0% Yes None SHA3 100.0% Yes None SDRAM controller 36.8% No Not diagnosed VGA LCD 90.0% Yes Delay-only edits FFT 256 93.8% Yes One inactive-branch edit
+> This article
+> SPI controller 88.9% Yes Proven equivalent; masked Signed divider 85.0% Yes 1 proven, 2 argued equivalent Configurable CRC 92.9% Yes One argued equivalent AES-128 53.3% No Identical netlists; reset-masked Cache data array 50.0% No All identical netlists DarkRISCV core 70.0% No Mostly proven equivalent Invalid mutants are excluded; equivalent survivors and timed-out mutants are retained in the denominator. “Not diagnosed” means no per-mutant diagnosis was recorded.
+
+The initial mutation testing round revealed two common deficiencies in the signed divider and SPI harnesses. Neither contained a progress assertion, allowing mutations that stalled the design to survive. Both left values unchecked: the divider verified the remainder but not the quotient, while SPI checked only part of the status register. Addressing these deficiencies increased the effective mutation kill rate from 45.0% to 85.0% for the divider and from 66.7% to 88.9% for SPI. The configurable CRC core achieved 92.9% with its initial harness, requiring no further refinement. For the remaining three new designs, survivor diagnosis identified no additional harness gaps. The non-killed mutants involved equivalent mutations, structurally identical netlists, assumption masking, or changes outside the specification. These lower rates reflect limitations of the mutant sets and verification scope rather than identified harness deficiencies. A second DarkRISCV mutant sample yielded 45.0%; across both samples, 14 of the 17 survivors were proven equivalent. With the additional mutation classes introduced in Sec-tion V-C, the harnesses killed all valid mutants for the divider, cache data array, and AES-128 core. These results highlight the importance of mutant diversity and survivor diagnosis in determining whether further harness refinement is warranted. 
+
+B. Evaluation of Solver Recommendations 
+
+We tested the rules in Table I, developed on the earlier designs, on eleven workloads across the six new designs. Table III compares Yices, recommended for all six designs, with the fastest measured solver. Yices was fastest or tied on two workloads; Bitwuzla and Z3 were outright fastest on eight and one, respectively. Most timings come from single runs, so close rankings remain uncertain.                                     
+
+> TABLE III RUNTIME COMPARISON OF THE RECOMMENDED AND FASTEST
+> MEASURED SOLVERS (S ECONDS )Design Harness variant Yices Fastest SPI Initial harness T/O Bitwuzla 15.5 Divider Base 2,741 Bitwuzla 558 Restricted divisor 189 Bitwuzla 99 Cache Full history T/O Bitwuzla 2,063 History-free 40 Bitwuzla 5 CRC 16-bit window 370 Bitwuzla 14 8-bit window 63 Bitwuzla 6 AES-128 Single launch 19 Yices 19 Free launch timing 2,123 Z3 145 DarkRISCV Reset operands 6Three-way tie 6 Symbolic operands 11 Bitwuzla 6 T/O: no verdict within the time limit of 120 s (SPI) or 3,600 s (others). The SPI runtime differs from that in Figure 1 (18.4 s), which corresponds to a separate run of the same check.
+
+First, solver rankings depend on properties and harness timing as well as RTL. On AES-128, launching one block at step 1 favors Yices (19 s versus 47 s for Z3). Relaxing launch timing favors Z3 (145 s versus 2,123 s for Yices) on the same RTL. Second, a suboptimal solver choice can be costly on de-manding workloads. Yices, Bitwuzla, and Z3 each took 6 s on the simplest workload. On the divider, the Yices–Bitwuzla runtime difference grew from about 90 s with the restricted divisor to 2,200 s with the base harness. Third, structural metrics can misrepresent the design: con-stant lookup tables in AES count as memory, submodule ports inflate the port-to-wire ratio, and gate-level arithmetic yields near-zero arithmetic density. Solver recommendations need to account for these limitations as well as the verification workload. VII. L ESSONS AND OUTLOOK 
+
+Verify progress as well as correctness. Assertions that check results may miss designs that never produce them. Both SPI and the signed divider exposed this deficiency. Progress as-sertions should require initiated operations to complete within their specified time limits. 
+
+A mutation kill rate threshold is a checkpoint. High rates can conceal assertion gaps; low rates can reflect limitations of the mutant set. Report survivor diagnoses with the rate to guide assertion refinement, assumption changes, bound extensions, or exclusion of mutants proven equivalent. Survivor analysis can also reveal design–specification discrepancies. 
+
+Solver choice is part of the verification plan. Changing harness assumptions altered solver rankings on the same RTL. RTL structure offers an interpretable starting point, but solver recommendations should also consider properties and temporal constraints. Future work will incorporate property and input-timing features, evaluate recommendations on held-out designs, and repeat timings to assess run-to-run variation. We will compare assertions from different LLMs using diverse mutant sets, extend the CNS failure taxonomy with a class for unmatched failures, and test explanations on real verification regressions. IEEE DESIGN & TEST, MANUSCRIPT SUBMITTED FOR REVIEW 6
+
+ACKNOWLEDGMENT 
+
+This work was supported by UKRI through EPSRC for the AI Hub for Productive Research and Innovation in Electronics (APRIL), grant EP/Y029763/1. AI was used for initial harness generation (Claude Haiku 5.5 and GPT-6.2), assertion refinement, and counterexample inter-pretation (Claude Sonnet 5.5 for the SPI case), as described in Sections IV–VI. AI assistance was used during manuscript preparation for limited drafting support and language refine-ment. The authors verified all reported results, interpretations, and final wording. REFERENCES [1] R. Krishnamurthy, D. Chitnis, and T. Prodromakis, “Closing the loop on LLM-generated RTL assertions with quality-aware formal verification,” in 2026 39th SBC/SBMicro/IEEE Symposium on Integrated Circuits and Systems Design (SBCCI) . Sao Paulo, Brazil: IEEE, Aug. 2026, pp. 1–5. [2] Z. Yan, W. Fang, M. Li, M. Li, S. Liu, Z. Xie, and H. Zhang, “AssertLLM: Generating hardware verification assertions from design specifications via multi-LLMs,” in Proceedings of the 30th Asia and South Pacific Design Automation Conference . ACM, 2025, pp. 614–621. [Online]. Available: https://doi.org/10.1145/3658617.3697756 [3] J. Thangellamudi and S. M. P. Dinakarrao, “Bridging RTL and assertion generation with large language models,” IEEE Design & Test , vol. 43, no. 3, pp. 5–13, 2026. [4] YosysHQ, “SBY documentation: Reference for .sby file format,” Online documentation, accessed: Oct. 15, 2026. [Online]. Available: https://symbiyosys.readthedocs.io/en/latest/reference.html [5] A. Biere, A. Cimatti, E. M. Clarke, and Y. Zhu, “Symbolic model checking without BDDs,” in Tools and Algorithms for the Construction and Analysis of Systems , ser. Lecture Notes in Computer Science, vol. 1579. Springer, 1999, pp. 193–207. [Online]. Available: https://doi.org/10.1007/3-540-49059-0_14 [6] I. Beer, S. Ben-David, C. Eisner, and Y. Rodeh, “Efficient detection of vacuity in temporal model checking,” Formal Methods in System Design ,vol. 18, pp. 141–163, 2001. [7] Y. Jia and M. Harman, “An analysis and survey of the development of mutation testing,” IEEE Transactions on Software Engineering , vol. 37, no. 5, pp. 649–678, 2011. [8] Y. Wu, W. Fang, J. Wang, W. Li, Z. Guo, and Z. Xie, “AssertLLM2: A comprehensive LLM benchmark for assertion generation from design specifications,” arXiv preprint arXiv:2605.27472 , 2026. [Online]. Available: https://arxiv.org/abs/2605.27472v1 [9] Z. Yan, Z. Zheng, and H. Zhang, “Coverage-driven RTL assertion generation with formal exploration and neuro-symbolic refinement,” 
+
+arXiv preprint arXiv:2608.18482 , 2026. [Online]. Available: https: //arxiv.org/abs/2608.18482v1 [10] R. Herveille, SPI Core Specifications , OpenCores, Jan. 2003, revision 0.1. [Online]. Available: https://opencores.org/ocsvn/simple_spi/simple_ spi/trunk/doc/simple_spi.pdf [11] J. Scott, A. Niemetz, M. Preiner, S. Nejati, and V. Ganesh, “MachSMT: A machine learning-based algorithm selector for SMT solvers,” in Tools and Algorithms for the Construction and Analysis of Systems , ser. Lecture Notes in Computer Science, vol. 12652. Springer, 2021, pp. 303–325. [Online]. Available: https://doi.org/10. 1007/978-3-030-72013-1_16 
+
+Ramesh Krishnamurthy is a Postdoctoral Research Associate at the APRIL AI Hub, University of Edinburgh, Edinburgh, U.K. His research interests in-clude AI-assisted formal verification, electronic design automation, and safety-critical systems verification. He received his Ph.D. degree in computer science from the University of Antwerp, Belgium. Contact him at rkrishn3@ed.ac.uk. 
+
+Danial Chitnis is a Lecturer at the University of Edinburgh, U.K. His research focuses on AI-assisted design and testing of integrated circuits and electronic systems. He received his D.Phil. degree in engineering science from the University of Oxford, U.K. 
+
+Themis Prodromakis (Senior Member, IEEE) holds the Regius Chair of Engineering at the University of Edinburgh, U.K., and is Director of the Centre for Electronics Frontiers. His research interests include memristive technologies, advanced computing architectures, and biomedical applications. He received his Ph.D. degree in electrical and electronic engineering from Imperial College London, U.K. He is a Fellow of the RSC, BCS, IET, and IOP. Supplementary Material 
+
+## Quality-Aware Formal Verification of LLM-Generated RTL Assertions Ramesh Krishnamurthy, Danial Chitnis, and Themis Prodromakis 
+
+This supplement provides experimental settings, detailed mutation results, solver timings, and additional harness-refinement examples. Section S8 identifies the code and data repository. 
+
+# S1 Setup and conventions 
+
+• Tools and models. Yosys 0.66 with SymbiYosys (SBY) and smtbmc ; Yices 2.7.0, Bitwuzla 0.9.1, Z3 4.17.0, CVC5 1.3.4. Initial harness generation used Claude Haiku 5.5 and GPT-6.2; the SPI CNS experiment used Claude Sonnet 5.5. • Mutation kill rates. ρeff = NK/(NK + NS + NT), where K, S, and T denote killed, surviving, and timed-out mutants. Invalid mutants (including those that do not complete elaboration) are excluded. Equivalent survivors and verification timeouts remain in the denominator. The target is 85%. The adjusted rate ρ̸ =eff 
+
+excludes only survivors proven equivalent to the original design. • Mutants. The main campaigns sample 20 mutants, or all available mutants when the pool is smaller (11 for the cache and 16 for CRC), in round-robin order across mutation classes. The new campaigns filter edits that cannot affect the elaborated design, including comment-only, simulation-delay-only, and preprocessor-inactive edits, before sampling. The SPI campaign uses a 240 s limit per mutant; the per-design reports record the remaining limits. • Runtime measurements. Times are wall-clock seconds per SBY run (with approximately 3–5 s of front-end overhead). T/O denotes no verdict within the stated time limit. • Timing conditions. The SPI runs with a 120 s limit were collected separately. Most other timings were collected by the first author on one host, with a 3,600 s limit for the non-SPI workloads, except for the uncapped Bitwuzla run in workload 9 (Section S5). Some timings were collected on different machines, and verification bounds vary across workloads. Runtime comparisons are most meaningful for the same workload on the same machine. 
+
+# S2 Mutation-guided refinement on the six new designs 
+
+Table S1 summarizes the main mutation campaigns. Table S2 explains why mutants survived or timed out. 
+
+Table S1: Mutation-guided refinement results for the six additional designs. K, S, T, and I denote killed, surviving, timed-out, and invalid mutants, respectively. “Frozen” denotes an unchanged initial harness.                                                                                                                             
+
+> Design Solver, kPool (generated →kept) Harness Mutants KSTIρeff
+> CRC Yices, 20 16 →16 Frozen 16 13 10292.9% DarkRISCV Yices, 20 80 →42 Frozen 20 14 60070.0% (replacements) Frozen 66000100%
+> 191 →134 , stratified Frozen 20 911 0045.0% Divider Bitwuzla, 20 96 →83 Frozen 20 911 0045.0% Refinement v2 20 17 30085.0% Cache Bitwuzla, 20 11 →11 Frozen 11 550150.0% SPI Bitwuzla, 80 96 →79 Frozen 20 12 60266.7% Refinement v2 20 15 30283.3% Refinement v3 20 16 20288.9% Refinement v4 (fixed RTL) 20 16 20288.9% AES-128 Yices, 45 95 →93 Frozen 20 861553.3% CRC was audited with Yices at k= 20 , whereas Bitwuzla was fastest in the solver study at k= 80 . Completed checks of the same encoding and bound should agree across solvers. Equality flips dominated the first DarkRISCV pool, so we drew a second, stratified sample. DarkRISCV runs use the SLTIU fix.
+
+1Table S2: Survivor and timeout diagnoses for the main mutation campaigns. Design ρeff Survivors and timeouts, by diagnosis CRC 92.9% 1: M010, argued equivalent by reasoning (extra output bit constant 0) DarkRISCV 70%/45% 17 across both samples: 14 proven equivalent, 2 argued equivalent (reset-masked), 1 outside the specification (debug port) Divider (round 2) 85.0% 3: M069 proven equivalent; M026 and M028 argued equivalent (state re-encoding; differential simulation: 0 differences in 20,000) Cache 50.0% 5: structurally identical netlists SPI (round 3) 88.9% 2: 1 proven equivalent, 1 masked by the one-byte-in-flight assumption AES-128 53.3% 7 (6 survivors, 1 timeout): 3 identical netlists (including the timeout), 4 reset-masked valid flags (differential simulation: 0 differences in 60,000 cycles) 
+
+Equivalence evidence. We used module-level equivalence checks in Yosys ( equiv_* ) and compared synthesized netlists. We also used differential simulation to assess state re-encoding and reset-masked flags visible only at the top level. For CRC M010, the equivalence argument rests on reasoning alone. The cache netlists for M007 and M008 differ only in the order of three continuous assignments. Simulation supports an equivalence argument but does not prove it. Excluding the proven equivalent survivor in SPI round 3 gives ρ̸ 
+
+> =eff
+
+= 16 /17 = 94 .1% .
+
+Refinements. We used the specification or a reference model to revise the harness, then checked it on the baseline RTL before mutation testing. All assertions passed and all cover goals were reached. SPI v4 uses the corrected RTL described in Section S3. • Divider v2. The initial harness did not check the quotient or require progress. Version 2 adds assertions for the quotient sign (Q2), zero quotient if and only if |n| < |d| (Q3), the |q| = 1 band (Q4, restricted to |d| ≥ 222 because of a known quotient defect below that range), and completion within 16 cycles for 
+
+|d| ≥ 230 (P1). Runtime on the original RTL with Bitwuzla at k = 20 increased from 12 s to 44 s. • SPI. See Section S3. • CRC, DarkRISCV, cache, AES. The initial campaigns identified no harness gap requiring refinement. 
+
+# S3 The SPI case in detail 
+
+Design and harness. The case study uses the OpenCores simple_spi_top and its fifo4 . We fixed the initial harness before sampling mutants. The original RTL passed on Bitwuzla at k = 80 in 17 s. The generator produced 83 and 13 mutants for the two files, respectively. Filtering 17 delay-only edits left a pool of 79, from which we sampled 20. Table S3 details the six round-1 survivors. 
+
+Table S3: Round-1 SPI survivor diagnoses. Mutant Edit Diagnosis M055 divider condition spe & (...) → spe | (...) Clock counter wraps, the serial clock stalls and no transfer completes. Harness gap: no progress check. FIFO M011 empty = (wp==rp) & !gb → ...| !gb Write FIFO always looks empty, no transfer starts. Harness gap: no progress check. M023 spif set to 1 while spe =0 Status reads 0x85 after reset. A2 compared bits 3:0 only. Harness gap (datasheet §3.3: reset value 0x05 ). M054 |clkcnt → &clkcnt Masked by the rate assumption (at the fastest rate 
+
+clkcnt is always 0). M038 dwom = spcr[5] → spcr[4] dwom is never used. Proven equivalent. FIFO M002 full = (wp==rp) & gb → (wp!=rp) & gb Masked by the one-byte-in-flight assumption. FIFO-full flags declared out of scope. 
+
+2Table S4 records the subsequent revisions. 
+
+Table S4: SPI harness revisions and baseline runtimes (Bitwuzla, k = 80 ). Version Change Baseline runtime v1 Initial, frozen. 17 s v2 A2: full-byte reset value 0x05 . A8: an accepted write reaches its 8th serial-clock rise within 20 cycles (16 for 8 clock periods at divide-by-2, plus 4 start-up). 21 s v3 Rate assumption relaxed to SPR ∈ { 00 , 01 } (divide by 2 or 4), the same value for every control write. A8 bound per rate: 20 or 36 cycles. The divide-by-4 transfer completes at step 35. 30 s v4 Any legal rate in mode 0. No control-register write while a byte is in flight (W7). Rate-aware assumption (W5). A8 per rate. A9: status-flag clear on write of 1 (datasheet §3.3.1). A10: half period of the serial clock per rate (§3.5.2). All 17 covers reached. 407 s (fixed RTL) 
+
+During v4 development, we corrected three harness timing issues: status-flag read latency, received-data visibility at slow rates, and a rate change in the last half period. A10 fails on the original, uncorrected RTL. Table S5 compares the original and revised reset assertions under the same assumptions. 
+
+Table S5: Reset-assertion comparison on the original SPI design and M023. Reset assertion Original M023 Outcome Four-bit (bits 3:0 of 0x05 ) pass, 18.44 s pass, 17.69 s survives Full byte ( 0x05 ) pass, 17.87 s fail at step 2, 0.78 s killed 
+
+Datasheet mismatch. With the counter reloaded to N , the serial clock toggles every N +1 cycles, so the divide ratio is 2( N + 1) . For ESPR/SPR values 0010, 0100, and 0101, the public RTL divides by 8, 64, and 16, and the datasheet (§3.5.2) specifies 16, 8, and 64, respectively. The simulation testbench extended/sim/tb_spi_rates.v 
+
+confirmed the mismatch. The macro SPI_RATE_FIX enables the corrected table without changing the default build. With the macro enabled, all twelve rates match the datasheet and the mode-0 regression is unchanged. We used the corrected build for the v4 results. 
+
+# S4 Extension of the mutant generator 
+
+The extended generator supports four additional mutation classes: 
+
+case_body_swap , part_select_shift , bit_select_shift , and concat_swap . The generator excludes declara-tions and mutations already supported by the main generator. We use the final harness, solver, and bound from each main campaign, then repeat the SPI evaluation after further refinement (Table S6). 
+
+Table S6: Mutation results with the extended generator. Design Harness Solver, k Pool Audited K S T I ρeff 
+
+CRC Frozen Yices, 20 0 0 – – – – no site DarkRISCV Frozen Yices, 20 71 20 12 8 0 0 60.0% Divider v2 Bitwuzla, 20 15 15 15 0 0 0 100% Cache Frozen Bitwuzla, 20 120 20 18 0 0 2 100% SPI v3 Bitwuzla, 80 18 18 6 11 0 1 35.3% SPI v4, fixed RTL Bitwuzla, 80 18 18 11 4 2 1 64.7% AES-128 Frozen Yices, 45 101 20 19 0 0 1 100% 
+
+Invalid mutants result from shifted indices on the left-hand side of port lists or assignments that introduce multiple drivers (two for the cache and one each for SPI and AES). 
+
+Survivor diagnosis. 
+
+• DarkRISCV (8). All eight were proven equivalent: four shift part selects within constants with identical slice values, two swap concatenations within a repeated-bit sign-extension block, and two modify a block previously proven inactive. A killed mutant served as a negative control for the equivalence script. 3• SPI v3 (11). Nine swap entries of the clock-divider table for rates excluded by the v3 assumption (ten of twelve legal rates). X005 is masked by the one-byte-in-flight assumption. X004 exposes a missing assertion for the specified write-one-to-clear behavior of the interrupt flag, even though the workload permits the write. A9 addresses this gap in v4. • SPI v4 (6 not killed). X005 is masked by the one-byte assumption. Five swap table entries for rates of divide-by-128 or slower: X013 to X015 survived and X016 and X017 timed out. These slow-rate transfers require more than the 80-step bound. 
+
+# S5 Solver-selection data 
+
+Metric definitions. DA: fraction of arithmetic and comparison cells. DM: fraction of multiplexer cells. Wnorm :mean internal word width over 64. Dnorm R : memory bits over 220 . IC: port bits over wire bits. Counts come from stat -json after proc and opt . The earlier study used the composite score χ = DAW + DM + DR/I C;the corresponding normalized value in the code is CHI_NORM . Table S7 includes both for reference. The ordered rules in Table I of the article use the individual metrics. 
+
+Table S7: Structural metrics and first applicable solver-selection rule. All six designs receive a Yices recommendation. Design Rule DA DM Wnorm Dnorm R IC CHI_NORM Cells SPI default 0.199 0.255 0.031 0.0001 0.177 0.140 161 Divider default 0.042 0.087 0.125 0 0.378 0.106 818 Cache 2 0.155 0.680 0.125 0.125 0.392 0.337 97 CRC (default/CRC-7) 2 0.00 0.714/0.778 0.016/0.031 0 0.435/0.414 0.278/0.305 14/18 AES-128 5 0.00 0.087 0.25 0.39 0.486 0.174 1664 DarkRISCV 2 0.253 0.422 0.328 0.001 0.047 0.319 154 
+
+Measured timings. Table S8 reports single-run wall-clock measurements, with the lowest runtime in each row in bold. 
+
+Table S8: Solver runtimes (seconds) for the eleven workloads. T/O denotes no verdict within the applicable time limit; 
+
+>3,600 denotes no verdict by 3,600 s. The Bitwuzla run for workload 9 (AES free launch timing) had no time limit; it completed in 5,544 s wall-clock time (4,299 s process time). The other non-SPI entries use a 3,600 s limit. # Design Workload k Yices Bitwuzla Z3 CVC5 1 SPI Datasheet harness 80 T/O (120) 15.5 T/O T/O 2 Divider Divisor not a power of two 30 2,741 558 >3,600 >3,600 3 Divider Plus |d| ≥ 222 30 189 99 2,141 >3,600 4 Cache Full data-integrity check 30 T/O (3,600) 2,063 T/O T/O 5 Cache History-free check 20 40 5 196 T/O 6 CRC 16-bit window 80 370 14 >3,600 >3,600 7 CRC 8-bit window 80 63 6 2,900 T/O 8 AES Single launch, one vector 45 19 511 47 T/O 9 AES Free launch timing 45 2,123 5,544 145 T/O 10 DarkRISCV Reset operands 80 6 6 6 76 11 DarkRISCV Symbolic operands 80 11 6 12 64 
+
+Yices was fastest or tied in workloads 8 and 10 (two of eleven). Bitwuzla was the outright fastest in eight and Z3 in one. Rule 2 applied to three designs, with one tie. The default rule applied to two designs. Rule 5 applied to AES and selected the fastest solver for one of its two workloads. A separate divider run at k = 20 gave close runtimes of 12.4 s and 13.1 s. Seven completion runs used the same recorded host, tool versions, and 3,600 s limit. The initial SPI workload used a 120 s limit; a separate Yices run completed in 960 s. 4Table S9 summarizes the effects of changing the harness while retaining the same RTL.                    
+
+> Table S9: Effect of harness changes on solver runtimes. Design Change Effect Divider add |d| ≥ 222 Yices runtime decreases by a factor of 14.5 and Bitwuzla by 5.6; Z3 completes. Fastest solver unchanged. Cache full history →history-free Yices completes in 40 s instead of timing out. Fastest solver unchanged. CRC window 16 →8 bits Yices runtime decreases by a factor of 5.9 and Bitwuzla by 2.3. Fastest solver unchanged. AES single launch →free launch timing Yices runtime increases by a factor of about 110, Bitwuzla by 11, and Z3 by 3. Z3 replaces Yices as the fastest solver.
+
+Changing the harness can substantially increase the runtime difference between Yices and Bitwuzla: approxi-mately 90 s to 2,200 s for the divider, 57 s to 356 s for CRC, 490 s to 3,400 s for AES, and 35 s to more than 1,000 s for the cache. Relative differences vary by workload. 
+
+Interpretation of structural metrics. Constant lookup ROMs (200 S-box tables in AES) count as memory. Submodule ports inflate IC in hierarchical designs (divider 0.378 against 0.063 at top level; AES 0.486 against 0.116). DA is near zero when arithmetic is implemented at gate level (divider, CRC, AES). A small change in cell counts can substantially alter fractional metrics for designs with only 14 to 18 cells. 
+
+Refined harnesses. For Table S10, we ran the solvers sequentially on the first author’s machine, with a 3,600 s limit per run. Each entry gives SBY wall-clock / process time in seconds.                      
+
+> Table S10: Solver runtimes for refined harnesses (seconds). Workload kYices Bitwuzla Z3 CVC5 Divider v2 20 2,813 / 2,706 46 / 45 732 / 731 T/O SPI v3 80 1,399 / 1,398 24 / 24 T/O T/O SPI v4, corrected rate logic 80 T/O 398 / 398 T/O T/O
+
+A local SPI v3 log records 1,374 / 1,373 s for Yices and 24 / 23 s for Bitwuzla; a separate baseline run of the v4 harness on Bitwuzla took 407 s. The article rounds these to about 1,400 s and about 400 s. The v4 time includes both the corrected RTL and the wider workload. 
+
+Experimental scope. The eleven initial workloads cover six designs not used to develop the rules. We had access to the RTL when preparing the harnesses. Most timings are from single runs, so small runtime differences may reflect run-to-run variation. Possible explanations for the observed solver performance include constant folding in AES, multiplexers over constants in Z3, parity networks in CRC, and array aliasing in the cache. Further investigation is needed to establish their effects. 5S6 Causal narrative synthesis: the SPI example 
+
+Protocol. The prompt contained the failing assertion, the RTL edit, the relevant RTL lines, selected waveform values, and the failing step from the solver log. The prompt identified the edit and suggested that a signal could first change at step 1. We used the first response from a separate session containing only this prompt. We used Claude Sonnet 5.5, updating the Sonnet 4.6 model specified in the original protocol. Table S11 summarizes the assessment. 
+
+Table S11: Trace-based assessment of the CNS explanation for M023. Criterion Assessment against the RTL and the waveform Step Exact. The reply separates the flag change at step 1 from the assertion failure at step 2. The prompt supplied the latter. Signals Correct. With spe =0, spif rises to 1 and drives bit 7 of spsr . The registered read of address 1 returns dat_o =0x85 at step 2, and the expected byte is 0x05 .Mechanism Correct. The mutation changes the constant assigned in the disabled branch. The reply chose 
+
+overflow_flag_error as the nearest listed class and stated that none fits. No arithmetic overflow occurs, so the label is inexact. Unsupported claims None in the causal account. 
+
+This worked example complements the earlier quantitative CNS evaluation. The example also motivates a “none fits” category in the failure taxonomy. 
+
+# S7 Additional harness-refinement examples 
+
+We also applied harness refinement to the I 2C master and a synchronous FIFO. For each comparison, we check the original RTL and use the same mutants, solver, bound, and timeout before and after refinement (Table S12). All audits used SBY in BMC mode with a 180 s limit per run, including the original RTL and each mutant. Cover runs used a 180 s limit, except for the full-byte I 2C program (600 s). I 2C used Yices at bounds 64 and 320; the FIFO used Bitwuzla at bound 12, including the four-entry control. 
+
+Table S12: Additional mutation-guided harness refinements. Baseline and revised entries report killed mutants over evaluated mutants. Design Workload Bound Baseline Revised Revision I2C master short program 64 1/9 7/9 Prescaler readback and transfer-in-progress checks from the specification. I2C master full byte 320 1/9 8/9 Adds a status poll and a completion-interrupt check. Generic FIFO 12-step check 12 7/10 9/10 Admits a legal synchronous reset after startup. 
+
+The short and long I 2C programs detect different subsets of the nine edits. The extra status read shifts the sampling cycle of the transfer-in-progress check, so M004 survives the longer program. Detecting FIFO mutant M018 requires different pointer wrap bits, which a 65,536-entry instance cannot produce in 12 steps. A separate four-entry instance detects it at step 5. The primary score remains 9/10. An initial cover search on the long I 2Cprogram reached its 180 s limit; the cover limit was then increased to 600 s. The I 2C specification (revision 0.9) supplied the reset values and register behavior. 
+
+# S8 Artifacts and provenance 
+
+The framework code and experimental data are available at https://github.com/eelab-dev/EEdigits . The per-design campaign reports record the mutant sets, harness revisions, solver settings, and outcomes summarized here. The SPI clock-rate simulation uses extended/sim/tb_spi_rates.v ; the SPI_RATE_FIX macro selects the corrected clock-divider table. Sections S1 and S5 record the tool versions and timing conventions used in this supplement. 6
