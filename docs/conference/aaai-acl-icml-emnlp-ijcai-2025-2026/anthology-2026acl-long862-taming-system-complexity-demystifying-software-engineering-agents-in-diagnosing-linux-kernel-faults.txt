@@ -1,0 +1,476 @@
+Title: 2026.acl-long.862.pdf
+
+URL Source: https://aclanthology.org/2026.acl-long.862.pdf
+
+Published Time: Thu, 11 Jun 2026 01:25:49 GMT
+
+Number of Pages: 18
+
+Markdown Content:
+> Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , pages 18899–18916 July 2-7, 2026 ©2026 Association for Computational Linguistics
+
+# Taming System Complexity: Demystifying Software Engineering Agents in Diagnosing Linux Kernel Faults 
+
+Zhenhao Zhou 1, Zhuochen Huang 1, Yike He 1, Chong Wang 2,Jiajun Wang 1, Yijian Wu 1, Xin Peng 1*, Yiling Lou 1
+
+> 1
+
+Fudan University, Shanghai, China 
+
+> 2
+
+Nanyang Technological University, Singapore {zhzhou24, zchuang24, ykhe24, jjwang24}@m.fudan.edu.cn, chong.wang@ntu.edu.sg, {wuyijian, pengxin, yilinglou}@fudan.edu.cn 
+
+Abstract 
+
+The Linux kernel is a critical system, serv-ing as the foundation for numerous systems. Bugs in the Linux kernel can cause serious con-sequences, affecting billions of users. Fault localization (FL), which aims at identifying the buggy code elements in software, plays an essential role in software quality assur-ance. While recent LLM agents have achieved promising accuracy in FL on recent bench-marks like SWE-bench, it remains unclear how well these methods perform in the Linux ker-nel, where FL is much more challenging due to the large-scale code base, limited observability, and diverse impact factors. In this paper, we introduce L INUX FLB ENCH , a FL benchmark constructed from real-world Linux kernel bugs. We conduct an empirical study to assess the performance of state-of-the-art LLM agents on the Linux kernel. Our initial results reveal that existing agents struggle with this task, achiev-ing a best top-1 accuracy of only 41.6% at file level. To address this challenge, we propose LINUX FL +, an enhancement framework de-signed to improve FL effectiveness of LLM agents for the Linux kernel. L INUX FL + sub-stantially improves the FL accuracy of all stud-ied agents (e.g., 7.2% - 11.2% accuracy in-crease) with minimal costs. 
+
+1 Introduction 
+
+The Linux kernel is a critical system which serves as the foundation for numerous operating systems, servers, and embedded systems, and has evolved over decades with contributions from thousands of developers and billions of users (The Linux Foundation, 2020). Given the widespread adop-tion of the Linux kernel, bugs in the Linux ker-nel can cause serious consequences, affecting a vast number of users. Therefore, extensive re-search has been dedicated to developing automated 
+
+> *Corresponding author
+
+software quality assurance techniques (e.g., test-ing (Bligh and Whitcroft, 2006; Chen et al., 2013; Yang et al., 2025b) and debugging (Bissyandé et al., 2012; Edge, 2019; Serrano et al., 2020; Jeong et al., 2023)) specifically for the Linux kernel. Fault localization (FL), which aims to identify the buggy code elements (e.g., files or functions) in software, plays a critical role in software quality as-surance. Given the codebase of the buggy software and the bug report (e.g., a user-reported bug symp-tom description), automated FL techniques return a list of buggy code elements ranked by their suspi-ciousness (i.e., the probability of being buggy). In particular, accurate FL is a prerequisite for bug fix-ing, as a bug cannot be resolved without correctly identifying the faulty code location. Traditional FL techniques mainly leverage heuristics (Abreu et al., 2006; Wong et al., 2014b) or information retrieval (IR) (Zhou et al., 2012; Saha et al., 2013) to identify buggy code ele-ments. More recently, with the advance in large language models (LLMs), LLM agents (Liu et al., 2024) have demonstrated remarkable accuracy in FL. Equipped with tool invocation, agents can autonomously navigate codebases to identify the buggy location. For example, the state-of-the-art agents such as SWE-Agent (Yang et al., 2024), Au-toCodeRover (Zhang et al., 2024), Agentless (Xia et al., 2024), achieve around 70% accuracy in local-izing buggy files for Python software in the bench-mark SWE-bench (Jimenez et al., 2024). Although achieving promising FL effectiveness, existing agents have been mainly evaluated on gen-eral software at moderate scales. It remains unclear how existing agents perform in complex, large-scale software systems like the Linux kernel. In particular, FL in Linux kernel is more challenging than general software due to the following factors. (1) Large-scale Codebase : the Linux kernel has a massive codebase significantly larger than general software. For example, the v5.8 release of Linux 
+
+18899 kernel includes over 69K files and 28M lines of code (The Linux Foundation, 2020), which is over 30 times the scale of even the largest project in the most widely-used benchmark SWE-bench. (2) Lim-ited Observability : given the real-time nature of the Linux kernel with the need to minimize overhead, the kernel restricts the use of instrumentation and logging mechanisms during runtime. Additionally, the kernel operates in a privileged mode, isolated from user space. As a result, user-reported bug descriptions often lack detailed runtime informa-tion and debugging hints, creating a significant gap between the user description and the actual root causes. (3) Diverse Impact Factors: kernel bugs are influenced by a wide range of factors, including hardware variability (e.g., architectural configura-tions) and runtime variability (e.g., system load or timing). These factors lead to an exponentially large reasoning space to accurately diagnose the root causes of errors. Given the unique challenges and the importance of the kernel, this work aims at investigating the FL effectiveness of state-of-the-art LLM agents on the Linux kernel. 
+
+Benchmark. We first build a new benchmark L IN -
+
+> UX
+
+FLB ENCH of 250 real-world FL tasks for the Linux kernel. Each FL task in L INUX FLB ENCH 
+
+includes a user-submitted bug report, the buggy Linux kernel codebase, and the ground-truth buggy locations based on the associated commit patches. LINUX FLB ENCH involves a wide range of Linux kernel bugs, spanning over 120 Linux kernel ver-sions and 66 different kernel components. The FL tasks are significantly more challenging than those in SWE-bench, as evidenced by the substan-tially larger codebases (10–30× more files and lines of code) and more complex bug reports (approxi-mately 1.5× more words). 
+
+Empirical Study. On L INUX FLB ENCH , we make the first attempt to evaluate state-of-the-art LLM agents in localizing Linux kernel bugs. Our results reveal the limited FL effectiveness (e.g., 36.8% -41.6% accuracy) of existing agents in the Linux kernel; such a FL accuracy is much lower than their performance on general software systems (a 16.7% - 31.9% accuracy drop from SWE-bench). We further perform bad case analysis and find that existing agents mainly miss the buggy files as they fail to capture the related files or to cover complete root causes of kernel bugs. The results indicate that FL in the Linux kernel is indeed a more challenging task, highlighting the need for building more ad-vanced agents to localize bugs in large and complex software systems like the Linux kernel. 
+
+Technique. Inspired by our study above, we fur-ther propose an enhancing framework L INUX FL +,which improves the FL effectiveness of existing agents for the Linux kernel. LINUX FL + incor-porates two expansion strategies to refine the pre-diction results of existing agents: directory-aware expansion to include buggy files based on the repository structure, and potential cause expan-sion to identify buggy files based on the addi-tional bug knowledge from Linux kernel mailing list (LKML) (Kernel.org, 2025c). Our evaluation results show that L INUX FL + can substantially im-prove the FL accuracy of all studied agents (e.g., 7.2% - 11.2% accuracy increase) with minimal costs. Moreover, the ablation analysis confirms the contribution of each expansion strategies. Data and code are available at https://github. com/FudanSELab/LinuxFLBench .
+
+2 Background and Related Work 
+
+FL Task Definition. Given the bug report and codebase, FL techniques identify buggy code el-ements (e.g., files or functions). Formally, let a codebase be represented as a set of code elements, 
+
+C = {ce 1, ce 2, . . . , ce N }, where N denotes the total number of code elements. A bug report BR 
+
+typically includes a title, a description, and optional metadata (e.g., component and hardware informa-tion in the context of Linux kernel), and can be expressed as BR = ( title, desc, meta ). A FL task can be modeled as: FL : BR, C → list (C),where list (C) denotes a list of code elements that ranked by their probabilities of being buggy. 
+
+Existing FL techniques. FL techniques have been extensively studied in literature: • Coverage-based FL. Besides bug reports, some FL techniques leverage test coverage to identify buggy locations, such as SBFL (Abreu et al., 2006; Wong et al., 2014b), GNN-based FL (Lou et al., 2021), AutoFL (Kang et al., 2024), and AgentFL (Qin et al., 2024). However, cover-age and executable failure-triggering tests are not always available in practice. Especially for the large systems like Linux kernel, users report bugs by textually describing the error symptoms. Therefore, coverage-based FL cannot be applied to the Linux kernel when only bug reports are available, which thus is not included in this work. • Information Retrieval (IR) Based FL. FL can be formulated as an information retrieval (IR) 18900 Benchmark Language # Repo # Bugs Data Source Linux-Related User-reported                                                  
+
+> Defects4J (Just et al., 2014) Java 17 854 Bug Tracking Systems ✗✓
+> Linux-3.16 (Saha et al., 2014) C11,548 Bug Tracking Systems ✓✓
+> SWE-bench (Jimenez et al., 2024) Python 12 2,294 GitHub Pull Requests ✗✓
+> FAUN-Eval-fix (Hu et al., 2024) Multiple 17 300 GitHub Pull Requests/Issues ✗✓
+> KBENCH SYZ (Mathai et al., 2024) C113 279 Fuzzing-Detected Crashes ✓✗
+> Loc-Bench (Chen et al., 2025) Python 165 560 GitHub Issues ✗✓
+> SWE-lancer (Miserendino et al., 2025) Python 11,488 Upwork Issues ✗✓
+> LINUX FLB ENCH C120 250 Bug Tracking Systems ✓✓
+
+Table 1: Existing Benchmarks for Software Maintenance 
+
+problem, where a bug report serves as a query to rank code files by relevance. Existing IR-based FL techniques use various similarity mea-sures, such as Vector Space Model (VSM) (Zhou et al., 2012; Saha et al., 2013, 2014; Wang and Lo, 2014; Wong et al., 2014a), Dirichlet Lan-guage Model (DLM) (Sisman et al., 2017), or deep learning approaches (Huo et al., 2021; Ci-borowska and Damevski, 2022; Mohsen et al., 2023). In this work, we empirically evaluate IR-based FL in the Linux kernel. • Agent-based FL. Recent advances in LLM agents have shown strong performance in soft-ware maintenance tasks, including FL. For in-stance, SWE-Agent (Yang et al., 2024) in-corporates a custom-built Agent-Computer In-terface to navigate entire repositories; Au-toCodeRover (Zhang et al., 2024) equips LLMs with code search capabilities to retrieve relevant code contexts; Agentless (Xia et al., 2024) re-fines the localization process by restricting the decision-making autonomy of agents. In this work, we not only make the first attempt to em-pirically evaluate existing agents in the Linux kernel, but also propose a framework to enhance their performance in this challenging domain. 
+
+Benchmarks for Software Maintenance. As FL is a key sub-task in software maintenance, we re-visit existing software maintenance benchmarks in Table 1. The majority of existing benchmarks focus on general software systems in Java or Python. In contrast, our benchmark L INUX FLB ENCH specif-ically targets the large-scale system Linux kernel. Only two prior benchmarks involve the kernel: Linux-3.16 (Saha et al., 2014), which is limited to a single old version, and KBENCH SYZ (Mathai et al., 2024), which collects Syzkaller (Google, 2025)-detected crash bugs. LINUX FLB ENCH differs by (1) covering a wider range of kernel versions, (2) including diverse real-world bug types beyond crashes (e.g., functionality and performance bugs), and (3) sourcing all bugs from user reports rather than automated fuzzing. Thus, L INUX FLB ENCH 
+
+complements existing efforts by offering a more comprehensive benchmark for evaluating advanced FL techniques in the Linux kernel. 
+
+3 LINUX FLB ENCH : A FL Benchmark for Linux Kernel 
+
+LINUX FLB ENCH is a new benchmark of 250 real-world Linux kernel FL tasks. 
+
+3.1 Construction of L INUX FLB ENCH 
+
+LINUX FLB ENCH is constructed through three phases, as described in Appendix A.1. 
+
+Step 1: Bug Report Collection. We col-lected Linux kernel bug reports from Kernel.org Bugzilla (Kernel.org, 2025a) up to December 31, 2024. Each report includes a title , description , and relevant metadata (e.g., kernel version, environ-ment). To ensure code availability, we retained only reports linked to kernel versions hosted on the official Linux website (Kernel.org, 2025b). For ground-truth reliability, we required reports marked as “CLOSED” and “CODE_FIX” in the bug track-ing system. Furthermore, we included only bug re-ports with patches attached, enabling us to identify the buggy locations based on the patch information. In total, this step yielded 2,138 bug reports. 
+
+Step 2: Buggy Location Identification. For each collected bug report, we identified the code loca-tion modified in the developer-committed patch as the ground-truth buggy location. Specifically, we traversed source files with the extensions .c or .h ,skipping other files such as README or Makefile .Following SWE-bench-lite (Jimenez et al., 2024), we kept only unambiguous cases where exactly one file was modified to ensure the reliability of the ground truth. After this step, 635 bug reports with identified buggy files were obtained. 
+
+Step 3: Manual Inspection. To further ensure quality, we manually reviewed the collected data. Three human annotators checked each bug as fol-lows: (1) bug reports without actual bugs (e.g., those that primarily submit patches) were excluded; (2) bug reports with sufficient information (e.g., 18901 Figure 1: Task Distribution across Products                     
+
+> Benchmark Bug Description Codebase # Words # Files # Lines Mean LINUX FLB ENCH 283.1 28,808 11,492K SWE-bench* 195.1 3,010 438K Max LINUX FLB ENCH 5,139 67,073 28,178K SWE-bench* 4,477 5,890 886K
+> *Source: SWE-bench (Jimenez et al., 2024).
+> Table 2: Task Scales of L INUX FLB ENCH and SWE-bench.
+
+clear natural language descriptions or detailed sys-tem logs) were retained; (3) bug reports that ex-plicitly mentioned buggy locations or fix solutions were excluded. As a result, the final dataset com-prises 250 high-quality FL tasks, and each task includes a bug report, the buggy codebase, and the ground-truth buggy file and method(s). A detailed sample is shown in Appendix A.2. 
+
+3.2 Characteristics of L INUX FLB ENCH 
+
+LINUX FLB ENCH presents challenging tasks with complex bug reports and large-scale codebase, of-fering multidimensional diversity across kernel ver-sions, products, and bug types. 
+
+Scale. Table 2 compares the task scale of L IN -
+
+> UX
+
+FLB ENCH and SWE-bench. Our dataset is more challenging, with the codebase tens of times larger and bug reports that are more detailed and complex. We further compare stack trace lengths, the presence of bug location in bug reports, and the sizes of buggy files and golden patches, all of which underscore the greater complexity of our dataset. More details are provided in Appendix A.3. 
+
+Products. Fig. 1 shows the distribution of L IN -
+
+> UX
+
+FLB ENCH across kernel products (i.e., high-level categories defined in Bugzilla). In particu-lar, bugs span 16 products, with Drivers , ACPI ,and File System being the largest categories. At a finer granularity, the benchmark covers a diverse set of 66 components, with the most frequent being 
+
+network-wireless (6.4%), Video (6.0%), Network 
+
+(5.2%), Power-Battery (4.8%), and Sound (4.4%). 
+
+Versions. The Linux kernel has evolved over sev-eral decades, resulting in the release of numerous versions. L INUX FLB ENCH captures this temporal diversity by including bugs across different kernel versions, covering a total of 120 distinct versions. 
+
+Bug Types. LINUX FLB ENCH spans a broad spec-trum of bugs by symptoms and causes. By symp-toms, it includes common issues such as sys-tem crashes (14.8%), power malfunctions (13.6%), and network failures (10.8%). Causally, frequent sources are hardware configuration(19.6%), mem-ory defects (15.6%), and data handling (15.2%). 
+
+4 Evaluation of LLM agents on LINUX FLB ENCH 
+
+We evaluate SOTA LLM agents on LIN -
+
+> UX
+
+FLB ENCH to investigate their FL performance on the Linux kernel. 
+
+4.1 Study Setup Studied Baselines. (1) LLM agents. We study three SOTA LLM agents, i.e., SWE-Agent (Yang et al., 2024), AutoCodeRover (Zhang et al., 2024), and Agentless (Xia et al., 2024), as they are fully open-sourced and achieve high effectiveness in recent software maintenance leaderboard (SWE-bench, 2025). All agents are equipped with GPT-4o (gpt-4o-2024-08-06) as backbone LLMs (OpenAI, 2024). Detailed implementations of these agents for FL are provided in Appendix B. (2) IR-based baselines. For comparison, we also include tra-ditional IR-based FL baselines. Specifically, we include the classic IR-based methods BugLoca-tor (Zhou et al., 2012) and BLUiR (Saha et al., 2013), along with widely used IR techniques such as BM25 (Robertson et al., 1995) and Sentence-BERT (Reimers and Gurevych, 2019). 
+
+Evaluation Metrics. Following prior FL stud-ies (Xia and Lo, 2023; Zhou et al., 2012; Saha et al., 2014), we use the widely-used metrics to evaluate the FL effectiveness, including recall at top-k (k = 1, 5, 10) and Mean Reciprocal Rank (MRR). 
+
+4.2 Quantitative Analysis 
+
+Table 3 shows the overall file-level FL effectiveness of studied techniques on L INUX FLB ENCH .
+
+Comparison with IR-based methods. Overall, ex-isting agents outperform all traditional IR methods, indicating the advantages of agentic approaches for locating bugs in large-scale systems. For instance, 18902 Figure 2: Performance of LLM agents on SWE-bench and L INUX FLB ENCH .
+
+Figure 3: Venn Diagram for Correctly Localized Bugs by LLM agents.                                 
+
+> Methods Recall@1 Recall@5 Recall@10 MRR
+> BM25 0.168 0.328 0.396 0.231 BugLocator 0.127 0.209 0.272 0.215 BLUiR 0.228 0.317 0.404 0.321 Sentence-BERT 0.056 0.136 0.180 0.090 SWE-Agent 0.416 0.552 0.584 0.476
+> AutoCodeRover 0.388 0.496 0.496 0.435 Agentless 0.368 0.492 0.504 0.419
+
+Table 3: FL effectiveness on L INUX FLB ENCH .
+
+SWE-Agent achieves the best effectiveness with an MRR of 0.476, significantly surpassing other methods. Among IR methods, BLUiR performs the best, but only with an MRR of 0.321. 
+
+Comparison with general software system. Al-though outperforming traditional IR methods, ex-isting agents still exhibit limited overall effective-ness on Linux kernel. For instance, even the best-performing SWE-Agent only achieves a top-1 re-call of only 0.416 on L INUX FLB ENCH , which is much lower than when it is applied to general software systems (i.e., SWE-bench). In particu-lar, Fig.2 compares the FL effectiveness of agents in Linux systems (i.e., on L INUX FLB ENCH ) and in general software systems (i.e., on SWE-bench). The reported SWE-bench results are from previous work (Xia et al., 2024). We can observe a marked performance decline for all the LLM agents on LINUX FLB ENCH compared to SWE-bench, with recall values decreasing by more than 0.15. Such an effectiveness drop underscores the heightened challenges associated with FL in the larger and more intricate Linux kernel codebase than general software systems. 
+
+Uniqueness and Union. Fig. 3 presents the over-lapped/unique bugs that are correctly localized at top-1 by studied agents. We could observe com-plementary strengths of the different approaches, as each agent can uniquely resolve 12 - 20 bugs. Nevertheless, even when combining the correctly-         
+
+> Difficulty Agentless AutoCodeRover SWE-agent
+> Easy 0.605 0.623 0.664 Hard 0.273 0.287 0.341
+
+Table 4: Performance (MRR) on Easy vs. Hard reports based on localization cues. 
+
+localized bugs of all agents, only 146 bugs out of 250 total bugs can be successfully localized (i.e., 58.4% top-1 recall). It further highlights the con-siderable challenges that agents still face in per-forming FL within the complex Linux kernel. 
+
+Failure Mode Analysis. To dissect the limitations of agents, we analyze their performance across dif-ferent bug symptoms and difficulty levels. From the perspective of bug symptoms, all agents per-form well on cases with clear and functionally iso-lated symptoms, such as Watchdog Functional Er-ror (average MRR of 0.833) and CPU Frequency Management (average MRR of 0.667), where the affected components are typically well localized. In contrast, performance drops substantially on more challenging categories, such as performance issues (average MRR of 0.165) and boot failures 
+
+(average MRR of 0.194), where the underlying causes are often distributed across long execution paths and multiple interacting components. We further assess difficulty based on the overlap be-tween issue descriptions and localization cues, dis-tinguishing Easy reports that explicitly mention the buggy file from Hard reports that provide no such cues. Table 4 summarizes the results. Without ex-plicit file-level cues, the average MRR of all agents drops by around 50% (e.g., from 0.664 to 0.341 for SWE-Agent). These results suggest that the main challenge lies in bridging the gap between high-level symptoms and code-level locations, calling for stronger exploration and localization strategies. 18903 Figure 4: Overview of L INUX FL +.
+
+4.3 Qualitative Analysis 
+
+To further understand why agents perform poorly in Linux kernel, we manually examine bad cases where all studied agents fail to correctly localize the buggy files. Overall, we find two main reasons for the limited effectiveness as follows. 
+
+Confusion Among Related Files. As a large-scale software system, bugs in Linux kernel often propa-gate along a long chain, where many related files are associated with each other via function calls or data dependencies. While agents might be capa-ble of coarse-grained FL (e.g., correctly identify-ing the buggy directories or high-level modules), they struggle to further precisely pinpoint the exact faulty file/method among all the related files. This challenge is indirectly evidenced by the fact that each Linux directory in L INUX FLB ENCH contains, on average, approximately twice as many files (16 vs. 8) as those in SWE-bench, making fine-grained localization within directories more difficult. For example, Appendix C.1 shows a bad case where all agents wrongly localize the files that are in the same directory as the buggy file. 
+
+Limited Exploration of Potential Causes. Given the complexity of the Linux kernel, a bug can arise from diverse and non-obvious root causes. Current agents narrowly focus on a small set of highly prob-able causes, failing to explore a broader range of potential causes. Consequently, this limited explo-ration leads to missed opportunities for correctly identifying the buggy file. Appendix C.2 shows a bad case that all agents miss the real cause. 
+
+5 LINUX FL +: An Enhancing Framework 
+
+To address the limitations of existing agent-based methods, we propose a novel enhancing framework LINUX FL +, which improves the FL effectiveness of agents in the Linux kernel. 
+
+5.1 Approach 
+
+As discussed in Section 4.3, given the huge space of Linux kernel, existing agents fail to capture the relationship between files or to cover a complete pool of potential causes. Therefore, the main in-sight of L INUX FL + is to expand the prediction results of existing agents with both the repository structure and the root causes. Fig. 4 shows the overall workflow of L INUX FL +.Given the buggy files predicted by any agent (e.g., AutoCodeRover), L INUX FL + refines the predic-tion via the following three phases. (1) Directory-Aware Expansion : L INUX FL + expands the search scope within directories of the initial predictions generated by LLM agents. LINUX FL + then re-selects bug-related files within these directories, enabling a more thorough exploration of related files; (2) Potential Cause Expansion : L INUX FL +
+
+explores as many potential causes as possible to scale the related files. L INUX FL + includes two hypothesizing strategies to expand the potential causes for the given bug report, leveraging both the original capabilities of LLMs (i.e., direct hy-pothesis) and the additional knowledge from Linux kernel mailing list (i.e., mail-augmented hypothe-sis); (3) Candidate Integration : all relevant files are merged as candidates, followed by a re-ranking process to further refine the results. 
+
+5.1.1 Directory-Aware Expansion 
+
+While existing agents can generally identify the cor-rect modules related to a bug, they often struggle to distinguish relevant files within those modules. To address this limitation, L INUX FL + first expands 18904 the search scope to include all files in the directories of the initially predicted files. Using this expanded candidate set, the LLM re-selects files likely related to the bug. We retain the top-k (k=10) most rele-vant files as the expanded results. This approach provides the LLM with an additional opportunity to identify buggy files, enabling a more comprehen-sive exploration of related files. Detailed prompts are in Appendix D.1. 
+
+5.1.2 Potential Cause Expansion 
+
+Current agents tend to focus narrowly on few highly probable causes within limited steps. However, diagnosing complex bugs often requires an itera-tive “guess-and-check” process (Alaboudi and La-Toza, 2023; Layman et al., 2013; Liu et al., 2025), where developers form experience-based hypothe-ses and progressively refine their understanding to isolate the root cause. Inspired by this, we ex-pand bug-related files by exploring a broader range of potential causes. Specifically, we design two types of hypothesizing strategies to expand proba-ble causes: Direct Hypothesis , leveraging models’ inherent knowledge on Linux kernel, and Mail-Augmented Hypothesis , integrating historical bug knowledge from mailing list discussions. 
+
+Direct Hypothesis. As LLMs already possess a foundational understanding of the Linux kernel from extensive pre-training, a straightforward ex-pansion approach is to fully leverage the intrin-sic knowledge of models. To this end, we design prompts that instruct the model to generate plausi-ble potential causes, and rank these causes based on their estimated likelihood of being responsible for the bug. To ensure the practicality of each hypoth-esized cause, the LLM is also required to propose a corresponding fix and identify the specific files that would need modification. We then extract the predicted target files, preserving their original rank-ing from the associated causes. Detailed prompts are in Appendix D.2. 
+
+Mail-Augmented Hypothesis. Relying solely on the intrinsic capabilities of LLMs is insufficient, as general-purpose models still lack in-depth and domain-specific knowledge of Linux kernel. To address this limitation, we incorporate historical bug knowledge from the Linux kernel mailing list (LKML) (Kernel.org, 2025c). The LKML is the communication channel among Linux kernel developers, including massive emails discussing bugs, patches, and diverse topics on maintaining Linux kernel. Specifically, we adopt a Retrieval-Augmented Generation (RAG) approach, using mailing list data as an external knowledge base to provide more comprehensive and diverse bug causes in Linux kernel. 
+
+Mail Collection. To construct the kernel knowl-edge base, wecollect emails from the LKML. We retain only emails that include patches, as these are more likely to involve discussions of bug fixes or feature implementations, providing useful context for FL. To ensure quality, we discard non-atomic patches modifying over 10 files, as these typically represent merged changes. Additionally, to avoid potential data leakage, we exclude any emails con-taining external URLs or the keyword “bugzilla”. 
+
+Mail Retrieval. We adopt a hierarchical retrieval strategy: (1) restrict the search space to only emails linked to code files predicted by agents, and (2) re-formulate noisy bug reports(e.g., hexadecimal logs) into four key dimensions—bug behavior, potential causes, expected behavior, and possible solutions. We then apply BM25 (Lù, 2024) to retrieve the top-10 relevant emails, restricted to those sent before the bug report to prevent data leakage .
+
+Mail-Augmented Hypothesis. Using retrieved mails, we prompt LLMs to generate more diverse and informed causes for the bug, which in turn guide the identification of buggy files. This step follows Direct Hypothesis but augmented with mail knowledge. Detailed prompt is in Appendix D.2. 
+
+5.1.3 Candidate Integration 
+
+Finally, we consolidate the files predicted by pre-vious two expansion strategies and rank the aggre-gated candidate files to produce the final FL results. We adopt a simple yet effective merging strat-egy. Specifically, for each candidate file f , we collect its ranks from the three sources: Rdir (f )
+
+(Directory-Aware Expansion), Rdirect (f ) (Direct Hypothesis), and Rmail (f ) (Mail-Augmented Hy-pothesis). If a file does not appear in the results of a particular method, its rank is set to ∞. We then compute an aggregated score for f as fol-lows: score (f ) = 1   
+
+> Rdir (f)
+
++ 1  
+
+> Rdirect (f)
+
++ 1  
+
+> Rmail (f)
+
+.Files that achieve better ranks in any individual method receive higher scores, while those consis-tently ranked highly across methods are further prioritized. All candidate files are sorted by their aggregated scores to produce the initial merged ranking. To further refine this list, the LLM is prompted to re-rank the files based on the semantic correspondence between their path and bug report. 18905 Methods Recall@1 Recall@5 Recall@10 MRR                                                 
+
+> SWE-Agent 0.416 0.552 0.584 0.476
+> - w/ LINUX FL +(GPT-4o) 0.524 (+0.108) 0.720 (+0.168) 0.768 (+0.184) 0.610 (+0.134)
+> - w/ LINUX FL +(Qwen3-32B) 0.476 (+0.060) 0.664 (+0.112) 0.704 (+0.120) 0.558 (+0.082) AutoCodeRover 0.388 0.496 0.496 0.435
+> - w/ LINUX FL +(GPT-4o) 0.500 (+0.112) 0.712 (+0.216) 0.744 (+0.248) 0.589 (+0.154)
+> - w/ LINUX FL +(Qwen3-32B) 0.440 (+0.052) 0.664 (+0.168) 0.720 (+0.224) 0.539 (+0.105) Agentless 0.368 0.492 0.504 0.419
+> - w/ LINUX FL +(GPT-4o) 0.440 (+0.072) 0.684 (+0.192) 0.724 (+0.220) 0.549 (+0.130)
+> - w/ LINUX FL +(Qwen3-32B) 0.432 (+0.064) 0.652 (+0.160) 0.688 (+0.184) 0.525 (+0.106)
+
+Table 5: Evaluation results of L INUX FL +.
+
+Methods # Tokens $ Cost 
+
+SWE-Agent 72.4 K 0.194 
+
+- w/ LINUX FL + 14.0 K 0.041 AutoCodeRover 206.6 K 0.560 
+
+- w/ LINUX FL + 11.8 K 0.035 Agentless 150.2 K 0.396 
+
+- w/ LINUX FL + 15.3 K 0.044 
+
+Table 6: Cost of L INUX FL +.
+
+5.2 Experimental Setup Baselines. To evaluate the effectiveness of LINUX FL + in improving existing agents, we ap-ply L INUX FL + to refine the prediction outputs of recent agents (i.e., SWE-Agent, AutoCodeRover, and Agentless) on L INUX FLB ENCH .
+
+Implementation Details. We leverage GPT-4o (OpenAI, 2024) (gpt-4o-2024-08-06) and the open-source Qwen3-32B (Yang et al., 2025a) as the backbone models for implementing L INUX FL +.We configure the model temperature as 0 to ensure relatively deterministic outputs with other parame-ters as default settings. 
+
+5.3 Results and Analysis 5.3.1 Overall Performance 
+
+Table 5 presents the improvements of L INUX FL +
+
+on all studied agents. 
+
+Effectiveness. LINUX FL + exhibits strong perfor-mance in enhancing the FL capabilities of agents, as evidenced by substantial improvement across all evaluation metrics. For example, when ap-plied to SWE-Agent with GPT-4o, Recall@10 in-creases from 0.584 to 0.768, an absolute gain of 18.4%. Moreover, Recall@1 improves by 10.8% (from 0.416 to 0.524). The improvement indicates the effectiveness of the expansion strategies of LINUX FL +, which successfully recover the buggy files missed by existing agents. 
+
+Generalizability. LINUX FL + consistently en-hances performance across all agents and remains effective with different LLMs. Notably, agents with relatively weaker baselines, such as Au-toCodeRover and Agentless, achieve performance comparable to SWE-Agent once integrated with LINUX FL +. Furthermore, L INUX FL + yields con-sistent gains across models of different sizes, in-cluding Qwen3-32B. Additional results for other model sizes are provided in Appendix F. These results highlight the strong generalizability of LINUX FL + across agent-based approaches with diverse baseline strengths and LLM capacities. 
+
+Ablation study. We perform an ablation study to investigate the contribution of each component in LINUX FL +. In particular, we find all the expan-sion strategies, i.e., directory-aware expansion and potential causes expansion (with either direct or mail-augmented hypothesis) can improve the FL effectiveness of agents. Detailed results can be found in Appendix E. 
+
+Cost-efficiency. Table 6 presents the cost of apply-ing L INUX FL + on L INUX FLB ENCH with GPT-4o. As shown, while L INUX FL + achieves strong per-formance, it incurs only a modest additional cost. On average, the total number of tokens used per task by L INUX FL + ranges from 11.8k to 15.3k, resulting in an estimated cost of approximately $0.04. This is roughly one-tenth of the cost in-curred by agent-based baselines. The primary cost of L INUX FL + stems from its use of email content. These results suggest that L INUX FL + can substan-tially enhance FL for the large-scale system Linux kernel at a affordable cost. In summary, by enhancing the capabilities of ex-isting agents, L INUX FL + facilitates more accurate FL with minimal costs. Our findings underscore the potential of L INUX FL + to significantly support software maintenance tasks in Linux kernel. 
+
+5.3.2 Method-level FL 
+
+To further evaluate L INUX FL + at a finer granu-larity, we extend our evaluation to method-level FL. Specifically, given the buggy files predicted by LINUX FL +, we proceed to identify buggy methods by prompting LLMs with a skeleton representation of each file, following prior work (Xia et al., 2024). This skeleton preserves only function signatures and comments, reducing input length while retain-ing essential context. The LLM is then prompted to identify the most relevant functions. Given the char-acteristics of the C language, we define method-level elements as functions, structures, and other code blocks. We consider the methods that are modified in the developer-committed patches as the ground truth for buggy methods. 18906 Methods Recall@1 Recall@5 Recall@10 MRR                            
+
+> SWE-Agent 0.089 0.178 0.214 0.170
+> - w/ LINUX FL +0.138 0.271 0.326 0.253 AutoCodeRover 0.042 0.088 0.094 0.077
+> - w/ LINUX FL +0.137 0.292 0.349 0.259 Agentless 0.098 0.147 0.179 0.162
+> - w/ LINUX FL +0.111 0.229 0.269 0.217
+
+Table 7: Method-level FL results. 
+
+Table 7 presents the method-level FL results of existing agents and those enhanced with LINUX FL + based on GPT-4o. Overall, L INUX FL +
+
+can consistently improve agents in method-level FL for Linux kernel. All three agent baselines ex-hibit low Recall@1 (below 0.1), while L INUX FL +
+
+consistently improves this metric beyond 0.1. The improvements are more pronounced in other met-rics, e.g., for Recall@10, L INUX FL + enhances all baselines by more than 0.09. While localizing finer-grained elements is inherently much more challeng-ing specifically for large scale systems like Linux kernel, the overall accuracy at method level remains relatively lower than at the file level, highlighting the need for further research in this direction. 
+
+5.3.3 Analysis by Symptoms and Difficulty 
+
+As discussed in Section 4.2, baseline agents per-form poorly on cases with semantically ambigu-ous symptoms or limited localization cues. To fur-ther evaluate the robustness of L INUX FL + in such challenging scenarios, we analyze its performance across different bug symptoms and difficulty levels. 
+
+Analysis of Bug Symptoms. Table 8 reports the average MRR of baseline agents and L INUX FL +
+
+across different symptom categories. Overall, LINUX FL + consistently outperforms baseline agents across diverse symptom categories, with especially pronounced gains on semantically am-biguous defects such as Performance Issues , whose root causes often span long execution paths and multiple interacting components. In this category, LINUX FL + improves the average MRR from 0.165 to 0.458. This result suggests that L INUX FL +
+
+is more effective at connecting high-level failure symptoms to plausible fault locations. This im-provement may be attributable to Potential Cause Expansion , which encourages the model to explore alternative failure hypotheses rather than prema-turely committing to superficially plausible causes, thereby improving localization performance. 
+
+Impact of Difficulty. We further evaluate LINUX FL + under different levels of localization difficulty by distinguishing Easy cases , which con-                 
+
+> Dimension Category Baselines (Avg) LINUX FL +
+> Symptom* Watchdog Error 0.833 1.000
+> CPU Frequency 0.667 0.752
+> Boot Failure 0.194 0.340
+> Performance Issues 0.165 0.458
+> Difficulty Easy Reports 0.631 0.781
+> Hard Reports 0.300 0.427
+> *Note: Only top and bottom 2 symptoms are shown.
+
+Table 8: Effectiveness (MRR) Comparison across Bug Symptoms and Difficulty. 
+
+tain explicit file hints, from Hard cases , which do not. As shown in Table 8, L INUX FL + substantially narrows the performance gap under weak localiza-tion cues, improving the average MRR from 0.300 to 0.427. This result suggests that L INUX FL + is less dependent on explicit lexical overlap between issue descriptions and buggy files. The advantage is likely attributable to Directory-Aware Expansion ,which enables the agent to revisit structurally re-lated code regions and leverage this location clues for more effective localization. 
+
+6 Conclusion 
+
+In this work, we introduce L INUX FLB ENCH , a new and challenging software engineering bench-mark designed for fault localization in the Linux kernel. Using L INUX FLB ENCH , we conduct an empirical study to evaluate existing LLM agents. Initial results reveal that these agents struggle to accurately identify buggy files in such complex software systems. To address this challenge, we propose L INUX FL +, a fault localization enhance-ment framework that leverages diverse expansion strategies to enrich candidate selection. Experi-mental results show that L INUX FL + substantially improves localization performance. 
+
+Limitations 
+
+Limited Evaluation on Different LLMs. To en-sure consistency with prior work (Yang et al., 2024; Zhang et al., 2024; Xia et al., 2024) and facilitate fair comparison of agent performance across SWE-bench and L INUX FLB ENCH , most experiments in this study employed GPT-4o as the backbone LLM. To address this limitation, we also validated the effectiveness of L INUX FL + using multiple addi-tional LLMs such as Qwen3-32B, with extended model results reported in the Appendix F. While LINUX FL + consistently yields significant improve-ments, its performance with other LLMs was only briefly explored. 18907 Rough Usage of Mail Data. LINUX FL + leverages external knowledge from Linux kernel mailing list to enhance FL. Given the richness of email con-tent, this resource may also contain irrelevant or outdated discussions, though it is valuable. To miti-gate this, we employ various filtering and querying strategies, such as query reformulation and heuris-tic filtering, to improve the quality of retrieved emails. Despite these efforts, there is still room for further enhancement. Future work could explore more sophisticated approaches to effectively uti-lize mailing list knowledge for improved software maintenance tasks on the Linux kernel. 
+
+Acknowledgments 
+
+This work is supported by the National Key R&D Program of China (Grant No. 2023YFB4503805). 
+
+References 
+
+Rui Abreu, Peter Zoeteweij, and Arjan J. C. van Gemund. 2006. An evaluation of similarity coef-ficients for software fault localization. In 12th IEEE Pacific Rim International Symposium on Dependable Computing (PRDC 2006), 18-20 December, 2006, University of California, Riverside, USA , pages 39– 46. IEEE Computer Society. Abdulaziz Alaboudi and Thomas D. LaToza. 2023. Hy-pothesizer: A hypothesis-based debugger to find and test debugging hypotheses. In Proceedings of the 36th Annual ACM Symposium on User Interface Soft-ware and Technology, UIST 2023, San Francisco, CA, USA, 29 October 2023- 1 November 2023 , pages 73:1–73:14. ACM. Tegawendé F. Bissyandé, Laurent Réveillère, Julia Lawall, and Gilles Muller. 2012. Diagnosys: au-tomatic generation of a debugging interface to the linux kernel. In IEEE/ACM International Conference on Automated Software Engineering, ASE’12, Essen, Germany, September 3-7, 2012 , pages 60–69. ACM. Martin Bligh and Andy P Whitcroft. 2006. Fully au-tomated testing of the linux kernel. In Proceedings of the Linux Symposium , volume 1, pages 113–125. Citeseer. Yu Chen, Fengguang Wu, Kuanlong Yu, Lei Zhang, Yuheng Chen, Yang Yang, and Junjie Mao. 2013. Instant bug testing service for linux kernel. In 10th IEEE International Conference on High Performance Computing and Communications & 2013 IEEE Inter-national Conference on Embedded and Ubiquitous Computing, HPCC/EUC 2013, Zhangjiajie, China, November 13-15, 2013 , pages 1860–1865. IEEE. Zhaoling Chen, Xiangru Tang, Gangda Deng, Fang Wu, Jialong Wu, Zhiwei Jiang, Viktor K. Prasanna, Arman Cohan, and Xingyao Wang. 2025. Loca-gent: Graph-guided LLM agents for code localiza-tion. CoRR , abs/2503.09089. Agnieszka Ciborowska and Kostadin Damevski. 2022. Fast changeset-based bug localization with BERT. In 
+
+44th IEEE/ACM 44th International Conference on Software Engineering, ICSE 2022, Pittsburgh, PA, USA, May 25-27, 2022 , pages 946–957. ACM. Jake Edge. 2019. A kernel debugger in python: drgn. Https://lwn.net/Articles/789641/. Google. 2025. Syzkaller. Https://syzkaller.appspot.com. Ruida Hu, Chao Peng, Jingyi Ren, Bo Jiang, Xiangxin Meng, Qinyun Wu, Pengfei Gao, Xinchen Wang, and Cuiyun Gao. 2024. A real-world benchmark for evaluating fine-grained issue solving capabilities of large language models. Preprint , arXiv:2411.18019. Xuan Huo, Ferdian Thung, Ming Li, David Lo, and Shu-Ting Shi. 2021. Deep transfer bug localization. 
+
+IEEE Trans. Software Eng. , 47(7):1368–1380. Dae R. Jeong, Minkyu Jung, Yoochan Lee, Byoungy-oung Lee, Insik Shin, and Youngjin Kwon. 2023. Diagnosing kernel concurrency failures with AITIA. In Proceedings of the Eighteenth European Confer-ence on Computer Systems, EuroSys 2023, Rome, Italy, May 8-12, 2023 , pages 94–110. ACM. Carlos E. Jimenez, John Yang, Alexander Wettig, Shunyu Yao, Kexin Pei, Ofir Press, and Karthik R. Narasimhan. 2024. Swe-bench: Can language mod-els resolve real-world github issues? In The Twelfth International Conference on Learning Representa-tions, ICLR 2024, Vienna, Austria, May 7-11, 2024 .OpenReview.net. René Just, Darioush Jalali, and Michael D. Ernst. 2014. Defects4j: a database of existing faults to enable con-trolled testing studies for java programs. In Interna-tional Symposium on Software Testing and Analysis, ISSTA ’14, San Jose, CA, USA - July 21 - 26, 2014 ,pages 437–440. ACM. Sungmin Kang, Gabin An, and Shin Yoo. 2024. A quan-titative and qualitative evaluation of llm-based ex-plainable fault localization. Proc. ACM Softw. Eng. ,1(FSE):1424–1446. Kernel.org. 2025a. Kernel.org bugzilla. Https://bugzilla.kernel.org. Kernel.org. 2025b. Kernel.org rsync. Http://rsync.kernel.org/pub/linux/kernel. Kernel.org. 2025c. Linux kernel mailing list. Https://lore.kernel.org. Lucas Layman, Madeline Diep, Meiyappan Nagappan, Janice Singer, Robert DeLine, and Gina Venolia. 2013. Debugging revisited: Toward understanding 18908 the debugging needs of contemporary software de-velopers. In 2013 ACM / IEEE International Sympo-sium on Empirical Software Engineering and Mea-surement, Baltimore, Maryland, USA, October 10-11, 2013 , pages 383–392. IEEE Computer Society. Hanzhi Liu, Yanyan Jiang, and Chang Xu. 2025. Under-standing the linux kernel, visually. In Proceedings of the Twentieth European Conference on Computer Systems, EuroSys 2025, Rotterdam, The Netherlands, 30 March 2025 - 3 April 2025 , pages 1044–1060. ACM. Junwei Liu, Kaixin Wang, Yixuan Chen, Xin Peng, Zhenpeng Chen, Lingming Zhang, and Yiling Lou. 2024. Large language model-based agents for soft-ware engineering: A survey. CoRR , abs/2409.02977. Yiling Lou, Qihao Zhu, Jinhao Dong, Xia Li, Zeyu Sun, Dan Hao, Lu Zhang, and Lingming Zhang. 2021. Boosting coverage-based fault localization via graph-based representation learning. In ESEC/FSE ’21: 29th ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering, Athens, Greece, August 23-28, 2021 , pages 664–676. ACM. Xing Han Lù. 2024. Bm25s: Orders of magnitude faster lexical search via eager sparse scoring. Preprint ,arXiv:2407.03618. Alex Mathai, Chenxi Huang, Petros Maniatis, Alek-sandr Nogikh, Franjo Ivancic, Junfeng Yang, and Baishakhi Ray. 2024. Kgym: A platform and dataset to benchmark large language models on linux kernel crash resolution. CoRR , abs/2407.02680. Samuel Miserendino, Michele Wang, Tejal Patwardhan, and Johannes Heidecke. 2025. Swe-lancer: Can fron-tier llms earn $1 million from real-world freelance software engineering? CoRR , abs/2502.12115. Amr Mansour Mohsen, Hesham A. Hassan, Khaled Wassif, Ramadan Moawad, and Soha Makady. 2023. Enhancing bug localization using phase-based ap-proach. IEEE Access , 11:35901–35913. OpenAI. 2024. Hello gpt-4o. Yihao Qin, Shangwen Wang, Yiling Lou, Jinhao Dong, Kaixin Wang, Xiaoling Li, and Xiaoguang Mao. 2024. Agentfl: Scaling llm-based fault localization to project-level context. CoRR , abs/2403.16362. Nils Reimers and Iryna Gurevych. 2019. Sentence-bert: Sentence embeddings using siamese bert-networks. In Proceedings of the 2019 Conference on Empiri-cal Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing, EMNLP-IJCNLP 2019, Hong Kong, China, November 3-7, 2019 , pages 3980–3990. Association for Computational Linguistics. Stephen E. Robertson, Steve Walker, and Micheline Hancock-Beaulieu. 1995. Large test collection exper-iments on an operational, interactive system: Okapi at TREC. Inf. Process. Manag. , 31(3):345–360. Ripon K. Saha, Julia Lawall, Sarfraz Khurshid, and Dewayne E. Perry. 2014. On the effectiveness of information retrieval based bug localization for C programs. In 30th IEEE International Conference on Software Maintenance and Evolution, Victoria, BC, Canada, September 29 - October 3, 2014 , pages 161–170. IEEE Computer Society. Ripon K. Saha, Matthew Lease, Sarfraz Khurshid, and Dewayne E. Perry. 2013. Improving bug localization using structured information retrieval. In 2013 28th IEEE/ACM International Conference on Automated Software Engineering, ASE 2013, Silicon Valley, CA, USA, November 11-15, 2013 , pages 345–355. IEEE. Lucas Serrano, Van-Anh Nguyen, Ferdian Thung, Lingxiao Jiang, David Lo, Julia Lawall, and Gilles Muller. 2020. SPINFER: inferring semantic patches for the linux kernel. In Proceedings of the 2020 USENIX Annual Technical Conference, USENIX ATC 2020, July 15-17, 2020 , pages 235–248. USENIX As-sociation. Bunyamin Sisman, Shayan A. Akbar, and Avinash C. Kak. 2017. Exploiting spatial code proximity and order for improved source code retrieval for bug lo-calization. J. Softw. Evol. Process. , 29(1). SWE-bench. 2025. Swe-bench leaderboards. Https://www.swebench.com/. The Linux Foundation. 2020. Linux kernel history re-port 2020. Shaowei Wang and David Lo. 2014. Version history, similar report, and structure: putting them together for improved bug localization. In 22nd International Conference on Program Comprehension, ICPC 2014, Hyderabad, India, June 2-3, 2014 , pages 53–63. ACM. Chu-Pan Wong, Yingfei Xiong, Hongyu Zhang, Dan Hao, Lu Zhang, and Hong Mei. 2014a. Boosting bug-report-oriented fault localization with segmentation and stack-trace analysis. In 30th IEEE International Conference on Software Maintenance and Evolution, Victoria, BC, Canada, September 29 - October 3, 2014 , pages 181–190. IEEE Computer Society. W. Eric Wong, Vidroha Debroy, Ruizhi Gao, and Yihao Li. 2014b. The dstar method for effective software fault localization. IEEE Trans. Reliab. , 63(1):290– 308. Chunqiu Steven Xia, Yinlin Deng, Soren Dunn, and Lingming Zhang. 2024. Agentless: Demystify-ing llm-based software engineering agents. CoRR ,abs/2407.01489. Xin Xia and David Lo. 2023. Information Retrieval-Based Techniques for Software Fault Localization ,pages 365–391. An Yang, Anfeng Li, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo Zheng, Bowen Yu, Chang Gao, 18909 Chengen Huang, Chenxu Lv, Chujie Zheng, Day-iheng Liu, Fan Zhou, Fei Huang, Feng Hu, Hao Ge, Haoran Wei, Huan Lin, Jialong Tang, and 40 others. 2025a. Qwen3 technical report. CoRR ,abs/2505.09388. Chenyuan Yang, Zijie Zhao, and Lingming Zhang. 2025b. Kernelgpt: Enhanced kernel fuzzing via large language models. In Proceedings of the 30th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 2, ASPLOS 2025, Rotterdam, Netherlands, 30 March 2025 - 3 April 2025 , pages 560–573. ACM. John Yang, Carlos E. Jimenez, Alexander Wettig, Kil-ian Lieret, Shunyu Yao, Karthik Narasimhan, and Ofir Press. 2024. Swe-agent: Agent-computer inter-faces enable automated software engineering. CoRR ,abs/2405.15793. Yuntong Zhang, Haifeng Ruan, Zhiyu Fan, and Abhik Roychoudhury. 2024. Autocoderover: Autonomous program improvement. In Proceedings of the 33rd ACM SIGSOFT International Symposium on Soft-ware Testing and Analysis, ISSTA 2024, Vienna, Austria, September 16-20, 2024 , pages 1592–1604. ACM. Jian Zhou, Hongyu Zhang, and David Lo. 2012. Where should the bugs be fixed? more accurate information retrieval-based bug localization based on bug reports. In 34th International Conference on Software Engi-neering, ICSE 2012, June 2-9, 2012, Zurich, Switzer-land , pages 14–24. IEEE Computer Society. 
+
+A Additional Details of L INUX FLB ENCH 
+
+A.1 Construction Pipeline of LINUX FLB ENCH 
+
+Figure 5: Construction pipeline of L INUX FLB ENCH .
+
+Fig. 5 illustrates the pipeline for constructing LINUX FLB ENCH , which consists of three main phases: Bug Report Collection , Buggy Location Identification , and Manual Inspection . Through this process, we curate a total of 250 high-quality fault localization tasks. 
+
+A.2 A Sample Kernel Bug from LINUX FLB ENCH 
+
+We collect Linux kernel bugs (as shown in Fig. 6) from the reported and fixed bugs on Kernel.org Bugzilla. For each bug, the key information in-cludes: 
+
+Figure 6: A sample kernel bug from L INUX FLB ENCH .
+
+1. Title: The summary title of the bug report. 2. Description: A human-written description of the bug, which may include various types of information such as observed buggy behavior, reproduction steps in natural language, system logs, or call traces. 3. Product: The product category to which the bug is assigned. 4. Component: The specific component within the product affected by the bug. 5. Hardware: The hardware configuration on which the bug was observed. 6. Kernel Version: The version of the Linux kernel in which the bug occurred (e.g., 5.6.7). 7. Paths: The paths of the buggy files, extracted from the golden patch that fixes the bug. 8. Modified Functions: The method-level code elements modified by the patch. 
+
+A.3 Comparison with SWE-bench Lite 
+
+To investigate the complexity and challenge of our benchmark, we conducted a series of quantitative analyses in comparison with SWE-bench Lite. The results are presented in Table 9 and summarized as follows. 
+
+File length. We compared the sizes of buggy files and patches (measured in lines of code). As shown in the table, L INUX FLB ENCH contains sub-stantially larger buggy files and patches, indicating higher complexity and greater difficulty for fault localization. 
+
+Directory size. To indirectly capture the scope of potentially relevant files, we analyze the average number of files per directory. L INUX FLB ENCH 18910 has an average of 16 files per directory, while SWE-bench Lite has only 8, suggesting that fault local-ization in our benchmark requires reasoning over larger and more interconnected contexts. 
+
+Stack trace length. Some bug reports in our benchmark include stack traces, which reflect the propagation paths of underlying bugs. On average, LINUX FLB ENCH reports contain 14.33 functions per stack trace, compared to 5.73 in SWE-bench Lite. This suggests that bugs in our dataset involve longer propagation chains and more complex inter-actions. 
+
+Location information. Following the method-ology of (Xia et al., 2024), we analyze the overlap between issue descriptions and file location infor-mation. Specifically, we distinguish between (i) straightforward bugs, where the full file path is explicitly mentioned in the description, and (ii) challenging bugs, where no related keywords ap-pear. The results show that location information in LINUX FLB ENCH is significantly sparser than in SWE-bench Lite, further increasing the difficulty of fault localization. 
+
+B Details of Baselines Used in This Paper 
+
+B.1 Studied LLM agents. 
+
+This paper evaluates three SOTA LLM agents: SWE-Agent (Yang et al., 2024), AutoCodeRover (Zhang et al., 2024), and Agentless (Xia et al., 2024). • SWE-Agent. SWE-Agent navigates the en-tire repository to identify the bug’s location. To adapt this system to our benchmark, we modified the task description in the system prompt, specifying the objective as identify-ing suspicious files, while keeping the rest of the framework unchanged. • AutoCodeRover. AutoCodeRover locates suspicious Python files based on the give GitHub issues through advanced code search techniques. We extended its functionality to support C/C++ projects by replacing its parser with ctags , enabling it to perform code search within Linux kernel codebases. Moreover, we also manually sampled and inspected the tra-jectories of the agent to ensure proper han-dling of C language features. • Agentless. Agentless identifies the suspicious files based on a concise representation of the repository structure. Given the vast number of files in the Linux kernel, we partition the repository structure into manageable portions by folder and feed them to the LLM in multi-ple iterations. 
+
+B.2 IR-based Baselines. 
+
+To further investigate the effectiveness of agent-based methods, we also selected traditional IR-based baselines for comparison. Specifically, we in-cluded the classic methods BugLocator (Zhou et al., 2012) and BLUiR (Saha et al., 2013), along with widely used IR techniques such as BM25 (Robert-son et al., 1995) and Sentence-BERT (Reimers and Gurevych, 2019). • BM25. BM25 is one of the most widely used IR methods, and we include it as one of our baselines. BM25 is a bag-of-words retrieval function that ranks a set of documents based on term frequency and inverse document fre-quency of each document. • BugLocator. BugLocator retrieves buggy files from a codebase by treating a bug report as a query and ranking files based on similarity using a revised vector space model (rVSM). The rVSM method prioritizes longer docu-ments, assuming these files are more likely to contain bugs. Additionally, BugLocator incor-porates historical bug fixes to further assess the likelihood of defects in a given file. In this work, we do not leverage this historical bug fix feature of BugLocator due to the unavail-ability of the necessary data. • BLUiR. BLUiR enhances bug localization by extracting code entities, such as classes, meth-ods, and variable names, from source code files. It calculates the relevance of these enti-ties to both the title and description of a bug report respectively, aiding in the identification of buggy files. • SentenceBERT. SentenceBERT enhances the traditional BERT model by incorporating siamese and triplet network architectures, en-abling more efficient semantic search with re-duced computational overhead. For our imple-mentation, we utilize the sentence-transformer model all-MiniLM-L6-v2 .18911 Dataset File Statistics (Lines) Location Information Type Stack Trace Directory Mean Buggy Mean Patch Max Buggy Max Patch No Keywords Exact Mention Avg. Length Avg. Size LINUX FLB ENCH 2050.08 22.32 20142 572 0.568 0.008 14.33 16 files         
+
+> SWE-bench Lite 1211.13 10.13 8237 76 0.487 0.160 5.73 8 files
+
+Table 9: Comparison between L INUX FLB ENCH and SWE-bench Lite 
+
+Figure 7: An illustrative case for "Confusion Among Related Files". 
+
+C Failure Cases of LLM agents on LINUX FLB ENCH 
+
+The suboptimal performance of agent-based meth-ods can be attributed to several limitations, includ-ing confusion among related files and insufficient exploration of potential root causes. This section presents representative failure cases to illustrate these limitations. 
+
+C.1 Confusion Among Related Files 
+
+An illustrative case is shown in Fig. 7. In this example, the update of the computer’s battery and AC status involves interactions among the ACPI battery, AC adapter, and the embedded controller (EC). The corresponding drivers for these compo-nents all reside in the drivers/acpi directory. While different agent baselines identify the files related to the ACPI battery and adapter, they confuse and overlook the deeper component in the bug propaga-tion chain—the EC driver—resulting in incorrect FL. 
+
+C.2 Limited Exploration of Potential Causes 
+
+A representative case is provided in Fig. 8. the bug behavior “hangs on shutdown” could stem from various causes, since system shutdown in-volves a sequence of operations across multiple components. Agents with limited exploration may employ a "depth-first search"-like strategy, focus-ing on superficially obvious reasons—such as fail-ures in general power-off routines—while over-
+
+Figure 8: An illustrative case for "Limited Exploration of Potential Causes". 
+
+looking less apparent causes rooted in hardware state handling. 
+
+D Prompt Design of L INUX FL +
+
+D.1 Prompt Templates in Directory-Aware Expansion 
+
+LINUX FL + re-selects related files within the same directories as the originally predicted files. Given the bug report(” bug information ”) and the list of files(” candidate files ”) in these directories, the LLM is instructed to select the relevant files us-ing the following prompt. 
+
+Prompt for Directory-Aware Expansion: Please look through the following Linux kernel bug report and candidate files, and select a list of files that one would need to edit to fix the bug. Here is the information about the bug: ### Linux kernel bug report ### {bug information }### Based on the bug provided above, I will present a list of candidate files that may be relevant to the bug. ### Candidate files ### {candidate files }### Please select files that are most likely to need modi-fication to fix this bug. Your response should be in the format of a list of file paths, and should be ordered by relevance in descending order. Please return at most 10 files. ### output example ### [’net/ipv6/proc.c’, ’net/ipv6/netfilter/ip6_tables.c’] ### Please format your response strictly according to the 18912 format provided above without commentary. 
+
+D.2 Prompt Templates in Potential Cause Expansion 
+
+In the phase of Potential Cause Expansion, LINUX FL + instructs the LLM to enumerate as many potential causes as possible using two ap-proaches: direct hypothesis and mail-augmented hypothesis. The prompt for Mail-Augmented Hy-pothesis is presented below. Given the bug report (” bug information ”) and the retrieved emails (” mail content ), the LLM is prompted to generate potential causes along with corresponding fix suggestions and the affected code files in a specified JSON for-mat. The prompt for Direct Hypothesis is similar, but without including the retrieved email content.           
+
+> Prompt for Mail-Augmented Hypothesis: Please review the following Linux kernel bug report, and then deduce the possible causes of the bug and provide cor-responding code files and a potential fix. The bug is known to be related to the kernel code, and the fix should involve modifications to kernel code files. Here is the information about the bug: ### Linux kernel bug report ### {bug information }### To assist in your analysis, here are some emails retrieved using BM25 that may be relevant to the bug. Use them to inspire and identify additional possible causes: ### Mails ### {mail content }### Based on the bug provided above, please output the possible causes, relevant code files, and solutions. Your response should follow the format below. ### Output example ### [ { ’cause’: ’A description of the potential cause of the bug.’, ’code_file’: ’Path of the code file that is most likely related to the bug.’, ’fix_solution’: ’A short description of the fix solution to apply in the code file.’ }, ... ] ### Please ensure the following: - List as many causes as possible, ordered by rele-vance in descending order, with the most likely cause first. - For each cause, list all relevant code files and their corresponding fixes, but only provide one code file and one fix per entry. - The relevant code file is not necessarily the one causing the bug but should be a file where the bug can be fixed. -The code file should be in the format of "net/ipv6/proc.c". - Format your response strictly according to the for-mat provided above without commentary.
+
+E Ablation study 
+
+Table 10 presents the results of integrating individ-ual components of L INUX FL + into the baselines based on GPT-4o, examining how each localization phase contributes to the final performance. 
+
+Complementarity of Scaling Strategies. As shown in Table 10, agent baselines augmented with the three scaling strategies—Directory-Aware Ex-pansion, Direct Hypothesis, and Mail-Augmented Hypothesis—exhibit varying FL performance on LINUX FLB ENCH . Merging the results from these strategies leads to improved performance, suggest-ing their complementary nature. To further inves-tigate this characteristic, we present a Venn dia-gram in Fig. 9, illustrating the top-1 successfully localized bugs achieved by each strategy beyond Agentless. Each strategy independently identifies a substantial number of bugs that the others fail to locate. This highlights the rationale behind our merging approach. The three strategies emphasize different aspects: directory-level structural informa-tion from the codebase, intrinsic knowledge from the LLM, and external expertise from historical mailing lists. Integrating these perspectives allows for more effective and robust fault localization. 
+
+Effectiveness of Direct Hypothesis. The Direct Hypothesis strategy asks LLMs to directly infer buggy files from bug reports, independent of the outputs from agent-based methods. The results of this standalone approach, denoted as Direct LLM Hypothesis, are reported in the first row of Table 10. To further assess its effectiveness, we also evaluate its combination with agent baselines. Specifically, we integrate the predicted files from Direct Hy-pothesis with the original predictions of each agent, followed by a reranking step. As the results demon-strate, this strategy consistently improves localiza-tion performance across various agents. Although the standalone performance of Direct LLM Hy-pothesis is lower than that of the original agents, it provides complementary information that enriches both (1) the original agent predictions (as shown in Table 10) and (2) other expansion strategies (as shown in Fig. 9). The primary goal of this strategy is to distill the internal knowledge of LLMs for understanding Linux kernel bugs. By integrating Direct Hypothesis with these agents and expansion strategies, we achieve a more robust and effective fault localization approach.                 
+
+> Agent Recall of Retrieved Mails None →Found Found →Lost SWE-Agent 0.536 0.128 0.080 AutoCodeRover 0.488 0.136 0.056 Agentless 0.460 0.132 0.116
+
+Table 11: Mailing list retrieval analysis. 18913 Figure 9: Venn Diagram for Correctly Lo-calized Bugs by Agentless with Different Strategies.                                                         
+
+> Methods Recall@1 Recall@5 Recall@10 MRR
+> Direct LLM Hypothesis 0.316 0.424 0.424 0.362 SWE-Agent
+> - w/ Directory-Aware Expansion 0.448 0.640 0.680 0.527
+> - w/ Direct Hypothesis 0.440 0.672 0.684 0.537
+> - w/ Mail-Augmented Hypothesis 0.488 0.632 0.632 0.549
+> - w/ Merge all 0.516 0.712 0.772 0.601 AutoCodeRover
+> - w/ Directory-Aware Expansion 0.424 0.592 0.608 0.492
+> - w/ Direct Hypothesis 0.444 0.636 0.636 0.528
+> - w/ Mail-Augmented Hypothesis 0.468 0.576 0.576 0.515
+> - w/ Merge all 0.476 0.692 0.74 0.570 Agentless
+> - w/ Directory-Aware Expansion 0.404 0.584 0.632 0.484
+> - w/ Direct Hypothesis 0.412 0.596 0.612 0.484
+> - w/ Mail-Augmented Hypothesis 0.396 0.520 0.520 0.447
+> - w/ Merge all 0.440 0.672 0.720 0.548
+
+Table 10: Evaluation results of L INUX FL + in different steps. 
+
+Utility of Mail Retrieval. As discussed in Sec-tion 6, LKML may contain irrelevant or outdated discussions. To evaluate our mail retrieval strat-egy, we first measure the proportion of retrieved emails that contain the correct buggy files. As shown in Table 11, our strategy significantly out-performs direct BM25 retrieval (recall 0.332) on all agents, demonstrating its effectiveness. We further examine the impact on top-10 predictions under the Mail-Augmented Hypothesis by tracking two types of changes: (i) None → Found , where previously missing buggy files appear, and (ii) Found → Lost ,where files drop out. The results indicate that ex-pansion consistently adds correct files (e.g., 0.136 for AutoCodeRover) while rarely displacing exist-ing ones, confirming that mail retrieval effectively enhances baseline 
+
+Benefit of Mail Knowledge. To investigate the benefits of incorporating knowledge from LKML, we compare baseline methods augmented with the Mail-Augmented Hypothesis against those only using the Direct Hypothesis. As shown in the Ta-ble 10, Mail-Augmented Hypothesis consistently outperforms Direct Hypothesis. The latter relies solely on the intrinsic knowledge of LLMs, with-out utilizing predictions from agent methods, and achieves a recall@1 of only 0.316. In contrast, with the assistance of mail knowledge, Mail-Augmented Hypothesis achieves a recall@1 as high as 0.488, with even more significant improvements observed in recall@10. These results demonstrate that mail-ing list data can effectively bridge the knowledge gap LLMs face in localizing bugs within the Linux kernel. It is worth noting that the effectiveness of Mail-Augmented Hypothesis varies across dif-ferent agent methods. For instance, in the case of SWE-Agent, the predicted files facilitate the retrieval of more relevant emails, which provide stronger guidance during cause exploration. 
+
+Impact of Re-Ranking. LINUX FL + finally ap-plies a re-ranking step to the candidate files ob-tained from the previous phase. To assess the ef-fectiveness of this design, we replace the LLM-based re-ranker with BM25 and rank files based on the similarity between the bug report and either file paths or file contents. The results are shown in Table 13. Across all agents, the LLM-based re-ranking consistently improves FL performance, whereas replacing it with BM25 leads to a sub-stantial degradation. This gap likely arises from the characteristics of kernel bug reports, which of-ten exhibit limited lexical overlap with buggy file names or contents. In contrast, the LLM-based re-ranker can better leverage semantic information, especially when combined with high-quality candi-dates produced by the earlier expansion strategies in L INUX FL +.
+
+F Generalization Study 
+
+To evaluate the generalization ability of LINUX FL +, we randomly sample 50 tasks from L INUX FLB ENCH and conduct experiments based on the Agentless framework. 
+
+More Open-Source Backbones. We first evalu-ate L INUX FL + with a range of open-source back-bone models. Specifically, we apply L INUX FL + to Qwen3-8B, Qwen3-14B, and Qwen3-32B within the Agentless framework. As shown in Table 14, LINUX FL + consistently improves FL performance across all backbones and exhibits a clear scaling trend as model size increases. 
+
+Stronger Proprietary Backbone. We further 18914 Method Enhanced (Mean ± Std) Original (Mean ± Std) Mean Diff t-stat p-value CI (Enhanced) CI (Original)                      
+
+> Agentless 0.549 ± 0.431 0.419 ± 0.463 0.129 6.126 0.000 [0.493, 0.600] [0.361, 0.471] AutoCodeRover 0.589 ± 0.437 0.435 ± 0.469 0.154 5.825 0.000 [0.537, 0.643] [0.374, 0.493] SWE-Agent 0.610 ± 0.433 0.476 ± 0.463 0.134 5.679 0.000 [0.561, 0.663] [0.416, 0.533]
+
+Table 12: Experiment Statistical Significance of L INUX FL +                                                    
+
+> Agentless Recall@1 Recall@5 Recall@10 MRR Base (w/o re-ranking) 0.440 0.672 0.720 0.548 BM25 (file path) 0.236 0.492 0.688 0.357 BM25 (file content) 0.252 0.632 0.720 0.399 LINUX FL +0.440 0.684 0.724 0.549
+> AutoCodeRover
+> Base (w/o re-ranking) 0.476 0.692 0.740 0.570 BM25 (file path) 0.296 0.564 0.724 0.415 BM25 (file content) 0.280 0.680 0.728 0.438 LINUX FL +0.500 0.712 0.744 0.589
+> SWE-agent
+> Base (w/o re-ranking) 0.516 0.712 0.772 0.601 BM25 (file path) 0.288 0.560 0.736 0.419 BM25 (file content) 0.300 0.700 0.776 0.454 LINUX FL +0.524 0.720 0.768 0.610
+
+Table 13: Ablation study on re-ranking strategies.                                 
+
+> Method Recall@1 Recall@5 Recall@10 MRR Agentless 0.280 0.380 0.420 0.324
+> - w/ LINUX FL +(Qwen3-8B) 0.300 0.500 0.540 0.386
+> - w/ LINUX FL +(Qwen3-14B) 0.320 0.480 0.480 0.383
+> - w/ LINUX FL +(Qwen3-32B) 0.400 0.560 0.640 0.476
+> - w/ LINUX FL +(GPT-4o) 0.460 0.680 0.740 0.556
+
+Table 14: Generalization results with different open-source backbones. 
+
+evaluate L INUX FL + with a stronger proprietary model, GPT-5, on the same 50 sampled issues. The results are shown in Table 15. Although GPT-5 alone achieves strong performance, it still struggles with Linux kernel bug localization, highlighting the inherent difficulty of FL in complex systems. Importantly, L INUX FL + continues to deliver sub-stantial improvements when applied on top of GPT-5, demonstrating that it effectively complements stronger backbone models rather than merely com-pensating for weaker ones. 
+
+G Human Participation 
+
+In this work, human involvement is limited to the Manual Inspection step during the construction of our benchmark, L INUX FLB ENCH . This task was approved by the Institutional Review Board (IRB) at our institution. All participants were compen-sated at a rate of $15 per hour. During Manual Inspection, each annotator was provided with the following instruction: “Given the title and description of the bug report, please la-bel the report as ‘yes,’ ‘no,’ or ‘unsure’ for each of               
+
+> Method Recall@1 Recall@5 Recall@10 MRR Agentless (GPT-5) 0.480 0.660 0.760 0.569
+> - w/ LINUX FL +(GPT-5) 0.540 0.880 0.880 0.668
+
+Table 15: Generalization results with GPT-5. 
+
+the following three questions: (1) Does the report describe an actual bug (e.g., not merely submitting a patch)? (2) Does the report contain sufficient in-formation, such as clear natural language descrip-tions of the buggy behavior, reproduction steps, or detailed system logs? (3) Does the report avoid including solutions, such as identifying the buggy location or attaching patches? If unsure, please select the label ‘unsure.’” A report was assigned a final label of “yes” only if all three questions re-ceived a “yes” from an annotator. Each bug report was independently labeled by three participants, all of whom have more than four years of program-ming experience. Reports that received at least two “yes” labels across annotators were retained in the final dataset. 
+
+H Experiment Statistical Significance 
+
+To evaluate the effectiveness of the proposed LINUX FL +, we performed statistical significance tests comparing the MRR scores of LLM agents enhanced with L INUX FL + to those of their orig-inal counterparts. As presented in Table 12, all enhancements introduced by L INUX FL + yield sta-tistically significant improvements, with paired t-tests producing p-values below 0.0001. estimated using 1,000 resamples. Importantly, the confidence intervals for the enhanced models do not overlap with those of the original models, providing addi-tional evidence for the significance of the observed improvements. These consistent and statistically significant gains across multiple LLM agents un-derscore the robustness and effectiveness of our FL-enhancing framework. 
+
+I LLM Usage 
+
+In preparing this work, we used LLMs as an as-sistive tool. Specifically, LLMs (e.g., ChatGPT) were employed to refine the clarity and readability 18915 of manuscript drafts through language polishing. Importantly, all research ideas, methodology de-sign, experimental implementation, and analysis were conceived and conducted by the authors. The LLMs were not used for generating research hy-potheses, designing experiments, or interpreting results. The authors take full responsibility for the content of this paper. 18916
